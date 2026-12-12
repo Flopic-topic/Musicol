@@ -159,23 +159,20 @@ fn web(painter: &Painter, rect: Rect, time: f64) {
 }
 
 /// Плавный переход между двумя цветами по вертикали.
-pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, bands: usize) {
-    let bands = bands.clamp(2, 96);
-    let height = rect.height() / bands as f32;
-    for index in 0..bands {
-        let t = index as f32 / (bands - 1) as f32;
-        let color = Color32::from_rgba_unmultiplied(
-            (top.r() as f32 + (bottom.r() as f32 - top.r() as f32) * t) as u8,
-            (top.g() as f32 + (bottom.g() as f32 - top.g() as f32) * t) as u8,
-            (top.b() as f32 + (bottom.b() as f32 - top.b() as f32) * t) as u8,
-            (top.a() as f32 + (bottom.a() as f32 - top.a() as f32) * t) as u8,
-        );
-        let band = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + index as f32 * height),
-            Vec2::new(rect.width(), height + 1.0),
-        );
-        painter.rect_filled(band, 0.0, color);
-    }
+///
+/// Рисуется одним четырёхугольником с цветами в вершинах: интерполяцию делает
+/// видеокарта, поэтому полос (бандинга) нет, а кадр стоит те же две сотни
+/// треугольников, что и раньше. Шейдер wgpu здесь недоступен: проект
+/// собирается только с рендерером glow, wgpu из него выпилен.
+pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, _bands: usize) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 #[cfg(test)]
