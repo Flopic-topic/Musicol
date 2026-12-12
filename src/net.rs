@@ -1113,6 +1113,50 @@ pub struct DownloadOption {
     pub duration_s: f64,
 }
 
+/// Треки чужого плейлиста по ссылке: SoundCloud set или плейлист YouTube.
+pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
+    let url = url.trim();
+    if !is_link(url) {
+        return Vec::new();
+    }
+    let Ok(ytdlp) = ensure_ytdlp() else {
+        return Vec::new();
+    };
+    let output = hidden(&ytdlp)
+        .args([
+            "--dump-single-json",
+            "--flat-playlist",
+            "--no-warnings",
+            "--socket-timeout",
+            "10",
+            "--playlist-end",
+            "200",
+            url,
+        ])
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        crate::app::log_line(&format!(
+            "плейлист: {}",
+            error.lines().last().unwrap_or("ошибка")
+        ));
+        return Vec::new();
+    }
+    let platform = if url.to_lowercase().contains("soundcloud") {
+        Platform::Soundcloud
+    } else {
+        Platform::Youtube
+    };
+    let found = serde_json::from_slice::<Value>(&output.stdout)
+        .map(|json| parse_platform_json(&json, platform))
+        .unwrap_or_default();
+    crate::app::log_line(&format!("плейлист: треков {}", found.len()));
+    found
+}
+
 /// Ищет варианты на площадке через yt-dlp: один вызов, без скачивания.
 pub fn search_platform(query: &str, platform: Platform, limit: usize) -> Vec<DownloadOption> {
     let query = query.trim();
@@ -1450,6 +1494,19 @@ mod tests {
         assert_eq!(list[0].artist, "Кошка");
         assert_eq!(list[0].duration_ms, 215_000);
         assert_eq!(list[0].url, "https://music.yandex.ru/track/123");
+    }
+
+    #[test]
+    fn playlist_entries_are_parsed() {
+        let json: Value = serde_json::from_str(
+            r#"{"entries":[{"title":"Первый","url":"https://soundcloud.com/a/b","duration":180.0},
+                {"title":"Второй","url":"https://soundcloud.com/a/c","duration":200.0}]}"#,
+        )
+        .expect("json");
+        let found = parse_platform_json(&json, Platform::Soundcloud);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[1].title, "Второй");
+        assert_eq!(found[0].platform.name(), "SoundCloud");
     }
 
     #[test]

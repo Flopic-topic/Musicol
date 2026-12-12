@@ -38,7 +38,39 @@ pub(crate) enum Glyph {
     Note,
 }
 
+/// Клавиши, которые работают, пока окно в фокусе и не набирается текст.
+fn window_shortcuts(app: &mut App, ctx: &egui::Context) {
+    if ctx.egui_wants_keyboard_input() {
+        return;
+    }
+    let (space, up, down, left, right) = ctx.input(|input| {
+        (
+            input.key_pressed(egui::Key::Space),
+            input.key_pressed(egui::Key::ArrowUp),
+            input.key_pressed(egui::Key::ArrowDown),
+            input.key_pressed(egui::Key::ArrowLeft),
+            input.key_pressed(egui::Key::ArrowRight),
+        )
+    });
+    if space {
+        app.toggle_pause();
+    }
+    if up {
+        app.prev_track();
+    }
+    if down {
+        app.next_track();
+    }
+    if left {
+        app.set_volume((app.volume - 0.05).max(0.0));
+    }
+    if right {
+        app.set_volume((app.volume + 0.05).min(1.0));
+    }
+}
+
 pub fn draw(app: &mut App, ui: &mut Ui) {
+    window_shortcuts(app, ui.ctx());
     let palette = theme::palette();
     let settings = theme::settings();
     let area = ui.max_rect();
@@ -497,12 +529,7 @@ fn track_row(
         );
         match cover {
             Some(texture) => {
-                ui.painter().image(
-                    texture.id(),
-                    cover_rect,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                rounded_cover(ui.painter(), cover_rect, px(4.0), texture);
             }
             None => {
                 draw_glyph(ui.painter(), cover_rect.center(), px(14.0), Glyph::Note, palette.muted)
@@ -788,12 +815,7 @@ fn albums_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             );
                             ui.painter().rect_filled(cover_rect, px(8.0), palette.card);
                             if let Some(texture) = art.get(&art_key) {
-                                ui.painter().image(
-                                    texture.id(),
-                                    cover_rect,
-                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                                    Color32::WHITE,
-                                );
+                                rounded_cover(ui.painter(), cover_rect, px(8.0), texture);
                             } else {
                                 draw_glyph(
                                     ui.painter(),
@@ -1458,6 +1480,11 @@ fn section_system(
     match page {
         // Подстраница «Клавиши»: у каждого действия своё сочетание.
         1 => {
+            caption(
+                ui,
+                "в окне всегда работают: пробел — пауза, вверх/вниз — треки, влево/вправо — громкость",
+                palette,
+            );
             let mut new_binding: Option<(String, String)> = None;
             for (action, label) in crate::keys::ACTIONS {
                 let value = app
@@ -1723,12 +1750,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let cover_rect = Rect::from_center_size(area.center(), Vec2::splat(side));
     ui.painter().rect_filled(cover_rect, px(10.0), palette.card);
     if let Some(texture) = app.art.get(&key) {
-        ui.painter().image(
-            texture.id(),
-            cover_rect,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
+        rounded_cover(ui.painter(), cover_rect, px(10.0), texture);
     } else {
         draw_glyph(ui.painter(), cover_rect.center(), px(40.0), Glyph::Note, palette.muted);
     }
@@ -2246,6 +2268,8 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = app.show_download;
     let mut start = false;
     let mut search = false;
+    let mut load_playlist = false;
+    let mut download_picked = false;
     let mut pick: Option<usize> = None;
     egui::Window::new("Скачать трек")
         .open(&mut open)
@@ -2307,6 +2331,76 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .color(palette.muted),
                 );
             }
+            ui.add_space(px(10.0));
+            ui.separator();
+            ui.label(
+                egui::RichText::new("Чужой плейлист")
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.label(
+                egui::RichText::new("Ссылка на плейлист SoundCloud или YouTube: отметьте нужные треки")
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut app.playlist_url)
+                    .hint_text("https://soundcloud.com/…/sets/… или ссылка на плейлист")
+                    .desired_width(f32::INFINITY),
+            );
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!app.playlist_loading, egui::Button::new("Показать треки"))
+                    .clicked()
+                {
+                    load_playlist = true;
+                }
+                if ui
+                    .add_enabled(
+                        !app.downloading && !app.playlist_selected.is_empty(),
+                        egui::Button::new("Скачать отмеченные"),
+                    )
+                    .clicked()
+                {
+                    download_picked = true;
+                }
+                if ui.button("Отметить все").clicked() {
+                    for selected in app.playlist_selected.iter_mut() {
+                        *selected = true;
+                    }
+                }
+            });
+            if !app.playlist_status.is_empty() {
+                hint(ui, &app.playlist_status.clone(), palette);
+            }
+            if !app.playlist_options.is_empty() {
+                egui::ScrollArea::vertical()
+                    .id_salt("playlist-options")
+                    .max_height(px(200.0))
+                    .show(ui, |ui| {
+                        for index in 0..app.playlist_options.len() {
+                            let title = ellipsize(
+                                &app.playlist_options[index].title,
+                                px(400.0),
+                                11.0,
+                            );
+                            let time = format_duration(
+                                (app.playlist_options[index].duration_s * 1000.0) as u64,
+                            );
+                            if let Some(selected) = app.playlist_selected.get_mut(index) {
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(selected, title);
+                                    ui.label(
+                                        egui::RichText::new(time)
+                                            .size(px(10.0))
+                                            .color(palette.muted),
+                                    );
+                                });
+                            }
+                        }
+                    });
+            }
+
             if app.download_options.is_empty() {
                 return;
             }
@@ -2360,6 +2454,12 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     }
                 });
         });
+    if load_playlist {
+        app.load_playlist();
+    }
+    if download_picked {
+        app.download_selected();
+    }
     if search {
         app.search_download_options();
     }
@@ -2542,6 +2642,24 @@ pub(crate) fn icon_button(ui: &mut Ui, glyph: Glyph, size: f32, active: bool, pa
     let color = if active { palette.accent } else { palette.text };
     draw_glyph(ui.painter(), rect.center(), size, glyph, color);
     response
+}
+
+/// Обложка со скруглёнными углами: картинка рисуется как скруглённый прямоугольник.
+pub(crate) fn rounded_cover(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    texture: &egui::TextureHandle,
+) {
+    let shape = egui::epaint::RectShape::new(
+        rect,
+        radius,
+        Color32::WHITE,
+        Stroke::NONE,
+        StrokeKind::Inside,
+    )
+    .with_texture(texture.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+    painter.add(egui::Shape::Rect(shape));
 }
 
 fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, color: Color32) {

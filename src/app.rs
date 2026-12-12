@@ -455,6 +455,8 @@ enum NetEvent {
     DownloadOptions(Vec<DownloadOption>),
     /// Похожие треки для указанного трека.
     Similar(i64, Vec<TrackCandidate>),
+    /// Треки чужого плейлиста.
+    Playlist(Vec<DownloadOption>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -509,6 +511,12 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    pub playlist_url: String,
+    pub playlist_options: Vec<DownloadOption>,
+    pub playlist_selected: Vec<bool>,
+    pub playlist_loading: bool,
+    pub playlist_status: String,
+    download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
     pub similar_done: bool,
@@ -596,6 +604,12 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            playlist_url: String::new(),
+            playlist_options: Vec::new(),
+            playlist_selected: Vec::new(),
+            playlist_loading: false,
+            playlist_status: String::new(),
+            download_queue: std::collections::VecDeque::new(),
             show_similar: false,
             similar: Vec::new(),
             similar_done: false,
@@ -1368,18 +1382,74 @@ impl App {
         self.start_download();
     }
 
-    /// Скачивает трек по ссылке или запросу и добавляет его в библиотеку.
-    pub fn start_download(&mut self) {
-        let target = self.download_target.trim().to_string();
-        if target.is_empty() {
-            self.download_status = "вставьте ссылку или название".to_string();
+    /// Читает чужой плейлист, чтобы выбрать из него треки.
+    pub fn load_playlist(&mut self) {
+        let url = self.playlist_url.trim().to_string();
+        if url.is_empty() {
+            self.playlist_status = "вставьте ссылку на плейлист".to_string();
+            return;
+        }
+        if self.playlist_loading {
+            return;
+        }
+        self.playlist_loading = true;
+        self.playlist_options.clear();
+        self.playlist_selected.clear();
+        self.playlist_status = "читаю плейлист…".to_string();
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-playlist".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let found = crate::net::playlist_options(&url);
+                let _ = sender.send(NetEvent::Playlist(found));
+            })
+            .ok();
+    }
+
+    /// Ставит в очередь выбранные треки плейлиста.
+    pub fn download_selected(&mut self) {
+        let picked: Vec<String> = self
+            .playlist_options
+            .iter()
+            .zip(self.playlist_selected.iter())
+            .filter(|(_, selected)| **selected)
+            .map(|(option, _)| option.url.clone())
+            .collect();
+        if picked.is_empty() {
+            self.playlist_status = "отметьте треки, которые нужны".to_string();
             return;
         }
         if self.downloading {
             return;
         }
+        self.download_queue = picked.into_iter().collect();
+        self.download_status = format!("в очереди треков: {}", self.download_queue.len());
+        self.next_queued_download();
+    }
+
+    /// Берёт из очереди следующий трек; когда очередь пуста — обновляет библиотеку.
+    fn next_queued_download(&mut self) {
+        match self.download_queue.pop_front() {
+            Some(url) => self.begin_download(url),
+            None => {
+                self.downloading = false;
+                self.download_status = "очередь закончилась".to_string();
+                self.scan_library();
+            }
+        }
+    }
+
+    fn begin_download(&mut self, target: String) {
         self.downloading = true;
-        self.download_status = "скачиваю…".to_string();
+        self.download_status = format!(
+            "скачиваю…{}",
+            if self.download_queue.is_empty() {
+                String::new()
+            } else {
+                format!(" осталось {}", self.download_queue.len())
+            }
+        );
         let dir = self.download_dir();
         let tolerance = self.config.settings.duration_tolerance_s;
         let platform = Platform::from_index(self.download_platform);
@@ -1392,6 +1462,19 @@ impl App {
                 let _ = sender.send(NetEvent::Downloaded(result));
             })
             .ok();
+    }
+
+    /// Скачивает трек по ссылке или запросу и добавляет его в библиотеку.
+    pub fn start_download(&mut self) {
+        let target = self.download_target.trim().to_string();
+        if target.is_empty() {
+            self.download_status = "вставьте ссылку или название".to_string();
+            return;
+        }
+        if self.downloading {
+            return;
+        }
+        self.begin_download(target);
     }
 
     fn poll_net(&mut self) {
@@ -1490,23 +1573,41 @@ impl App {
                             format!("нашлось вариантов: {}", self.download_options.len());
                     }
                 }
-                NetEvent::Downloaded(result) => {
-                    self.downloading = false;
-                    match result {
-                        Ok(path) => {
-                            self.download_status = format!("готово: {}", path.display());
-                            self.download_target.clear();
-                            if let Some(parent) = path.parent() {
-                                if self.db.as_ref().map(|db| db.add_folder(parent)) == Some(0) {
-                                    log_line("скачивание: папка не записалась в базу");
-                                }
+                NetEvent::Downloaded(result) => match result {
+                    Ok(path) => {
+                        self.download_status = format!("готово: {}", path.display());
+                        self.download_target.clear();
+                        if let Some(parent) = path.parent() {
+                            if self.db.as_ref().map(|db| db.add_folder(parent)) == Some(0) {
+                                log_line("скачивание: папка не записалась в базу");
                             }
-                            self.scan_library();
                         }
-                        Err(error) => {
-                            self.download_status = format!("не вышло: {error}");
+                        if self.download_queue.is_empty() {
+                            self.downloading = false;
+                            self.scan_library();
+                        } else {
+                            self.next_queued_download();
                         }
                     }
+                    Err(error) => {
+                        log_line(&format!("скачивание: {error}"));
+                        self.download_status = format!("не вышло: {error}");
+                        if self.download_queue.is_empty() {
+                            self.downloading = false;
+                        } else {
+                            self.next_queued_download();
+                        }
+                    }
+                },
+                NetEvent::Playlist(options) => {
+                    self.playlist_loading = false;
+                    self.playlist_selected = vec![false; options.len()];
+                    self.playlist_options = options;
+                    self.playlist_status = if self.playlist_options.is_empty() {
+                        "в плейлисте ничего не нашлось".to_string()
+                    } else {
+                        format!("треков в плейлисте: {}", self.playlist_options.len())
+                    };
                 }
                 NetEvent::CoverApplied(id, result) => {
                     match result {

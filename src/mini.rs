@@ -1,6 +1,6 @@
 //! Мини-плеер: узкое окно с обложкой, названием и управлением воспроизведением.
 
-use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Ui, Vec2};
+use egui::{Align, Layout, Rect, Sense, Ui, Vec2};
 
 use crate::app::{App, View};
 use crate::model::{format_duration, Track};
@@ -75,12 +75,7 @@ fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
     let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
     ui.painter().rect_filled(area, px(8.0), palette.card);
     if let Some(texture) = app.art.get(&key) {
-        ui.painter().image(
-            texture.id(),
-            area,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
+        crate::ui::rounded_cover(ui.painter(), area, px(8.0), texture);
     } else {
         ui.painter()
             .circle_filled(area.center(), px(14.0), palette.muted.gamma_multiply(0.3));
