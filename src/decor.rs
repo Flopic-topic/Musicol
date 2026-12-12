@@ -170,43 +170,56 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 
 /// Плавные волны: изогнутые ленты, которые пересекаются и тают к краям.
 pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
-    // Уровень, изгиб, частота, сдвиг, прозрачность, толщина.
+    // Уровень, амплитуда, частота, наклон, сдвиг, прозрачность, толщина.
     let ribbons = [
-        (0.32, 0.16, 0.55, 0.0, 26u8, 0.055),
-        (0.46, 0.20, 0.80, 1.3, 32, 0.075),
-        (0.60, 0.17, 0.42, 2.7, 38, 0.060),
-        (0.72, 0.22, 0.95, 4.1, 44, 0.085),
-        (0.84, 0.15, 0.62, 5.5, 48, 0.065),
-        (0.94, 0.12, 1.10, 0.7, 40, 0.045),
+        (0.30, 0.10, 0.45, -0.18, 0.0, 22u8, 0.014),
+        (0.40, 0.13, 0.70, 0.22, 1.1, 26, 0.020),
+        (0.50, 0.09, 0.52, -0.24, 2.2, 30, 0.016),
+        (0.58, 0.14, 0.85, 0.18, 3.5, 26, 0.024),
+        (0.68, 0.11, 0.60, -0.14, 4.4, 34, 0.018),
+        (0.78, 0.15, 0.90, 0.26, 5.1, 32, 0.028),
+        (0.90, 0.10, 0.55, -0.20, 6.2, 40, 0.020),
     ];
-    let steps = 72usize;
-    for (level, amplitude, frequency, phase, alpha, taper) in ribbons {
+    const STEPS: usize = 96;
+
+    for (level, amplitude, frequency, slope, phase, alpha, thin) in ribbons {
         let base_y = rect.top() + rect.height() * level;
-        let amplitude = rect.height() * amplitude * 0.6;
-        let drift = (time as f32 * 0.03 + phase).sin() * amplitude * 0.2;
-        let mut mesh = egui::Mesh::default();
-        for step in 0..=steps {
-            let position = step as f32 / steps as f32;
-            let x = rect.left() + rect.width() * position;
-            // Лента изгибается синусом и слегка наклонена — так они пересекаются.
-            let y = base_y
-                + drift
-                + (position * std::f32::consts::TAU * frequency + phase).sin() * amplitude
-                + (position - 0.5) * rect.height() * 0.08;
-            // Толщина тает к концам, поэтому это именно лента, а не слой.
-            let thickness = rect.height() * taper * (std::f32::consts::PI * position).sin().max(0.05);
-            // Верх окна темнее низа.
-            let daylight = 0.35 + 0.65 * level;
-            let color = accent.linear_multiply(alpha as f32 / 255.0 * daylight);
-            mesh.colored_vertex(egui::pos2(x, y - thickness), color);
-            mesh.colored_vertex(egui::pos2(x, y + thickness), color.gamma_multiply(0.1));
+        let amplitude = rect.height() * amplitude;
+        let thickness = rect.height() * thin;
+        let drift = (time as f32 * 0.03 + phase).sin() * amplitude * 0.15;
+        // Мягкий ореол и тонкое ядро: края ленты тают, а не режут глаз.
+        for (glow, width_scale, alpha_scale) in
+            [(true, 2.6f32, 0.35f32), (false, 1.0, 1.0)]
+        {
+            let mut mesh = egui::Mesh::default();
+            for step in 0..=STEPS {
+                let position = step as f32 / STEPS as f32;
+                let x = rect.left() + rect.width() * position;
+                let wave = (position * std::f32::consts::TAU * frequency + phase).sin()
+                    + (position * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin() * 0.35;
+                let y = base_y
+                    + drift
+                    + wave * amplitude
+                    + (position - 0.5) * rect.height() * slope;
+                let taper =
+                    (std::f32::consts::PI * position).sin().max(0.04).powf(0.7);
+                let half = thickness * width_scale * taper;
+                let daylight = 0.35 + 0.65 * level;
+                let color =
+                    accent.linear_multiply(alpha as f32 / 255.0 * daylight * alpha_scale);
+                mesh.colored_vertex(egui::pos2(x, y - half), color);
+                mesh.colored_vertex(
+                    egui::pos2(x, y + half),
+                    if glow { color } else { color.gamma_multiply(0.1) },
+                );
+            }
+            for step in 0..STEPS {
+                let index = step as u32 * 2;
+                mesh.add_triangle(index, index + 1, index + 2);
+                mesh.add_triangle(index + 1, index + 2, index + 3);
+            }
+            painter.add(egui::Shape::mesh(mesh));
         }
-        for step in 0..steps {
-            let index = step as u32 * 2;
-            mesh.add_triangle(index, index + 1, index + 2);
-            mesh.add_triangle(index + 1, index + 2, index + 3);
-        }
-        painter.add(egui::Shape::mesh(mesh));
     }
     glow_bottom(painter, rect, accent);
 }

@@ -113,8 +113,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .frame(egui::Frame::NONE)
         .resizable(true)
         .show_separator_line(false)
-        .default_size(px(settings.transport_height.max(146.0)))
-        .size_range(px(142.0)..=px(260.0))
+        .default_size(px(settings.transport_height.max(138.0)))
+        .size_range(px(134.0)..=px(260.0))
         .show(ui, |ui| transport(app, ui, &palette));
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
@@ -2289,7 +2289,7 @@ fn sleek_slider(ui: &mut Ui, width: f32, value: f32, palette: &Palette, handle: 
 
 /// Главная кнопка плеера: круг с зелёной обводкой и значком внутри.
 fn play_button(ui: &mut Ui, playing: bool, palette: &Palette) -> Response {
-    let side = px(60.0);
+    let side = px(56.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let hover = ui
         .ctx()
@@ -2355,7 +2355,7 @@ fn pill_button(ui: &mut Ui, text: &str, active: bool, palette: &Palette) -> Resp
 
 /// Полупрозрачная карточка панели: скруглённые углы и тонкая граница.
 fn panel_card(ui: &mut Ui, palette: &Palette, radius: f32, inset: f32, body: impl FnOnce(&mut Ui)) {
-    panel_card_padded(ui, palette, radius, inset, px(18.0), true, body);
+    panel_card_padded(ui, palette, radius, inset, px(18.0), true, 120, 26, body);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2366,6 +2366,8 @@ fn panel_card_padded(
     inset: f32,
     padding: f32,
     shadow: bool,
+    fill_alpha: u8,
+    edge_alpha: u8,
     body: impl FnOnce(&mut Ui),
 ) {
     let rect = ui.max_rect().shrink(inset);
@@ -2383,9 +2385,9 @@ fn panel_card_padded(
         }
     }
     egui::Frame::NONE
-        .fill(theme::translucent(14, 26, 22, 120))
+        .fill(theme::translucent(14, 26, 22, fill_alpha))
         .corner_radius(px(radius) as u8)
-        .stroke(egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 26)))
+        .stroke(egui::Stroke::new(1.0, theme::translucent(255, 255, 255, edge_alpha)))
         .inner_margin(egui::Margin {
             left: padding as i8,
             right: padding as i8,
@@ -2404,9 +2406,9 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
             Vec2::new(px(1.0), area.height() - px(16.0)),
         ),
         0.0,
-        theme::translucent(255, 255, 255, 22),
+        theme::translucent(255, 255, 255, 10),
     );
-    panel_card_padded(ui, palette, 18.0, px(10.0), px(18.0), false, |ui| {
+    panel_card_padded(ui, palette, 16.0, px(10.0), px(18.0), false, 70, 14, |ui| {
         right_panel_body(app, ui, palette)
     });
 }
@@ -3393,7 +3395,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.max_rect().shrink2(Vec2::new(px(10.0), px(10.0))),
         palette.accent,
     );
-    panel_card_padded(ui, palette, 24.0, px(8.0), px(14.0), true, |ui| {
+    panel_card_padded(ui, palette, 24.0, px(6.0), px(10.0), true, 120, 26, |ui| {
         transport_body(app, ui, palette)
     });
 }
@@ -3404,8 +3406,8 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut position = app.position_ms as f32 / 1000.0;
     let duration = (app.duration_ms as f32 / 1000.0).max(0.1);
 
-    let cover = px(64.0);
-    let text_width = px(236.0);
+    let cover = px(60.0);
+    let text_width = px(200.0);
     let full = ui.available_width();
 
     ui.add_space(px(8.0));
@@ -3445,8 +3447,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
 
         // Кнопки воспроизведения — по центру оставшегося места.
-        let icons_area = px(210.0);
-        let center = (full - cover - text_width - icons_area - px(60.0)).max(px(150.0));
+        // Резерв под группу значков считаем по факту: четыре значка и зазор.
+        let icons_area = px(4.0 * 32.0 + 8.0);
+        let center = (full - cover - text_width - icons_area - px(24.0)).max(px(150.0));
         ui.allocate_ui(Vec2::new(center, cover), |ui| {
             ui.horizontal(|ui| {
                 ui.add_space(((ui.available_width() - px(104.0)) * 0.5).max(0.0));
@@ -3558,7 +3561,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     // Нижний ряд: таймлайн под подписями и громкость с процентами справа.
     ui.horizontal(|ui| {
-        ui.add_space(px(96.0));
+        ui.add_space(px(84.0));
         ui.label(
             egui::RichText::new(format_duration(app.position_ms))
                 .size(px(10.5))
@@ -3609,7 +3612,7 @@ fn transport_cover(
     item: &Option<crate::model::QueueItem>,
     palette: &Palette,
 ) {
-    let side = px(64.0);
+    let side = px(60.0);
     let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
     ui.painter().rect_filled(area, px(10.0), palette.card);
     let Some(item) = item else {
