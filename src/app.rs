@@ -1493,8 +1493,40 @@ impl eframe::App for App {
         self.poll_net();
         self.flush_if_needed();
         self.art.poll(ctx);
-        if self.queue.shuffle || self.is_playing() {
-            ctx.request_repaint_after(Duration::from_millis(250));
+        // Предел кадров из настроек: 0 — только по событиям, иначе ровный интервал.
+        let limit = self.config.settings.fps_limit;
+        let hidden = self.hidden_to_tray;
+        let background = self.config.settings.bg_fps_limit.max(1) as u64;
+        let every = if limit == 0 {
+            if self.is_playing() { 250 } else { 1000 }
+        } else if hidden {
+            1000 / background
+        } else {
+            1000 / limit as u64
+        };
+        if self.queue.shuffle || self.is_playing() || hidden {
+            ctx.request_repaint_after(Duration::from_millis(every.max(4)));
+        }
+
+        // Файлы, брошенные в окно, добавляются в библиотеку папкой.
+        let dropped: Vec<PathBuf> = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().to_path_buf())
+                .collect()
+        });
+        for path in dropped {
+            let folder = if path.is_dir() {
+                Some(path)
+            } else {
+                path.parent().map(std::path::Path::to_path_buf)
+            };
+            if let Some(folder) = folder {
+                log_line(&format!("в окно брошено: {}", folder.display()));
+                self.add_folder(folder);
+            }
         }
     }
 
