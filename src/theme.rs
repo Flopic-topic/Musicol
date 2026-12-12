@@ -223,6 +223,43 @@ pub fn analog_color(base: Color32, hue: f32, shift: f32) -> Color32 {
     }
 }
 
+/// Сегодняшние месяц и день по местному времени — для сезонных украшений.
+pub fn today_month_day() -> (u32, u32) {
+    #[cfg(windows)]
+    unsafe {
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        extern "system" {
+            fn GetLocalTime(time: *mut SystemTime);
+        }
+        let mut time = SystemTime {
+            year: 0,
+            month: 0,
+            day_of_week: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            milliseconds: 0,
+        };
+        GetLocalTime(&mut time);
+        (time.month as u32, time.day as u32)
+    }
+    #[cfg(not(windows))]
+    {
+        (1, 1)
+    }
+}
+
 pub fn gradient_length() -> f32 {
     crate::sync::read(state()).gradient_length.clamp(80.0, 1200.0)
 }

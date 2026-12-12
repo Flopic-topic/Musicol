@@ -3,6 +3,7 @@
 mod accounts;
 mod browser_login;
 mod cookies;
+mod decor;
 mod app;
 mod columns;
 mod art;

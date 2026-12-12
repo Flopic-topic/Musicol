@@ -1,0 +1,200 @@
+//! Сезонные украшения фона: снег, сердца, салют, паутина.
+//!
+//! Всё рисуется по времени кадра, поэтому анимация не требует состояния —
+//! достаточно `time`. Движение намеренно медленное: фон не должен отвлекать.
+
+use egui::{Color32, Painter, Pos2, Rect, Stroke, Vec2};
+
+/// Какое украшение рисовать.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    None,
+    Snow,
+    Hearts,
+    Victory,
+    Web,
+}
+
+/// Украшение по настройке и дате.
+pub fn kind_for(setting: &str, month: u32, day: u32) -> Kind {
+    match setting {
+        "Без украшений" => Kind::None,
+        "Снег" => Kind::Snow,
+        "Сердца" => Kind::Hearts,
+        "Салют" => Kind::Victory,
+        "Паутина" => Kind::Web,
+        _ => {
+            if (month == 12 && day >= 25) || (month == 1 && day <= 3) {
+                Kind::Snow
+            } else if month == 10 && (day == 30 || day == 31) {
+                Kind::Web
+            } else if month == 2 && (10..=15).contains(&day) {
+                Kind::Hearts
+            } else if month == 5 && (8..=10).contains(&day) {
+                Kind::Victory
+            } else {
+                Kind::None
+            }
+        }
+    }
+}
+
+pub fn paint(kind: Kind, painter: &Painter, rect: Rect, time: f64) {
+    match kind {
+        Kind::None => {}
+        Kind::Snow => snow(painter, rect, time),
+        Kind::Hearts => hearts(painter, rect, time),
+        Kind::Victory => victory(painter, rect, time),
+        Kind::Web => web(painter, rect, time),
+    }
+}
+
+/// Снежинки падают с разной скоростью и слегка качаются.
+fn snow(painter: &Painter, rect: Rect, time: f64) {
+    let count = ((rect.width() * rect.height()) / 26_000.0) as usize;
+    let color = Color32::from_rgba_unmultiplied(255, 255, 255, 150);
+    for index in 0..count.clamp(20, 140) {
+        let seed = index as f64 * 12.9898;
+        let speed = 12.0 + (seed.sin().abs() * 26.0);
+        let drift = (time * 0.4 + seed).sin() * 18.0;
+        let x = rect.left() + ((seed * 97.13).fract().abs() as f32 * rect.width()) + drift as f32;
+        let y = rect.top() + ((time * speed + seed * 41.7) % rect.height() as f64) as f32;
+        let radius = 1.0 + (seed.cos().abs() as f32) * 1.8;
+        painter.circle_filled(Pos2::new(x, y), radius, color);
+    }
+}
+
+/// Сердца медленно поднимаются снизу вверх.
+fn hearts(painter: &Painter, rect: Rect, time: f64) {
+    let color = Color32::from_rgba_unmultiplied(255, 96, 140, 170);
+    for index in 0..14 {
+        let seed = index as f64 * 7.31;
+        let rise = (time * (9.0 + seed.sin().abs() * 10.0) + seed * 21.0) % (rect.height() as f64 + 60.0);
+        let x = rect.left() + ((seed * 53.7).fract().abs() as f32 * rect.width());
+        let y = rect.bottom() - rise as f32;
+        let size = 5.0 + (seed.cos().abs() as f32) * 5.0;
+        heart(painter, Pos2::new(x, y), size, color);
+    }
+}
+
+fn heart(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let half = size * 0.5;
+    let points = vec![
+        Pos2::new(center.x, center.y + half),
+        Pos2::new(center.x - half, center.y - half * 0.15),
+        Pos2::new(center.x - half * 0.5, center.y - half * 0.75),
+        Pos2::new(center.x, center.y - half * 0.25),
+        Pos2::new(center.x + half * 0.5, center.y - half * 0.75),
+        Pos2::new(center.x + half, center.y - half * 0.15),
+    ];
+    painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+}
+
+/// Салют: три залпа по три вспышки, каждый вспыхивает и гаснет.
+fn victory(painter: &Painter, rect: Rect, time: f64) {
+    let volleys = 3.0;
+    let period = 2.6;
+    let palette = [
+        Color32::from_rgb(255, 214, 102),
+        Color32::from_rgb(255, 122, 90),
+        Color32::from_rgb(140, 200, 255),
+    ];
+    for volley in 0..volleys as usize {
+        let start = (time / period) as f64 - volley as f64 * 0.35;
+        let phase = (start * period) % period;
+        let progress = (phase / 1.4).clamp(0.0, 1.0) as f32;
+        if progress <= 0.0 || progress >= 1.0 {
+            continue;
+        }
+        let base = Pos2::new(
+            rect.left() + rect.width() * (0.25 + 0.25 * volley as f32),
+            rect.top() + rect.height() * 0.28,
+        );
+        let radius = 12.0 + progress * 70.0;
+        let fade = (1.0 - progress).powf(1.6);
+        let color = palette[volley % palette.len()].gamma_multiply(fade);
+        for ray in 0..10 {
+            let angle = ray as f32 / 10.0 * std::f32::consts::TAU;
+            let from = Pos2::new(
+                base.x + angle.cos() * radius * 0.55,
+                base.y + angle.sin() * radius * 0.55,
+            );
+            let to = Pos2::new(base.x + angle.cos() * radius, base.y + angle.sin() * radius);
+            painter.line_segment([from, to], Stroke::new(1.6, color));
+        }
+    }
+}
+
+/// Паутина по углам и пара глаз в темноте.
+fn web(painter: &Painter, rect: Rect, time: f64) {
+    let color = Color32::from_rgba_unmultiplied(210, 210, 220, 70);
+    let corner = Pos2::new(rect.right(), rect.top());
+    let radius = rect.height().min(rect.width()) * 0.55;
+    for spoke in 0..6 {
+        let angle = std::f32::consts::FRAC_PI_2 + spoke as f32 * 0.16;
+        painter.line_segment(
+            [corner, Pos2::new(corner.x - angle.cos() * radius, corner.y + angle.sin() * radius)],
+            Stroke::new(1.0, color),
+        );
+    }
+    for ring in 1..4 {
+        let r = radius * ring as f32 / 4.0;
+        let mut points = Vec::new();
+        for spoke in 0..=6 {
+            let angle = std::f32::consts::FRAC_PI_2 + spoke as f32 * 0.16;
+            points.push(Pos2::new(corner.x - angle.cos() * r, corner.y + angle.sin() * r));
+        }
+        painter.add(egui::Shape::line(points, Stroke::new(0.8, color)));
+    }
+
+    let blink = ((time * 1.3).sin() * 0.5 + 0.5) as f32;
+    let eye_color = Color32::from_rgba_unmultiplied(255, 140, 60, (60.0 + 180.0 * blink) as u8);
+    for side in [-1.0f32, 1.0] {
+        let center = Pos2::new(
+            rect.left() + rect.width() * (0.5 + 0.12 * side),
+            rect.top() + rect.height() * 0.35,
+        );
+        painter.circle_filled(center, 3.0, eye_color);
+    }
+}
+
+/// Плавный переход между двумя цветами по вертикали.
+pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, bands: usize) {
+    let bands = bands.clamp(2, 96);
+    let height = rect.height() / bands as f32;
+    for index in 0..bands {
+        let t = index as f32 / (bands - 1) as f32;
+        let color = Color32::from_rgba_unmultiplied(
+            (top.r() as f32 + (bottom.r() as f32 - top.r() as f32) * t) as u8,
+            (top.g() as f32 + (bottom.g() as f32 - top.g() as f32) * t) as u8,
+            (top.b() as f32 + (bottom.b() as f32 - top.b() as f32) * t) as u8,
+            (top.a() as f32 + (bottom.a() as f32 - top.a() as f32) * t) as u8,
+        );
+        let band = Rect::from_min_size(
+            Pos2::new(rect.left(), rect.top() + index as f32 * height),
+            Vec2::new(rect.width(), height + 1.0),
+        );
+        painter.rect_filled(band, 0.0, color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seasons_pick_the_right_decoration() {
+        assert_eq!(kind_for("Авто", 12, 31), Kind::Snow);
+        assert_eq!(kind_for("Авто", 1, 2), Kind::Snow);
+        assert_eq!(kind_for("Авто", 10, 31), Kind::Web);
+        assert_eq!(kind_for("Авто", 2, 14), Kind::Hearts);
+        assert_eq!(kind_for("Авто", 5, 9), Kind::Victory);
+        assert_eq!(kind_for("Авто", 7, 4), Kind::None);
+    }
+
+    #[test]
+    fn explicit_setting_wins_over_date() {
+        assert_eq!(kind_for("Без украшений", 12, 31), Kind::None);
+        assert_eq!(kind_for("Сердца", 7, 4), Kind::Hearts);
+    }
+}

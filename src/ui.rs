@@ -6,6 +6,7 @@ use egui::{Align, Color32, Layout, Pos2, Rect, Response, Sense, Stroke, StrokeKi
 
 use crate::app::{App, View};
 use crate::columns;
+use crate::decor;
 use crate::eq;
 use crate::model::{format_duration, Track};
 use crate::theme::{self, px, Palette};
@@ -33,7 +34,17 @@ enum Glyph {
 
 pub fn draw(app: &mut App, ui: &mut Ui) {
     let palette = theme::palette();
-    ui.painter().rect_filled(ui.max_rect(), 0.0, palette.bg);
+    let settings = theme::settings();
+    let area = ui.max_rect();
+    if settings.gradient_enabled {
+        let top = theme::parse_hex(&settings.gradient_color);
+        decor::vertical_gradient(ui.painter(), area, palette.bg, top, 28);
+    } else {
+        ui.painter().rect_filled(area, 0.0, palette.bg);
+    }
+    let time = ui.ctx().input(|input| input.time);
+    let (month, day) = theme::today_month_day();
+    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
 
     egui::Panel::top("musicol-top")
         .frame(egui::Frame::NONE)
