@@ -3147,128 +3147,244 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    ui.add_space(px(6.0));
     let palette = *palette;
-    let settings = theme::settings();
-
+    let item = app.queue.current().cloned();
     let mut position = app.position_ms as f32 / 1000.0;
     let duration = (app.duration_ms as f32 / 1000.0).max(0.1);
 
-    ui.horizontal(|ui| {
-        ui.add_space(px(20.0));
+    let full = ui.available_width();
+    let left = px(288.0);
+    let right = px(288.0);
+    let center = (full - left - right - px(32.0)).max(px(220.0));
 
-        let title = app
-            .queue
-            .current()
-            .map(|item| format!("{} — {}", item.artist, item.title))
-            .unwrap_or_else(|| "Ничего не играет".to_string());
-        ui.allocate_ui(Vec2::new(px(220.0), px(52.0)), |ui| {
+    ui.add_space(px(6.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+
+        // Слева: обложка, под ней в две строки название и автор.
+        transport_cover(app, ui, &item, &palette);
+        ui.add_space(px(12.0));
+        ui.allocate_ui(Vec2::new(left - px(90.0), px(62.0)), |ui| {
             ui.vertical(|ui| {
+                ui.add_space(px(10.0));
+                let title = item
+                    .as_ref()
+                    .map(|item| item.title.clone())
+                    .unwrap_or_else(|| "Ничего не играет".to_string());
+                let artist = item
+                    .as_ref()
+                    .map(|item| item.artist.clone())
+                    .unwrap_or_default();
                 ui.label(
-                    egui::RichText::new(ellipsize(&title, px(210.0), 12.0))
-                        .size(px(12.0))
-                        .color(if app.playing.is_some() {
+                    egui::RichText::new(ellipsize(&title, left - px(104.0), 13.0))
+                        .size(px(13.0))
+                        .strong()
+                        .color(if item.is_some() {
                             palette.text
                         } else {
-                            palette.text.gamma_multiply(0.7)
+                            palette.text.gamma_multiply(0.65)
                         }),
                 );
                 ui.label(
-                    egui::RichText::new(format_duration(app.position_ms))
+                    egui::RichText::new(ellipsize(&artist, left - px(104.0), 11.0))
                         .size(px(11.0))
-                        .color(palette.text.gamma_multiply(0.75)),
+                        .color(palette.text.gamma_multiply(0.7)),
                 );
             });
         });
 
-        if icon_tip(ui, Glyph::Prev, px(16.0), false, &palette, "Предыдущий трек")
-            .clicked()
-        {
-            app.prev_track();
-        }
-        let playing = app.is_playing();
-        let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-        if icon_tip(
-            ui,
-            glyph,
-            px(22.0),
-            playing,
-            &palette,
-            if playing { "Пауза (пробел)" } else { "Играть (пробел)" },
-        )
-        .clicked()
-        {
-            app.toggle_pause();
-        }
-        if icon_tip(ui, Glyph::Next, px(16.0), false, &palette, "Следующий трек")
-            .clicked()
-        {
-            app.next_track();
-        }
-        if icon_tip(
-            ui,
-            Glyph::Shuffle,
-            px(15.0),
-            app.queue.shuffle,
-            &palette,
-            "Перемешать",
-        )
-        .clicked()
-        {
-            app.toggle_shuffle();
-        }
-        let repeat_glyph = if app.config.repeat == crate::model::RepeatMode::One {
-            Glyph::RepeatOne
-        } else {
-            Glyph::Repeat
-        };
-        if icon_tip(
-            ui,
-            repeat_glyph,
-            px(15.0),
-            app.config.repeat != crate::model::RepeatMode::Off,
-            &palette,
-            "Повтор",
-        )
-        .clicked()
-        {
-            app.cycle_repeat();
-        }
+        // По центру: кнопки воспроизведения и полоса времени под ними.
+        ui.allocate_ui(Vec2::new(center, px(62.0)), |ui| {
+            ui.vertical(|ui| {
+                ui.add_space(px(2.0));
+                ui.horizontal(|ui| {
+                    ui.add_space(((ui.available_width() - px(104.0)) * 0.5).max(0.0));
+                    if icon_tip(
+                        ui,
+                        Glyph::Prev,
+                        px(16.0),
+                        false,
+                        &palette,
+                        "Предыдущий трек (стрелка вверх)",
+                    )
+                    .clicked()
+                    {
+                        app.prev_track();
+                    }
+                    let playing = app.is_playing();
+                    let glyph = if playing { Glyph::Pause } else { Glyph::Play };
+                    if icon_tip(
+                        ui,
+                        glyph,
+                        px(22.0),
+                        playing,
+                        &palette,
+                        if playing {
+                            "Пауза (пробел)"
+                        } else {
+                            "Играть (пробел)"
+                        },
+                    )
+                    .clicked()
+                    {
+                        app.toggle_pause();
+                    }
+                    if icon_tip(
+                        ui,
+                        Glyph::Next,
+                        px(16.0),
+                        false,
+                        &palette,
+                        "Следующий трек (стрелка вниз)",
+                    )
+                    .clicked()
+                    {
+                        app.next_track();
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format_duration(app.position_ms))
+                            .size(px(10.5))
+                            .color(palette.text.gamma_multiply(0.75)),
+                    );
+                    let width = (ui.available_width() - px(86.0)).max(px(80.0));
+                    let seek = ui.add_sized(
+                        Vec2::new(width, px(18.0)),
+                        egui::Slider::new(&mut position, 0.0..=duration)
+                            .show_value(false)
+                            .trailing_fill(true),
+                    );
+                    if seek.changed() {
+                        app.seek((position * 1000.0) as u64);
+                    }
+                    ui.label(
+                        egui::RichText::new(format_duration(app.duration_ms))
+                            .size(px(10.5))
+                            .color(palette.text.gamma_multiply(0.75)),
+                    );
+                });
+            });
+        });
 
-        ui.add_space(px(10.0));
-        let seek = ui.add_sized(
-            Vec2::new((ui.available_width() - px(200.0)).max(px(120.0)), px(20.0)),
-            egui::Slider::new(&mut position, 0.0..=duration).show_value(false),
-        );
-        if seek.changed() {
-            app.seek((position * 1000.0) as u64);
-        }
-        ui.label(
-            egui::RichText::new(format!(
-                "{} / {}",
-                format_duration(app.position_ms),
-                format_duration(app.duration_ms)
-            ))
-            .size(px(11.0))
-            .color(palette.text.gamma_multiply(0.75)),
-        );
-
-        ui.add_space(px(8.0));
-        let mut volume = app.volume;
-        // Полоса громкости крупнее: клик по любому месту сразу ставит уровень,
-        // и тянуть курсором можно, не целясь в тонкую линию.
-        ui.style_mut().spacing.slider_width = px(120.0);
-        let slider = ui.add_sized(
-            Vec2::new(px(128.0), px(28.0)),
-            egui::Slider::new(&mut volume, 0.0..=1.0)
-                .show_value(false)
-                .trailing_fill(true),
-        );
-        if slider.changed() || slider.drag_stopped() || slider.clicked() {
-            app.set_volume(volume);
-        }
-        let _ = settings;
+        // Справа: дополнительные значки и громкость с процентами.
+        ui.allocate_ui(Vec2::new(right, px(62.0)), |ui| {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon_tip(
+                            ui,
+                            Glyph::Equalizer,
+                            px(15.0),
+                            app.show_eq,
+                            &palette,
+                            "Эквалайзер",
+                        )
+                        .clicked()
+                        {
+                            app.show_eq = !app.show_eq;
+                        }
+                        if icon_tip(
+                            ui,
+                            Glyph::Mic,
+                            px(15.0),
+                            app.karaoke,
+                            &palette,
+                            "Текст песни на весь экран",
+                        )
+                        .clicked()
+                        {
+                            app.karaoke = !app.karaoke;
+                        }
+                        if icon_tip(
+                            ui,
+                            Glyph::Download,
+                            px(15.0),
+                            app.show_download,
+                            &palette,
+                            "Скачать трек",
+                        )
+                        .clicked()
+                        {
+                            app.show_download = !app.show_download;
+                        }
+                        let repeat_glyph = if app.config.repeat == crate::model::RepeatMode::One {
+                            Glyph::RepeatOne
+                        } else {
+                            Glyph::Repeat
+                        };
+                        if icon_tip(
+                            ui,
+                            repeat_glyph,
+                            px(15.0),
+                            app.config.repeat != crate::model::RepeatMode::Off,
+                            &palette,
+                            "Повтор",
+                        )
+                        .clicked()
+                        {
+                            app.cycle_repeat();
+                        }
+                        if icon_tip(
+                            ui,
+                            Glyph::Shuffle,
+                            px(15.0),
+                            app.queue.shuffle,
+                            &palette,
+                            "Перемешать",
+                        )
+                        .clicked()
+                        {
+                            app.toggle_shuffle();
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}%",
+                                (app.volume * 100.0).round() as i32
+                            ))
+                            .size(px(10.5))
+                            .color(palette.text.gamma_multiply(0.75)),
+                        );
+                        ui.style_mut().spacing.slider_width = px(120.0);
+                        let mut volume = app.volume;
+                        let slider = ui.add_sized(
+                            Vec2::new(px(126.0), px(22.0)),
+                            egui::Slider::new(&mut volume, 0.0..=1.0)
+                                .show_value(false)
+                                .trailing_fill(true),
+                        );
+                        if slider.changed() || slider.drag_stopped() || slider.clicked() {
+                            app.set_volume(volume);
+                        }
+                    });
+                });
+            });
+        });
     });
+}
+
+/// Обложка играющего трека в нижней панели.
+fn transport_cover(
+    app: &mut App,
+    ui: &mut Ui,
+    item: &Option<crate::model::QueueItem>,
+    palette: &Palette,
+) {
+    let side = px(60.0);
+    let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+    ui.painter().rect_filled(area, px(8.0), palette.card);
+    let Some(item) = item else {
+        return;
+    };
+    let key = crate::art::track_key(item.track_id);
+    app.art.ensure(&key, Some(&item.path));
+    if let Some(texture) = app.art.get(&key) {
+        rounded_cover(ui.painter(), area, px(8.0), texture);
+    }
 }
 
 /// Кнопка-значок с подсказкой: что именно она делает.
@@ -3343,17 +3459,21 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
             }
         }
         Glyph::Prev | Glyph::Next => {
+            // Треугольник смотрит в сторону перехода, полоска стоит за ним.
             let direction = if glyph == Glyph::Next { 1.0 } else { -1.0 };
+            let apex = center.x + direction * half * 0.85;
+            let base = center.x - direction * half * 0.75;
             let points = vec![
-                Pos2::new(center.x + direction * half * 0.8, center.y - half),
-                Pos2::new(center.x + direction * half * 0.8, center.y + half),
-                Pos2::new(center.x - direction * half * 0.7, center.y),
+                Pos2::new(base, center.y - half),
+                Pos2::new(base, center.y + half),
+                Pos2::new(apex, center.y),
             ];
             painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+            let bar = center.x + direction * half * 0.98;
             painter.line_segment(
                 [
-                    Pos2::new(center.x + direction * half, center.y - half),
-                    Pos2::new(center.x + direction * half, center.y + half),
+                    Pos2::new(bar, center.y - half),
+                    Pos2::new(bar, center.y + half),
                 ],
                 stroke,
             );
