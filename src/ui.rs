@@ -1259,6 +1259,9 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                     .color(if saved { palette.accent } else { palette.muted }),
                             );
                             if ui.button("Войти в браузере").clicked() {
+                                if engine == "yandex" {
+                                    app.connect_yandex();
+                                } else {
                                 match crate::browser_login::open(
                                     crate::accounts::login_url(engine),
                                     engine,
@@ -1269,6 +1272,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                         )
                                     }
                                     Err(error) => app.status = error,
+                                }
                                 }
                             }
                         });

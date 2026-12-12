@@ -445,6 +445,7 @@ enum NetEvent {
     Lyrics(i64, Vec<LyricsCandidate>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
+    Connected(String, Result<String, String>),
 }
 
 pub struct App {
@@ -873,6 +874,36 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
+    pub fn connect_yandex(&mut self) {
+        let sender = self.net_sender.clone();
+        self.status = "открываю браузер для входа в Яндекс.Музыку…".to_string();
+        std::thread::Builder::new()
+            .name("musicol-yandex-login".into())
+            .spawn(move || {
+                let result = (|| -> Result<String, String> {
+                    let browser = crate::browser_login::preferred()
+                        .ok_or_else(|| "не нашёл ни одного браузера".to_string())?;
+                    crate::browser_login::open_with_debug(
+                        &browser,
+                        crate::accounts::yandex_oauth_url(),
+                        "yandex",
+                    )?;
+                    let token = crate::browser_login::capture_token(
+                        crate::browser_login::DEBUG_PORT,
+                        Duration::from_secs(180),
+                    )
+                    .ok_or_else(|| {
+                        "токен не появился в адресной строке за 3 минуты".to_string()
+                    })?;
+                    crate::cookies::save_token("yandex", &token)?;
+                    Ok(browser.name.to_string())
+                })();
+                let _ = sender.send(NetEvent::Connected("yandex".to_string(), result));
+            })
+            .ok();
+    }
+
     /// Ищет обложку и текст для играющего трека.
     pub fn search_for_current(&mut self) {
         let Some(track) = self.current_track().cloned() else {
@@ -1104,6 +1135,16 @@ impl App {
                         }
                     }
                 }
+                NetEvent::Connected(engine, result) => match result {
+                    Ok(browser) => {
+                        self.status = format!("{engine}: токен получен из {browser}");
+                        log_line(&format!("вход: {engine} подключён через {browser}"));
+                    }
+                    Err(error) => {
+                        self.status = format!("{engine}: {error}");
+                        log_line(&format!("вход: {engine} не подключён: {error}"));
+                    }
+                },
                 NetEvent::Downloaded(result) => {
                     self.downloading = false;
                     match result {

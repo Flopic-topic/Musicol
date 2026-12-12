@@ -7,6 +7,11 @@
 
 use std::path::{Path, PathBuf};
 
+/// Официальная OAuth-ссылка: после входа токен приходит в адресе.
+pub fn yandex_oauth_url() -> &'static str {
+    "https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d"
+}
+
 pub fn login_url(engine: &str) -> &'static str {
     match engine {
         "soundcloud" => "https://soundcloud.com/signin",
