@@ -524,6 +524,8 @@ pub struct App {
     login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
     background_path: Option<String>,
+    /// С каким размытием построена текущая текстура фона.
+    background_blur: f32,
     background_texture: Option<egui::TextureHandle>,
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
@@ -619,6 +621,7 @@ impl App {
             login_child: None,
             key_watcher: None,
             background_path: None,
+            background_blur: -1.0,
             background_texture: None,
             system: None,
             hidden_to_tray: false,
@@ -1657,18 +1660,16 @@ impl App {
         ctx: &egui::Context,
         path: &str,
     ) -> Option<&egui::TextureHandle> {
-        if self.background_path.as_deref() != Some(path) {
+        let blur = self.config.settings.background_blur.clamp(0.0, 60.0);
+        let same = self.background_path.as_deref() == Some(path)
+            && (self.background_blur - blur).abs() < 0.5;
+        if !same {
             self.background_path = Some(path.to_string());
+            self.background_blur = blur;
             self.background_texture = None;
             if let Ok(bytes) = std::fs::read(path) {
                 if let Ok(image) = image::load_from_memory(&bytes) {
-                    let radius = self.config.settings.background_blur.max(0.0) as u32;
-                    let blurred = if radius > 0 {
-                        image::imageops::blur(&image, radius as f32 / 2.0)
-                    } else {
-                        image.to_rgba8()
-                    };
-                    let rgba = blurred;
+                    let rgba = crate::decor::background_image(&image, blur);
                     let color = egui::ColorImage::from_rgba_unmultiplied(
                         [rgba.width() as usize, rgba.height() as usize],
                         rgba.as_raw(),

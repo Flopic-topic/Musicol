@@ -1,5 +1,49 @@
 //! Ширины колонок списка треков: раскладываются так, чтобы не наезжать.
 
+/// Все колонки списка: ключ и подпись в настройках.
+pub const ALL: [(&str, &str); 9] = [
+    ("cover", "Обложка"),
+    ("title", "Название"),
+    ("artist", "Исполнитель"),
+    ("album", "Альбом"),
+    ("folder", "Папка"),
+    ("duration", "Длительность"),
+    ("quality", "Качество"),
+    ("play_count", "Прослушивания"),
+    ("path", "Путь"),
+];
+
+/// Колонки по умолчанию: то, что видно в свежем конфиге.
+pub fn default_keys() -> Vec<String> {
+    ["cover", "title", "artist", "album", "duration", "quality"]
+        .iter()
+        .map(|key| key.to_string())
+        .collect()
+}
+
+pub fn label(key: &str) -> &'static str {
+    ALL.iter()
+        .find(|(id, _)| *id == key)
+        .map(|(_, name)| *name)
+        .unwrap_or("Колонка")
+}
+
+/// Колонки из настроек: только известные, без повторов; пусто — по умолчанию.
+pub fn active_keys(keys: &[String]) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    for key in keys {
+        let known = ALL.iter().any(|(id, _)| id == key);
+        if known && !result.contains(key) {
+            result.push(key.clone());
+        }
+    }
+    if result.is_empty() {
+        default_keys()
+    } else {
+        result
+    }
+}
+
 /// Минимальная ширины гибкой колонки.
 const MIN_FLEX: f32 = 46.0;
 
@@ -139,6 +183,22 @@ pub fn layout(available: f32, keys: &[String]) -> Layout {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn active_keys_keep_order_and_drop_unknown() {
+        let keys = vec!["artist".to_string(), "мусор".to_string(), "cover".to_string()];
+        assert_eq!(active_keys(&keys), vec!["artist", "cover"]);
+        assert_eq!(active_keys(&[]), default_keys());
+        assert_eq!(active_keys(&["дубль".to_string()]).len(), default_keys().len());
+    }
+
+    #[test]
+    fn labels_are_readable() {
+        assert_eq!(label("duration"), "Длительность");
+        assert_eq!(label("unknown"), "Колонка");
+    }
+
     use super::*;
 
     fn keys(list: &[&str]) -> Vec<String> {

@@ -205,3 +205,50 @@ mod tests {
         assert_eq!(kind_for("Сердца", 7, 4), Kind::Hearts);
     }
 }
+
+/// Готовит фон: уменьшает картинку до разумного размера и размывает её.
+/// Большие фото (4К и выше) иначе размываются секундами и съедают память.
+pub fn background_image(image: &image::DynamicImage, blur: f32) -> image::RgbaImage {
+    const MAX_SIDE: f32 = 1600.0;
+    let width = image.width() as f32;
+    let height = image.height() as f32;
+    let scale = (MAX_SIDE / width.max(height)).min(1.0);
+    let small = if scale < 1.0 {
+        image.resize(
+            (width * scale).max(1.0) as u32,
+            (height * scale).max(1.0) as u32,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        image.clone()
+    };
+    if blur > 0.5 {
+        image::imageops::blur(&small, blur * 0.5)
+    } else {
+        small.to_rgba8()
+    }
+}
+
+#[cfg(test)]
+mod background_tests {
+    use super::*;
+
+    #[test]
+    fn фон_уменьшается_и_размывается() {
+        let mut image = image::RgbaImage::from_pixel(3300, 100, image::Rgba([0, 0, 0, 255]));
+        image.put_pixel(1650, 50, image::Rgba([255, 255, 255, 255]));
+        let photo = image::DynamicImage::ImageRgba8(image);
+
+        let sharp = background_image(&photo, 0.0);
+        assert!((1500..=1600).contains(&sharp.width()));
+        assert!(sharp.height() <= 48);
+
+        let blurred = background_image(&photo, 20.0);
+        assert!(blurred.width() < 1700);
+        // Белая точка размазалась по соседям: центр уже не 255.
+        let center = blurred.width() / 2;
+        assert!(blurred.get_pixel(center, 24)[0] < 255);
+        // Дальний край остался чёрным.
+        assert_eq!(blurred.get_pixel(2, 2)[0], 0);
+    }
+}

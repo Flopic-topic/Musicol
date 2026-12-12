@@ -328,18 +328,77 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 }
 
+/// Разделы левого меню: ключ в настройках, представление, значок и подпись.
+const NAV_SECTIONS: [(&str, &str); 7] = [
+    ("queue", "Очередь"),
+    ("songs", "Все треки"),
+    ("favorites", "Избранное"),
+    ("folders", "Папки"),
+    ("albums", "Альбомы"),
+    ("artists", "Исполнители"),
+    ("playlists", "Плейлисты"),
+];
+
+pub fn nav_label(key: &str) -> &'static str {
+    NAV_SECTIONS
+        .iter()
+        .find(|(id, _)| *id == key)
+        .map(|(_, label)| *label)
+        .unwrap_or("Раздел")
+}
+
+/// Порядок разделов: сначала из настроек, потом недостающие, без скрытых.
+pub fn nav_order(order: &[String], hidden: &[String]) -> Vec<&'static str> {
+    let mut keys: Vec<&'static str> = Vec::new();
+    for key in order {
+        if let Some((id, _)) = NAV_SECTIONS.iter().find(|(id, _)| id == key) {
+            if !keys.contains(id) {
+                keys.push(id);
+            }
+        }
+    }
+    for (id, _) in NAV_SECTIONS {
+        if !keys.contains(&id) {
+            keys.push(id);
+        }
+    }
+    keys.into_iter()
+        .filter(|key| !hidden.iter().any(|hidden_key| hidden_key == key))
+        .collect()
+}
+
+fn nav_glyph(key: &str) -> Glyph {
+    match key {
+        "queue" => Glyph::List,
+        "songs" => Glyph::Note,
+        "favorites" => Glyph::Heart,
+        "folders" => Glyph::Folder,
+        "albums" => Glyph::Disc,
+        "artists" => Glyph::User,
+        _ => Glyph::Plus,
+    }
+}
+
+fn nav_view(key: &str) -> View {
+    match key {
+        "queue" => View::Queue,
+        "favorites" => View::Favorites,
+        "folders" => View::Folders,
+        "albums" => View::Albums,
+        "artists" => View::Artists,
+        "playlists" => View::Playlists,
+        _ => View::Songs,
+    }
+}
+
 fn sidebar(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(8.0));
-    let items: [(View, Glyph, &str); 7] = [
-        (View::Queue, Glyph::List, "Очередь"),
-        (View::Songs, Glyph::Note, "Все треки"),
-        (View::Favorites, Glyph::Heart, "Избранное"),
-        (View::Folders, Glyph::Folder, "Папки"),
-        (View::Albums, Glyph::Disc, "Альбомы"),
-        (View::Artists, Glyph::User, "Исполнители"),
-        (View::Playlists, Glyph::Plus, "Плейлисты"),
-    ];
-    for (view, glyph, label) in items {
+    let settings = theme::settings();
+    let keys = nav_order(&settings.nav_order, &settings.nav_hidden);
+    for key in keys {
+        let view = nav_view(key);
+        let glyph = nav_glyph(key);
+        let label = nav_label(key);
         let active = app.view == view
             || match (&app.view, &view) {
                 (View::AlbumDetail(_), View::Albums) => true,
@@ -437,7 +496,8 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let settings = theme::settings();
     let row_height = px(settings.row_height.max(28.0) * if settings.list_compact { 0.78 } else { 1.0 });
     let available = (ui.available_width() - px(24.0)).max(px(120.0));
-    let layout = columns::layout(available, &settings.columns);
+    let keys = columns::active_keys(&settings.columns);
+    let layout = columns::layout(available, &keys);
     let playlists = app.playlists_snapshot();
     let current_playlist = match app.view {
         View::PlaylistDetail(id) => Some(id),
@@ -1423,6 +1483,116 @@ fn section_interface(
             .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
             .changed();
     });
+
+    ui.add_space(px(10.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new("Колонки списка")
+                .size(px(11.0))
+                .strong()
+                .color(palette.muted),
+        );
+    });
+    let mut keys = columns::active_keys(&settings.columns);
+    for index in 0..keys.len() {
+        let mut shown = true;
+        let mut up = false;
+        let mut down = false;
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            up = ui
+                .add_enabled(index > 0, egui::Button::new("↑"))
+                .clicked();
+            down = ui
+                .add_enabled(index + 1 < keys.len(), egui::Button::new("↓"))
+                .clicked();
+            ui.checkbox(&mut shown, columns::label(&keys[index]));
+        });
+        if up {
+            keys.swap(index, index - 1);
+            *changed = true;
+        }
+        if down {
+            keys.swap(index, index + 1);
+            *changed = true;
+        }
+        if !shown {
+            keys.remove(index);
+            *changed = true;
+        }
+    }
+    let missing: Vec<&str> = columns::ALL
+        .iter()
+        .map(|(key, _)| *key)
+        .filter(|key| !keys.iter().any(|existing| existing == key))
+        .collect();
+    if !missing.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(px(16.0));
+            ui.label(
+                egui::RichText::new("добавить:")
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            for key in missing {
+                if ui.small_button(columns::label(key)).clicked() {
+                    keys.push(key.to_string());
+                    *changed = true;
+                }
+            }
+        });
+    }
+    if *changed {
+        settings.columns = keys;
+    }
+
+    ui.add_space(px(10.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new("Разделы слева")
+                .size(px(11.0))
+                .strong()
+                .color(palette.muted),
+        );
+    });
+    let hidden = settings.nav_hidden.clone();
+    let ordered = nav_order(&settings.nav_order, &[]);
+    for index in 0..ordered.len() {
+        let key = ordered[index];
+        let mut shown = !hidden.iter().any(|hidden_key| hidden_key == key);
+        let mut up = false;
+        let mut down = false;
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            up = ui
+                .add_enabled(index > 0, egui::Button::new("↑"))
+                .clicked();
+            down = ui
+                .add_enabled(index + 1 < ordered.len(), egui::Button::new("↓"))
+                .clicked();
+            ui.checkbox(&mut shown, nav_label(key));
+        });
+        if up {
+            settings.nav_order = ordered.iter().map(|key| key.to_string()).collect();
+            settings.nav_order.swap(index, index - 1);
+            *changed = true;
+        }
+        if down {
+            settings.nav_order = ordered.iter().map(|key| key.to_string()).collect();
+            settings.nav_order.swap(index, index + 1);
+            *changed = true;
+        }
+        if shown && settings.nav_hidden.iter().any(|hidden_key| hidden_key == key) {
+            settings.nav_hidden.retain(|hidden_key| hidden_key != key);
+            *changed = true;
+        }
+        if !shown && !settings.nav_hidden.iter().any(|hidden_key| hidden_key == key) {
+            settings.nav_hidden.push(key.to_string());
+            *changed = true;
+        }
+    }
 }
 
 /// Источники: включение сервисов, ключи Spotify, допуск длительности и папка загрузок.
@@ -2990,6 +3160,18 @@ mod settings_tests {
     fn поиск_открывает_клавиши_и_аккаунты() {
         assert_eq!(settings_target(0, 0, "клавиши"), (4, 1));
         assert_eq!(settings_target(0, 0, "soundcloud"), (4, 2));
+    }
+
+    #[test]
+    fn разделы_идут_по_настройкам_и_без_скрытых() {
+        let order = vec!["playlists".to_string(), "songs".to_string()];
+        let hidden = vec!["albums".to_string()];
+        let keys = nav_order(&order, &hidden);
+        assert_eq!(keys.first(), Some(&"playlists"));
+        assert_eq!(keys.get(1), Some(&"songs"));
+        assert!(!keys.contains(&"albums"));
+        assert_eq!(keys.len(), 6);
+        assert!(keys.contains(&"queue"));
     }
 
     #[test]
