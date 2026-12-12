@@ -197,7 +197,8 @@ pub fn sample_stops(stops: &[(Color32, f32)], t: f32) -> Color32 {
     stops[stops.len() - 1].0
 }
 
-/// Рисует градиент по списку остановок: линейный под углом или радиальный.
+/// Рисует градиент одним мешем: цвет задаётся в вершинах, поэтому переход
+/// непрерывный, без видимых полос.
 pub fn paint_gradient(
     painter: &Painter,
     rect: Rect,
@@ -210,44 +211,68 @@ pub fn paint_gradient(
         return;
     }
     let strength = strength.clamp(0.0, 1.0);
+    let mut mesh = egui::Mesh::default();
+
     if radial {
-        let bands = 48;
         let center = rect.center();
-        for step in (0..bands).rev() {
-            let t = step as f32 / (bands - 1) as f32;
-            let size = Vec2::new(rect.width() * t.max(0.02), rect.height() * t.max(0.02));
-            let band = Rect::from_center_size(center, size);
-            painter.rect_filled(
-                band,
-                (size.x.min(size.y) * 0.5).max(2.0),
-                sample_stops(stops, t).gamma_multiply(strength),
-            );
+        let radius_x = rect.width() * 0.75;
+        let radius_y = rect.height() * 0.85;
+        let rings = 24;
+        let segments = 64;
+        let mut previous: Vec<u32> = Vec::new();
+        for ring in 0..=rings {
+            let t = ring as f32 / rings as f32;
+            let color = sample_stops(stops, t).gamma_multiply(strength);
+            let mut current: Vec<u32> = Vec::with_capacity(segments + 1);
+            for segment in 0..=segments {
+                let angle = segment as f32 / segments as f32 * std::f32::consts::TAU;
+                let point = egui::pos2(
+                    center.x + angle.cos() * radius_x * t,
+                    center.y + angle.sin() * radius_y * t,
+                );
+                current.push(mesh.vertices.len() as u32);
+                mesh.colored_vertex(point, color);
+            }
+            if ring > 0 {
+                for segment in 0..segments {
+                    let a = previous[segment];
+                    let b = previous[segment + 1];
+                    let c = current[segment];
+                    let d = current[segment + 1];
+                    mesh.add_triangle(a, b, c);
+                    mesh.add_triangle(b, c, d);
+                }
+            }
+            previous = current;
         }
+        painter.add(egui::Shape::mesh(mesh));
         return;
     }
+
     let angle = angle_deg.to_radians();
     let direction = egui::vec2(angle.sin(), angle.cos());
     let across = egui::vec2(-direction.y, direction.x);
-    let reach = rect.width() * direction.x.abs() + rect.height() * direction.y.abs();
+    let reach = rect.width() * direction.x.abs() + rect.height() * direction.y.abs() + 4.0;
     let center = rect.center();
-    let bands = 64;
-    for step in 0..bands {
-        let start = step as f32 / bands as f32 - 0.5;
-        let end = (step as f32 + 1.0) / bands as f32 - 0.5;
-        let color = sample_stops(stops, (start + end) * 0.5 + 0.5).gamma_multiply(strength);
-        let from = center + direction * (start * reach) - across * (reach * 0.75);
-        let to = center + direction * (start * reach) + across * (reach * 0.75);
-        let from_end = center + direction * (end * reach) - across * (reach * 0.75);
-        let to_end = center + direction * (end * reach) + across * (reach * 0.75);
-        painter.add(egui::Shape::convex_polygon(
-            vec![from, to, to_end, from_end],
-            color,
-            Stroke::NONE,
-        ));
+    let steps = 32;
+    for step in 0..=steps {
+        let t = step as f32 / steps as f32;
+        let color = sample_stops(stops, t).gamma_multiply(strength);
+        let offset = (t - 0.5) * reach;
+        let start = center + direction * offset - across * (reach * 0.8);
+        let finish = center + direction * offset + across * (reach * 0.8);
+        mesh.colored_vertex(start, color);
+        mesh.colored_vertex(finish, color);
     }
+    for step in 0..steps {
+        let index = step as u32 * 2;
+        mesh.add_triangle(index, index + 1, index + 2);
+        mesh.add_triangle(index + 1, index + 2, index + 3);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
-/// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана.
+/// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана./// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана.
 /// Размытия нет вовсе — профиль ленты гауссов, поэтому ступенек не бывает.
 pub fn waves_image(
     width: u32,
