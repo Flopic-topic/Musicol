@@ -548,6 +548,8 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    /// Трек, который ждёт подтверждения удаления с диска.
+    pub pending_delete: Option<i64>,
     /// Что настраиваем окном эквалайзера: трек или плейлист.
     pub eq_target: Option<EqTarget>,
     pub show_eq_target: bool,
@@ -663,6 +665,7 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            pending_delete: None,
             eq_target: None,
             show_eq_target: false,
             crossfade_until: None,
@@ -2110,6 +2113,41 @@ impl App {
             .filter(|id| db.playlist_tracks(*id).contains(&track_id))
             .collect();
         theme::playlist_pin(&self.config.settings, &playlists)
+    }
+
+    /// Спрашивает подтверждение перед удалением файла с диска.
+    pub fn ask_delete(&mut self, track_id: i64) {
+        if self.playing == Some(track_id) {
+            self.status = "сначала переключите трек — файл играет".to_string();
+            return;
+        }
+        self.pending_delete = Some(track_id);
+    }
+
+    /// Удаляет файл с диска и убирает трек из библиотеки.
+    pub fn delete_track_file(&mut self, track_id: i64) {
+        let Some(track) = self.track_index.get(&track_id).cloned() else {
+            return;
+        };
+        let path = plain_path(&track.path);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                log_line(&format!("удалён файл {}", path.display()));
+                self.status = format!("удалён файл «{}»", track.title);
+                if let Some(db) = self.db.as_ref() {
+                    db.remove_track(track_id);
+                }
+                self.art.invalidate(&crate::art::track_key(track_id));
+                self.reload();
+                if self.view != View::Songs {
+                    self.scan_library();
+                }
+            }
+            Err(error) => {
+                log_line(&format!("удаление {}: {error}", path.display()));
+                self.status = format!("не удалось удалить: {error}");
+            }
+        }
     }
 
     pub fn open_eq_target(&mut self, target: EqTarget) {

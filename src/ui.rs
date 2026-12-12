@@ -143,6 +143,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     eq_window(app, ui, &palette);
     eq_target_window(app, ui, &palette);
+    delete_window(app, ui, &palette);
     search_window(app, ui, &palette);
     similar_window(app, ui, &palette);
     playlist_matches_window(app, ui, &palette);
@@ -200,15 +201,28 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .color(palette.muted),
             );
             ui.horizontal(|ui| {
-                if icon_button(ui, Glyph::Prev, px(14.0), false, palette).clicked() {
+                if icon_tip(ui, Glyph::Prev, px(14.0), false, palette, "Предыдущий трек")
+                    .clicked()
+                {
                     app.prev_track();
                 }
                 let playing = app.is_playing();
                 let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-                if icon_button(ui, glyph, px(18.0), playing, palette).clicked() {
+                if icon_tip(
+                    ui,
+                    glyph,
+                    px(18.0),
+                    playing,
+                    palette,
+                    if playing { "Пауза (пробел)" } else { "Играть (пробел)" },
+                )
+                .clicked()
+                {
                     app.toggle_pause();
                 }
-                if icon_button(ui, Glyph::Next, px(14.0), false, palette).clicked() {
+                if icon_tip(ui, Glyph::Next, px(14.0), false, palette, "Следующий трек")
+                    .clicked()
+                {
                     app.next_track();
                 }
             });
@@ -216,7 +230,9 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             ui.add_space(px(8.0));
-            if icon_button(ui, Glyph::Expand, px(14.0), false, palette).clicked() {
+            if icon_tip(ui, Glyph::Expand, px(14.0), false, palette, "Развернуть плеер")
+                .clicked()
+            {
                 app.config.mode = "Normal".to_string();
                 app.mark_dirty();
             }
@@ -292,8 +308,15 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(16.0));
-            if icon_button(ui, Glyph::Settings, px(18.0), app.view == View::Settings, palette)
-                .clicked()
+            if icon_tip(
+                ui,
+                Glyph::Settings,
+                px(18.0),
+                app.view == View::Settings,
+                palette,
+                "Настройки",
+            )
+            .clicked()
             {
                 app.view = if app.view == View::Settings {
                     View::Songs
@@ -301,20 +324,35 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     View::Settings
                 };
             }
-            if icon_button(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette).clicked() {
+            if icon_tip(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette, "Эквалайзер")
+                .clicked()
+            {
                 app.show_eq = !app.show_eq;
             }
-            if icon_button(ui, Glyph::Mic, px(18.0), app.karaoke, palette).clicked() {
+            if icon_tip(ui, Glyph::Mic, px(18.0), app.karaoke, palette, "Текст песни на весь экран")
+                .clicked()
+            {
                 app.karaoke = !app.karaoke;
             }
-            if icon_button(ui, Glyph::Mini, px(18.0), false, palette).clicked() {
+            if icon_tip(ui, Glyph::Mini, px(18.0), false, palette, "Мини-плеер").clicked() {
                 app.config.mode = "Mini".to_string();
                 app.mark_dirty();
             }
-            if icon_button(ui, Glyph::Download, px(18.0), app.show_download, palette).clicked() {
+            if icon_tip(
+                ui,
+                Glyph::Download,
+                px(18.0),
+                app.show_download,
+                palette,
+                "Скачать трек или чужой плейлист",
+            )
+            .clicked()
+            {
                 app.show_download = !app.show_download;
             }
-            if icon_button(ui, Glyph::Plus, px(18.0), false, palette).clicked() {
+            if icon_tip(ui, Glyph::Plus, px(18.0), false, palette, "Добавить папку с музыкой")
+                .clicked()
+            {
                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                     app.add_folder(folder);
                 }
@@ -476,6 +514,13 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     | View::AlbumDetail(_)
                     | View::PlaylistDetail(_)
             );
+            if ui
+                .small_button("⟳")
+                .on_hover_text("Обновить библиотеку: дочитать новые и изменённые файлы")
+                .clicked()
+            {
+                app.scan_library();
+            }
             if sortable {
                 ui.add_space(px(12.0));
                 let current = app.sort_key();
@@ -529,6 +574,7 @@ enum TrackAction {
     Favorite,
     ShowInFolder,
     Eq,
+    Delete,
     AddTo(i64),
     Detach(i64),
 }
@@ -593,6 +639,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::Detach(playlist) => app.remove_from_playlist(playlist, track_id),
             TrackAction::Play => app.play_track(track_id, &ids),
             TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
+            TrackAction::Delete => app.ask_delete(track_id),
         }
     } else if let Some(track_id) = play {
         app.play_track(track_id, &ids);
@@ -721,6 +768,10 @@ fn track_row(
         });
         if ui.button("Эквалайзер и скорость…").clicked() {
             action = Some(TrackAction::Eq);
+            ui.close();
+        }
+        if ui.button("Удалить с устройства…").clicked() {
+            action = Some(TrackAction::Delete);
             ui.close();
         }
         if ui.button("Показать файл в папке").clicked() {
@@ -864,6 +915,10 @@ fn folders_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         response.context_menu(|ui| {
             if ui.button("Открыть").clicked() {
                 app.view = View::FolderDetail(folder.id);
+                ui.close();
+            }
+            if ui.button("Обновить папку").clicked() {
+                app.scan_library();
                 ui.close();
             }
             if ui
@@ -2094,7 +2149,20 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
             } else {
                 Glyph::Heart
             };
-            if icon_button(ui, glyph, px(15.0), track.favorite, palette).clicked() {
+            if icon_tip(
+                ui,
+                glyph,
+                px(15.0),
+                track.favorite,
+                palette,
+                if track.favorite {
+                    "Убрать из избранного"
+                } else {
+                    "В избранное"
+                },
+            )
+            .clicked()
+            {
                 app.toggle_favorite(track.id);
             }
             ui.add_space(px(12.0));
@@ -2372,6 +2440,56 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         app.clear_eq_target(target);
     }
     app.show_eq_target = open && !save && !clear;
+}
+
+fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let Some(track_id) = app.pending_delete else {
+        return;
+    };
+    let path = app
+        .track_index
+        .get(&track_id)
+        .map(|track| track.path.display().to_string())
+        .unwrap_or_default();
+    let mut open = true;
+    let mut confirm = false;
+    let mut cancel = false;
+    egui::Window::new("Удалить файл с устройства?")
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .default_width(px(460.0))
+        .show(ui.ctx(), |ui| {
+            ui.label(
+                egui::RichText::new("Файл будет удалён с диска без корзины.")
+                    .size(px(12.0))
+                    .color(palette.text),
+            );
+            ui.add_space(px(4.0));
+            ui.label(
+                egui::RichText::new(ellipsize(&path, px(430.0), 11.0))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            ui.add_space(px(8.0));
+            ui.horizontal(|ui| {
+                if ui
+                    .add(egui::Button::new("Удалить").fill(palette.card))
+                    .clicked()
+                {
+                    confirm = true;
+                }
+                if ui.button("Отмена").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+    if confirm {
+        app.delete_track_file(track_id);
+    }
+    if confirm || cancel || !open {
+        app.pending_delete = None;
+    }
 }
 
 fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -2952,23 +3070,37 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
         });
 
-        if icon_button(ui, Glyph::Prev, px(16.0), false, &palette).clicked() {
+        if icon_tip(ui, Glyph::Prev, px(16.0), false, &palette, "Предыдущий трек")
+            .clicked()
+        {
             app.prev_track();
         }
         let playing = app.is_playing();
         let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-        if icon_button(ui, glyph, px(22.0), playing, &palette).clicked() {
+        if icon_tip(
+            ui,
+            glyph,
+            px(22.0),
+            playing,
+            &palette,
+            if playing { "Пауза (пробел)" } else { "Играть (пробел)" },
+        )
+        .clicked()
+        {
             app.toggle_pause();
         }
-        if icon_button(ui, Glyph::Next, px(16.0), false, &palette).clicked() {
+        if icon_tip(ui, Glyph::Next, px(16.0), false, &palette, "Следующий трек")
+            .clicked()
+        {
             app.next_track();
         }
-        if icon_button(
+        if icon_tip(
             ui,
             Glyph::Shuffle,
             px(15.0),
             app.queue.shuffle,
             &palette,
+            "Перемешать",
         )
         .clicked()
         {
@@ -2979,12 +3111,13 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
         } else {
             Glyph::Repeat
         };
-        if icon_button(
+        if icon_tip(
             ui,
             repeat_glyph,
             px(15.0),
             app.config.repeat != crate::model::RepeatMode::Off,
             &palette,
+            "Повтор",
         )
         .clicked()
         {
@@ -3025,6 +3158,18 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
         let _ = settings;
     });
+}
+
+/// Кнопка-значок с подсказкой: что именно она делает.
+pub(crate) fn icon_tip(
+    ui: &mut Ui,
+    glyph: Glyph,
+    size: f32,
+    active: bool,
+    palette: &Palette,
+    tip: &str,
+) -> Response {
+    icon_button(ui, glyph, size, active, palette).on_hover_text(tip)
 }
 
 pub(crate) fn icon_button(ui: &mut Ui, glyph: Glyph, size: f32, active: bool, palette: &Palette) -> Response {
