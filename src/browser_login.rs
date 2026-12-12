@@ -1,1 +1,206 @@
-//! Модуль восстанавливается после потери исходника 06.12.2026.
+//! Вход в аккаунты через установленный браузер.
+//!
+//! Chrome и Edge умеют открываться как отдельное приложение (`--app`) со своим
+//! профилем — тогда вход не смешивается с личным. Firefox такого режима не
+//! имеет, поэтому открывается обычным окном со своим профилем.
+
+use std::path::{Path, PathBuf};
+
+/// Какой браузер и где он лежит.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Browser {
+    pub name: &'static str,
+    pub path: PathBuf,
+}
+
+impl Browser {
+    /// Умеет ли браузер режим приложения без адресной строки.
+    pub fn app_mode(&self) -> bool {
+        matches!(self.name, "Chrome" | "Edge")
+    }
+
+    /// Свой профиль Musicol: вход не смешивается с личным.
+    pub fn profile_dir(&self, engine: &str) -> PathBuf {
+        crate::app::data_dir()
+            .join("web")
+            .join(format!("{engine}-{}", self.name.to_lowercase()))
+    }
+}
+
+/// Ищет браузеры, которые есть на машине. Порядок — по удобству входа.
+pub fn available() -> Vec<Browser> {
+    let mut found = Vec::new();
+    for (name, candidates) in candidates() {
+        if let Some(path) = candidates.into_iter().find(|path| path.is_file()) {
+            found.push(Browser { name, path });
+        }
+    }
+    found
+}
+
+fn candidates() -> Vec<(&'static str, Vec<PathBuf>)> {
+    let program_files = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let program_files_x86 = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let roaming = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+
+    vec![
+        (
+            "Chrome",
+            vec![
+                program_files.join(r"Google\Chrome\Application\chrome.exe"),
+                program_files_x86.join(r"Google\Chrome\Application\chrome.exe"),
+                local.join(r"Google\Chrome\Application\chrome.exe"),
+            ],
+        ),
+        (
+            "Edge",
+            vec![
+                program_files_x86.join(r"Microsoft\Edge\Application\msedge.exe"),
+                program_files.join(r"Microsoft\Edge\Application\msedge.exe"),
+            ],
+        ),
+        (
+            "Firefox",
+            vec![
+                program_files.join(r"Mozilla Firefox\firefox.exe"),
+                program_files_x86.join(r"Mozilla Firefox\firefox.exe"),
+            ],
+        ),
+        (
+            "Brave",
+            vec![
+                program_files.join(r"BraveSoftware\Brave-Browser\Application\brave.exe"),
+                local.join(r"BraveSoftware\Brave-Browser\Application\brave.exe"),
+            ],
+        ),
+        (
+            "Opera",
+            vec![
+                roaming.join(r"Programs\Opera\opera.exe"),
+                local.join(r"Programs\Opera\opera.exe"),
+            ],
+        ),
+    ]
+}
+
+/// Лучший браузер для входа: сначала тот, что умеет режим приложения.
+pub fn preferred() -> Option<Browser> {
+    let list = available();
+    list.iter()
+        .find(|browser| browser.app_mode())
+        .cloned()
+        .or_else(|| list.into_iter().next())
+}
+
+/// Открывает страницу входа со своим профилем и возвращает каталог профиля.
+pub fn open_with(browser: &Browser, url: &str, engine: &str) -> Result<PathBuf, String> {
+    let profile = browser.profile_dir(engine);
+    std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
+
+    let mut command = std::process::Command::new(&browser.path);
+    if browser.app_mode() {
+        command.arg(format!("--app={url}"));
+    } else {
+        command.arg(url);
+    }
+    if browser.name == "Firefox" {
+        // У Firefox профиль задаётся отдельно, иначе откроется личный.
+        command.arg("-no-remote").arg("-profile").arg(&profile);
+    } else {
+        command
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("--no-first-run")
+            .arg("--no-default-browser-check");
+    }
+    command
+        .spawn()
+        .map_err(|error| format!("{} не запустился: {error}", browser.name))?;
+    crate::app::log_line(&format!(
+        "вход: {} → {url}, профиль {}",
+        browser.name,
+        profile.display()
+    ));
+    Ok(profile)
+}
+
+/// Открывает страницу входа лучшим доступным браузером.
+pub fn open(url: &str, engine: &str) -> Result<String, String> {
+    let browser = preferred().ok_or_else(|| "не нашёл ни одного браузера".to_string())?;
+    open_with(&browser, url, engine)?;
+    Ok(browser.name.to_string())
+}
+
+/// Что уже установлено — для подписи в окне аккаунтов.
+pub fn summary() -> String {
+    let list = available();
+    if list.is_empty() {
+        return "браузеров не найдено".to_string();
+    }
+    list.iter()
+        .map(|browser| browser.name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Проверка, что путь действительно исполняемый файл: нужно тестам и логам.
+pub fn looks_like_browser(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.eq_ignore_ascii_case("exe"))
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_folders_differ_per_browser() {
+        let chrome = Browser {
+            name: "Chrome",
+            path: PathBuf::from("C:\\chrome.exe"),
+        };
+        let firefox = Browser {
+            name: "Firefox",
+            path: PathBuf::from("C:\\firefox.exe"),
+        };
+        assert_ne!(chrome.profile_dir("yandex"), firefox.profile_dir("yandex"));
+        assert!(chrome.profile_dir("yandex").ends_with("yandex-chrome"));
+    }
+
+    #[test]
+    fn app_mode_only_for_chromium() {
+        let firefox = Browser {
+            name: "Firefox",
+            path: PathBuf::from("x"),
+        };
+        assert!(!firefox.app_mode());
+        let edge = Browser {
+            name: "Edge",
+            path: PathBuf::from("x"),
+        };
+        assert!(edge.app_mode());
+    }
+
+    #[test]
+    fn exe_detection() {
+        assert!(looks_like_browser(Path::new("C:\\msedge.exe")));
+        assert!(!looks_like_browser(Path::new("C:\\msedge.txt")));
+    }
+
+    #[test]
+    fn installed_browsers_are_sane() {
+        for browser in available() {
+            assert!(browser.path.is_file(), "{}", browser.path.display());
+        }
+    }
+}

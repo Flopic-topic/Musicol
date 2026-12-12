@@ -922,7 +922,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         for (index, name) in [
-            "Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Ключи", "Система",
+            "Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Ключи", "Аккаунты", "Система",
         ]
             .iter()
             .enumerate()
@@ -1164,6 +1164,82 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     });
                 }
                 6 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Браузеры: {}",
+                                crate::browser_login::summary()
+                            ))
+                            .size(px(11.0))
+                            .color(palette.muted),
+                        );
+                    });
+                    ui.add_space(px(6.0));
+                    for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
+                        let saved = crate::cookies::has_token(engine);
+                        ui.horizontal(|ui| {
+                            ui.add_space(px(16.0));
+                            ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title));
+                            ui.label(
+                                egui::RichText::new(if saved { "вход сохранён" } else { "не сохранён" })
+                                    .size(px(11.0))
+                                    .color(if saved { palette.accent } else { palette.muted }),
+                            );
+                            if ui.button("Войти в браузере").clicked() {
+                                match crate::browser_login::open(
+                                    crate::accounts::login_url(engine),
+                                    engine,
+                                ) {
+                                    Ok(name) => {
+                                        app.status = format!(
+                                            "открыл {name}: войдите и вставьте токен ниже"
+                                        )
+                                    }
+                                    Err(error) => app.status = error,
+                                }
+                            }
+                        });
+                        let mut field = app.config.settings.hotkeys_bg
+                            .get(&format!("token_{engine}"))
+                            .cloned()
+                            .unwrap_or_default();
+                        ui.horizontal(|ui| {
+                            ui.add_space(px(16.0));
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut field)
+                                        .hint_text("вставьте токен или cookie")
+                                        .password(true)
+                                        .desired_width(px(220.0)),
+                                )
+                                .changed()
+                            {
+                                app.config.settings.hotkeys_bg
+                                    .insert(format!("token_{engine}"), field.clone());
+                            }
+                            if ui.button("Сохранить").clicked() && !field.trim().is_empty() {
+                                let value = crate::accounts::extract_cookie(
+                                    &field,
+                                    crate::accounts::session_cookie_name(engine),
+                                );
+                                match crate::cookies::save_token(engine, &value) {
+                                    Ok(()) => {
+                                        app.status = format!("{title}: токен сохранён");
+                                        if let Some(parent) = std::path::Path::new("").parent() {}
+                                    }
+                                    Err(error) => app.status = error,
+                                }
+                                app.mark_dirty();
+                            }
+                            if saved && ui.button("Забыть").clicked() {
+                                crate::cookies::forget_token(engine);
+                                app.status = format!("{title}: вход забыт");
+                            }
+                        });
+                    }
+                }
+                _6_removed => {
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));
                         if ui.button("Показать дубликаты").clicked() {
