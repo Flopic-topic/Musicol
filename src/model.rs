@@ -31,6 +31,92 @@ pub struct Track {
     pub lyrics: Option<String>,
 }
 
+/// По чему сортируется список треков.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortKey {
+    Artist,
+    Title,
+    Album,
+    Year,
+    Duration,
+    PlayCount,
+    Added,
+}
+
+impl SortKey {
+    pub const ALL: [SortKey; 7] = [
+        SortKey::Artist,
+        SortKey::Title,
+        SortKey::Album,
+        SortKey::Year,
+        SortKey::Duration,
+        SortKey::PlayCount,
+        SortKey::Added,
+    ];
+
+    /// Имя в конфиге: старые значения вроде `Album` читаются как раньше.
+    pub fn id(self) -> &'static str {
+        match self {
+            SortKey::Artist => "Artist",
+            SortKey::Title => "Title",
+            SortKey::Album => "Album",
+            SortKey::Year => "Year",
+            SortKey::Duration => "Duration",
+            SortKey::PlayCount => "PlayCount",
+            SortKey::Added => "Added",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SortKey::Artist => "Исполнитель",
+            SortKey::Title => "Название",
+            SortKey::Album => "Альбом",
+            SortKey::Year => "Год",
+            SortKey::Duration => "Длительность",
+            SortKey::PlayCount => "Прослушивания",
+            SortKey::Added => "Добавлен",
+        }
+    }
+
+    pub fn from_id(value: &str) -> Self {
+        SortKey::ALL
+            .into_iter()
+            .find(|key| key.id().eq_ignore_ascii_case(value.trim()))
+            .unwrap_or(SortKey::Album)
+    }
+}
+
+/// Сортирует треки; при равенстве порядок решает название, чтобы список не прыгал.
+pub fn sort_tracks(tracks: &mut [Track], key: SortKey, descending: bool) {
+    tracks.sort_by(|left, right| {
+        let primary = match key {
+            SortKey::Artist => left
+                .artist_or_unknown()
+                .to_lowercase()
+                .cmp(&right.artist_or_unknown().to_lowercase())
+                .then(left.album_or_unknown().to_lowercase().cmp(&right.album_or_unknown().to_lowercase()))
+                .then(left.track_no.unwrap_or(0).cmp(&right.track_no.unwrap_or(0))),
+            SortKey::Title => left.title.to_lowercase().cmp(&right.title.to_lowercase()),
+            SortKey::Album => left
+                .album_or_unknown()
+                .to_lowercase()
+                .cmp(&right.album_or_unknown().to_lowercase())
+                .then(left.track_no.unwrap_or(0).cmp(&right.track_no.unwrap_or(0))),
+            SortKey::Year => left
+                .year
+                .unwrap_or(0)
+                .cmp(&right.year.unwrap_or(0))
+                .then(left.album_or_unknown().to_lowercase().cmp(&right.album_or_unknown().to_lowercase())),
+            SortKey::Duration => left.duration_ms.cmp(&right.duration_ms),
+            SortKey::PlayCount => left.play_count.cmp(&right.play_count),
+            SortKey::Added => left.added_at.cmp(&right.added_at),
+        };
+        let primary = if descending { primary.reverse() } else { primary };
+        primary.then(left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+    });
+}
+
 impl Track {
     pub fn artist_or_unknown(&self) -> &str {
         if self.artist.is_empty() {
@@ -172,5 +258,78 @@ mod model_tests {
     fn timestamps_are_reasonable() {
         let now = now_secs();
         assert!(now > 1_600_000_000, "{now}");
+    }
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    fn sample(title: &str, artist: &str, album: &str, plays: u32) -> Track {
+        Track {
+            id: plays as i64 + 1,
+            path: std::path::PathBuf::from(format!("C:\\music\\{title}.mp3")),
+            folder_id: 1,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: album.to_string(),
+            album_artist: String::new(),
+            track_no: None,
+            disc_no: None,
+            year: None,
+            genre: String::new(),
+            duration_ms: 1000,
+            bitrate: None,
+            sample_rate: None,
+            channels: None,
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+            has_art: false,
+            play_count: plays,
+            added_at: 0,
+            favorite: false,
+            lyrics: None,
+        }
+    }
+
+    #[test]
+    fn сортировка_по_названию_и_наоборот() {
+        let mut tracks = vec![
+            sample("второй", "Кошка", "Пыль", 1),
+            sample("Первый", "Кошка", "Пыль", 5),
+            sample("третий", "Кошка", "Пыль", 3),
+        ];
+        sort_tracks(&mut tracks, SortKey::Title, false);
+        assert_eq!(tracks[0].title, "второй");
+        assert_eq!(tracks[2].title, "третий");
+        sort_tracks(&mut tracks, SortKey::Title, true);
+        assert_eq!(tracks[0].title, "третий");
+    }
+
+    #[test]
+    fn сортировка_по_прослушиваниям_и_исполнителю() {
+        let mut tracks = vec![
+            sample("a", "Борис", "x", 2),
+            sample("b", "Алиса", "y", 9),
+            sample("c", "Алиса", "z", 4),
+        ];
+        sort_tracks(&mut tracks, SortKey::PlayCount, true);
+        assert_eq!(tracks[0].play_count, 9);
+        assert_eq!(tracks[2].play_count, 2);
+
+        sort_tracks(&mut tracks, SortKey::Artist, false);
+        assert_eq!(tracks[0].artist, "Алиса");
+        assert_eq!(tracks[2].artist, "Борис");
+    }
+
+    #[test]
+    fn ключ_читается_из_конфига() {
+        assert_eq!(SortKey::from_id("title"), SortKey::Title);
+        assert_eq!(SortKey::from_id("PlayCount"), SortKey::PlayCount);
+        assert_eq!(SortKey::from_id("нечто"), SortKey::Album);
+        assert_eq!(SortKey::Title.id(), "Title");
+        assert_eq!(SortKey::Title.name(), "Название");
     }
 }

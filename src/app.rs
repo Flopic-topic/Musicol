@@ -39,6 +39,8 @@ pub struct Config {
     pub shuffle_mode: String,
     pub repeat: RepeatMode,
     pub sort: String,
+    /// Сортировка по убыванию.
+    pub sort_desc: bool,
     pub artist_sort: String,
     pub rg: String,
     pub download_dir: String,
@@ -65,6 +67,7 @@ impl Default for Config {
             shuffle_mode: "Off".to_string(),
             repeat: RepeatMode::Off,
             sort: "Album".to_string(),
+            sort_desc: false,
             artist_sort: "Tracks".to_string(),
             rg: "Off".to_string(),
             download_dir: String::new(),
@@ -813,7 +816,27 @@ impl App {
     }
 
     /// Треки текущего раздела в порядке показа.
+    /// Текущий ключ сортировки списка.
+    pub fn sort_key(&self) -> crate::model::SortKey {
+        crate::model::SortKey::from_id(&self.config.sort)
+    }
+
+    pub fn set_sort(&mut self, key: crate::model::SortKey, descending: bool) {
+        self.config.sort = key.id().to_string();
+        self.config.sort_desc = descending;
+        self.mark_dirty();
+    }
+
     pub fn visible_tracks(&self) -> Vec<Track> {
+        let mut tracks = self.visible_tracks_unsorted();
+        // Очередь живёт своим порядком, остальные списки сортируются как выбрано.
+        if self.view != View::Queue {
+            crate::model::sort_tracks(&mut tracks, self.sort_key(), self.config.sort_desc);
+        }
+        tracks
+    }
+
+    fn visible_tracks_unsorted(&self) -> Vec<Track> {
         let filter = self.search.to_lowercase();
         let matches = |track: &Track| {
             filter.is_empty()

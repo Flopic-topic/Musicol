@@ -453,7 +453,7 @@ fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
 }
 
-fn page_header(app: &App, ui: &mut Ui, palette: &Palette) {
+fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(8.0));
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -465,6 +465,51 @@ fn page_header(app: &App, ui: &mut Ui, palette: &Palette) {
         );
         let count = app.visible_tracks().len();
         if count > 0 {
+            let sortable = matches!(
+                app.view,
+                View::Songs
+                    | View::Favorites
+                    | View::FolderDetail(_)
+                    | View::ArtistDetail(_)
+                    | View::AlbumDetail(_)
+                    | View::PlaylistDetail(_)
+            );
+            if sortable {
+                ui.add_space(px(12.0));
+                let current = app.sort_key();
+                let mut chosen = current;
+                egui::ComboBox::from_id_salt("sort-key")
+                    .selected_text(
+                        egui::RichText::new(current.name())
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    )
+                    .show_ui(ui, |ui| {
+                        for key in crate::model::SortKey::ALL {
+                            ui.selectable_value(&mut chosen, key, key.name());
+                        }
+                    });
+                if chosen != current {
+                    app.set_sort(chosen, app.config.sort_desc);
+                }
+                let descending = app.config.sort_desc;
+                if ui
+                    .selectable_label(!descending, egui::RichText::new("↑").size(px(12.0)))
+                    .on_hover_text("по возрастанию")
+                    .clicked()
+                    && descending
+                {
+                    app.set_sort(current, false);
+                }
+                if ui
+                    .selectable_label(descending, egui::RichText::new("↓").size(px(12.0)))
+                    .on_hover_text("по убыванию")
+                    .clicked()
+                    && !descending
+                {
+                    app.set_sort(current, true);
+                }
+            }
             ui.label(
                 egui::RichText::new(format!("{count}"))
                     .size(px(12.0))
