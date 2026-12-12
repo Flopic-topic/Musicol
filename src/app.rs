@@ -476,6 +476,7 @@ pub struct App {
     pub found: Option<SearchResults>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
     net_receiver: std::sync::mpsc::Receiver<NetEvent>,
+    pub playlist_rename: Option<(i64, String)>,
     pub show_download: bool,
     pub download_target: String,
     pub download_status: String,
@@ -541,6 +542,7 @@ impl App {
             found: None,
             net_sender,
             net_receiver,
+            playlist_rename: None,
             show_download: false,
             download_target: String::new(),
             download_status: String::new(),
@@ -1241,6 +1243,60 @@ impl App {
                 db.set_favorite(track_id, favorite);
             }
             self.dirty = true;
+        }
+    }
+
+    pub fn add_to_playlist(&mut self, track_id: i64, playlist_id: i64) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        db.add_to_playlist(playlist_id, track_id);
+        let name = db
+            .playlists()
+            .into_iter()
+            .find(|playlist| playlist.id == playlist_id)
+            .map(|playlist| playlist.name)
+            .unwrap_or_default();
+        self.status = format!("добавлено в «{name}»");
+    }
+
+    pub fn remove_from_playlist(&mut self, playlist_id: i64, track_id: i64) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        db.remove_from_playlist(playlist_id, track_id);
+        self.status = "убрано из плейлиста".to_string();
+    }
+
+    pub fn rename_playlist(&mut self, id: i64, name: &str) {
+        if name.trim().is_empty() {
+            return;
+        }
+        if let Some(db) = self.db.as_ref() {
+            db.rename_playlist(id, name.trim());
+        }
+        self.mark_dirty();
+    }
+
+    pub fn delete_playlist(&mut self, id: i64) {
+        if let Some(db) = self.db.as_ref() {
+            db.delete_playlist(id);
+        }
+        if self.view == View::PlaylistDetail(id) {
+            self.view = View::Playlists;
+        }
+    }
+
+    /// Убирает папку из библиотеки. Сами файлы остаются на диске.
+    pub fn remove_folder(&mut self, id: i64) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        db.remove_folder(id);
+        log_line(&format!("папка убрана из библиотеки: {id}"));
+        self.reload();
+        if self.view == View::FolderDetail(id) {
+            self.view = View::Folders;
         }
     }
 

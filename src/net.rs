@@ -680,7 +680,27 @@ pub fn ensure_ytdlp() -> Result<std::path::PathBuf, String> {
     Ok(target)
 }
 
+/// Самый свежий аудиофайл в папке: запасной способ узнать, что скачалось.
+fn newest_audio(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut best: Option<(std::time::SystemTime, std::path::PathBuf)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()).map(|value| {
+            ["mp3", "m4a", "opus", "webm", "ogg", "flac"].contains(&value.to_lowercase().as_str())
+        }) != Some(true)
+        {
+            continue;
+        }
+        let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
+        if best.as_ref().map(|(time, _)| modified > *time).unwrap_or(true) {
+            best = Some((modified, path));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
 /// Длительность оригинала по ссылке или поисковому запросу, секунды.
+/// Поиск отдаёт обёртку плейлиста, поэтому смотрим и внутрь неё.
 fn source_duration(ytdlp: &std::path::Path, target: &str) -> Option<f64> {
     let output = hidden(ytdlp)
         .args(["--dump-single-json", "--no-playlist", "--no-warnings", target])
@@ -691,7 +711,24 @@ fn source_duration(ytdlp: &std::path::Path, target: &str) -> Option<f64> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let json: Value = serde_json::from_str(text.trim()).ok()?;
-    json.get("duration").and_then(Value::as_f64)
+    if let Some(duration) = json.get("duration").and_then(Value::as_f64) {
+        return Some(duration);
+    }
+    json.get("entries")
+        .and_then(Value::as_array)
+        .and_then(|entries| entries.first())
+        .and_then(|entry| entry.get("duration"))
+        .and_then(Value::as_f64)
+}
+
+/// Есть ли ffmpeg: без него yt-dlp не умеет перекодировать в mp3,
+/// и тогда трек сохраняется в исходном контейнере (m4a).
+fn ffmpeg_available() -> bool {
+    hidden(std::path::Path::new("ffmpeg"))
+        .arg("-version")
+        .output()
+        .map(|output| output.status.success())
+        .unwrap_or(false)
 }
 
 /// Скачивает трек и проверяет, что длительность совпала с оригиналом.
@@ -711,19 +748,24 @@ pub fn download_audio(target: &str, dir: &std::path::Path, tolerance_s: u32) -> 
         expected.map(|value| format!("{value:.0}")).unwrap_or_else(|| "?".into())
     ));
 
+    let template = dir.join("%(title)s.%(ext)s").to_string_lossy().to_string();
+    let mut args: Vec<String> = vec![
+        "-f".into(),
+        "bestaudio[ext=m4a]/bestaudio".into(),
+        "--no-playlist".into(),
+        "--no-warnings".into(),
+        "--print".into(),
+        "after_move:filepath".into(),
+        "-o".into(),
+        template,
+    ];
+    if ffmpeg_available() {
+        args.extend(["-x".into(), "--audio-format".into(), "mp3".into()]);
+    }
+    args.push(source.clone());
+
     let output = hidden(&ytdlp)
-        .args([
-            "-x",
-            "--audio-format",
-            "mp3",
-            "--no-playlist",
-            "--no-warnings",
-            "--print",
-            "after_move:filepath",
-            "-o",
-            &dir.join("%(title)s.%(ext)s").to_string_lossy(),
-            &source,
-        ])
+        .args(&args)
         .output()
         .map_err(|error| error.to_string())?;
     if !output.status.success() {
@@ -732,16 +774,18 @@ pub fn download_audio(target: &str, dir: &std::path::Path, tolerance_s: u32) -> 
     }
 
     let printed = String::from_utf8_lossy(&output.stdout);
-    let path = printed
+    let reported = printed
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .last()
         .map(std::path::PathBuf::from)
-        .ok_or_else(|| "yt-dlp не сообщил имя файла".to_string())?;
-    if !path.is_file() {
-        return Err("файл не появился на диске".to_string());
-    }
+        .filter(|path| path.is_file());
+    // Иногда yt-dlp ничего не печатает (например, файл уже лежал) —
+    // тогда берём самый свежий аудиофайл в папке загрузки.
+    let path = reported
+        .or_else(|| newest_audio(dir))
+        .ok_or_else(|| "файл не появился на диске".to_string())?;
 
     let actual = crate::audio::probe_ms(&path)
         .map(|ms| ms as f64 / 1000.0)
@@ -916,6 +960,16 @@ mod tests {
             assert!(elapsed < Duration::from_secs(20));
             assert!(!covers.is_empty(), "ничего не найдено: {artist} — {title}");
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_downloads_short_audio() {
+        let dir = crate::model::temp_sub("tests/download");
+        let path = download_audio("Radiohead Creep", &dir, 10).expect("скачивание");
+        let duration = crate::audio::probe_ms(&path).expect("файл читается") / 1000;
+        println!("скачано: {} ({duration} с)", path.display());
+        assert!((200..=320).contains(&duration), "длительность {duration} с");
     }
 
     #[test]

@@ -208,6 +208,15 @@ fn page_header(app: &App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(6.0));
 }
 
+/// Что делает строка списка по клику или через контекстное меню.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrackAction {
+    Play,
+    Favorite,
+    AddTo(i64),
+    Detach(i64),
+}
+
 fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     page_header(app, ui, palette);
     let tracks = app.visible_tracks();
@@ -220,8 +229,14 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let row_height = px(settings.row_height.max(28.0));
     let available = (ui.available_width() - px(24.0)).max(px(120.0));
     let layout = columns::layout(available, &settings.columns);
+    let playlists = app.playlists_snapshot();
+    let current_playlist = match app.view {
+        View::PlaylistDetail(id) => Some(id),
+        _ => None,
+    };
 
     let mut play: Option<i64> = None;
+    let mut pending: Option<(i64, TrackAction)> = None;
     let playing_id = app.playing;
     let art = &mut app.art;
     egui::ScrollArea::vertical()
@@ -235,17 +250,37 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
                 let cover = art.get(&key);
                 let playing = playing_id == Some(track.id);
-                if track_row(ui, track, &layout, row_height, playing, cover, palette) {
-                    play = Some(track.id);
+                match track_row(
+                    ui,
+                    track,
+                    &layout,
+                    row_height,
+                    playing,
+                    cover,
+                    &playlists,
+                    current_playlist,
+                    palette,
+                ) {
+                    Some(TrackAction::Play) => play = Some(track.id),
+                    Some(action) => pending = Some((track.id, action)),
+                    None => {}
                 }
             }
         });
-    if let Some(track_id) = play {
+
+    if let Some((track_id, action)) = pending {
+        match action {
+            TrackAction::Favorite => app.toggle_favorite(track_id),
+            TrackAction::AddTo(playlist) => app.add_to_playlist(track_id, playlist),
+            TrackAction::Detach(playlist) => app.remove_from_playlist(playlist, track_id),
+            TrackAction::Play => app.play_track(track_id, &ids),
+        }
+    } else if let Some(track_id) = play {
         app.play_track(track_id, &ids);
     }
 }
 
-/// Одна строка списка. `true`, если по ней кликнули для запуска.
+/// Одна строка списка.
 fn track_row(
     ui: &mut Ui,
     track: &Track,
@@ -253,8 +288,10 @@ fn track_row(
     row_height: f32,
     playing: bool,
     cover: Option<&egui::TextureHandle>,
+    playlists: &[(i64, String, usize)],
+    current_playlist: Option<i64>,
     palette: &Palette,
-) -> bool {
+) -> Option<TrackAction> {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click());
     if playing {
@@ -289,7 +326,9 @@ fn track_row(
                     Color32::WHITE,
                 );
             }
-            None => draw_glyph(ui.painter(), cover_rect.center(), px(14.0), Glyph::Note, palette.muted),
+            None => {
+                draw_glyph(ui.painter(), cover_rect.center(), px(14.0), Glyph::Note, palette.muted)
+            }
         }
     }
     for key in ["title", "artist", "album", "folder"] {
@@ -337,7 +376,49 @@ fn track_row(
             palette.muted,
         );
     }
-    response.clicked()
+
+    let mut action = None;
+    response.context_menu(|ui| {
+        if ui.button("Играть").clicked() {
+            action = Some(TrackAction::Play);
+            ui.close();
+        }
+        let favorite = if track.favorite {
+            "Убрать из избранного"
+        } else {
+            "В избранное"
+        };
+        if ui.button(favorite).clicked() {
+            action = Some(TrackAction::Favorite);
+            ui.close();
+        }
+        ui.menu_button("Добавить в плейлист", |ui| {
+            if playlists.is_empty() {
+                ui.label("Плейлистов пока нет");
+                return;
+            }
+            for (id, name, _) in playlists {
+                if ui.button(name).clicked() {
+                    action = Some(TrackAction::AddTo(*id));
+                    ui.close();
+                }
+            }
+        });
+        if let Some(playlist) = current_playlist {
+            if ui.button("Убрать из этого плейлиста").clicked() {
+                action = Some(TrackAction::Detach(playlist));
+                ui.close();
+            }
+        }
+    });
+
+    if action.is_some() {
+        return action;
+    }
+    if response.clicked() {
+        return Some(TrackAction::Play);
+    }
+    None
 }
 
 fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
@@ -385,6 +466,19 @@ fn folders_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             egui::FontId::proportional(px(13.0)),
             palette.text,
         );
+        response.context_menu(|ui| {
+            if ui.button("Открыть").clicked() {
+                app.view = View::FolderDetail(folder.id);
+                ui.close();
+            }
+            if ui
+                .button("Убрать из библиотеки (файлы остаются)")
+                .clicked()
+            {
+                app.remove_folder(folder.id);
+                ui.close();
+            }
+        });
         if response.clicked() {
             app.view = View::FolderDetail(folder.id);
         }
@@ -486,16 +580,30 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     page_header(app, ui, palette);
     let playlists = app.playlists_snapshot();
+
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("Новый плейлист").clicked() {
+            app.create_playlist("Новый плейлист");
+        }
+    });
+    ui.add_space(px(6.0));
+
     if playlists.is_empty() {
-        ui.add_space(px(20.0));
+        ui.add_space(px(12.0));
         ui.horizontal(|ui| {
             ui.add_space(px(16.0));
-            if ui.button("Новый плейлист").clicked() {
-                app.create_playlist("Новый плейлист");
-            }
+            ui.label(
+                egui::RichText::new("Плейлистов пока нет")
+                    .size(px(12.0))
+                    .color(palette.muted),
+            );
         });
         return;
     }
+
+    let mut deleted = None;
+    let mut renamed: Option<(i64, String)> = None;
     for (id, name, count) in playlists {
         let height = px(38.0);
         let (rect, response) =
@@ -504,23 +612,68 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.painter()
                 .rect_filled(rect.shrink2(Vec2::new(px(8.0), 0.0)), px(6.0), palette.card);
         }
-        ui.painter().text(
-            Pos2::new(rect.left() + px(16.0), rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            name,
-            egui::FontId::proportional(px(14.0)),
-            palette.text,
-        );
-        ui.painter().text(
-            Pos2::new(rect.right() - px(16.0), rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            format!("{count}"),
-            egui::FontId::proportional(px(12.0)),
-            palette.muted,
-        );
-        if response.clicked() {
+        let renaming = matches!(&app.playlist_rename, Some((current, _)) if *current == id);
+        if renaming {
+            let mut value = app
+                .playlist_rename
+                .as_ref()
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default();
+            let field = ui.put(
+                Rect::from_min_size(
+                    Pos2::new(rect.left() + px(16.0), rect.center().y - px(10.0)),
+                    Vec2::new(px(240.0), px(22.0)),
+                ),
+                egui::TextEdit::singleline(&mut value),
+            );
+            if field.changed() {
+                app.playlist_rename = Some((id, value.clone()));
+            }
+            if field.lost_focus() || ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                renamed = Some((id, value));
+            }
+        } else {
+            ui.painter().text(
+                Pos2::new(rect.left() + px(16.0), rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                ellipsize(&name, px(320.0), 14.0),
+                egui::FontId::proportional(px(14.0)),
+                palette.text,
+            );
+            ui.painter().text(
+                Pos2::new(rect.right() - px(16.0), rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+                format!("{count}"),
+                egui::FontId::proportional(px(12.0)),
+                palette.muted,
+            );
+        }
+
+        response.context_menu(|ui| {
+            if ui.button("Открыть").clicked() {
+                app.view = View::PlaylistDetail(id);
+                ui.close();
+            }
+            if ui.button("Переименовать").clicked() {
+                app.playlist_rename = Some((id, name.clone()));
+                ui.close();
+            }
+            if ui.button("Удалить плейлист").clicked() {
+                deleted = Some(id);
+                ui.close();
+            }
+        });
+        if response.clicked() && !renaming {
             app.view = View::PlaylistDetail(id);
         }
+    }
+
+    if let Some(id) = deleted {
+        app.delete_playlist(id);
+    }
+    if let Some((id, name)) = renamed {
+        app.rename_playlist(id, &name);
+        app.playlist_rename = None;
     }
 }
 
@@ -531,7 +684,10 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        for (index, name) in ["Цвета", "Плеер", "Интерфейс", "Система"].iter().enumerate() {
+        for (index, name) in ["Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Система"]
+            .iter()
+            .enumerate()
+        {
             let selected = app.settings_tab == index;
             let text = egui::RichText::new(*name).color(if selected {
                 palette.accent
@@ -644,6 +800,105 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         changed |= ui
                             .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
                             .changed();
+                    });
+                }
+                3 => {
+                    for (label, value) in [
+                        ("Яндекс.Музыка", &mut settings.src_yandex),
+                        ("yt-dlp (SoundCloud и видео)", &mut settings.src_ytdlp),
+                        ("MusicBrainz", &mut settings.src_musicbrainz),
+                        ("Deezer", &mut settings.src_deezer),
+                        ("iTunes", &mut settings.src_itunes),
+                    ] {
+                        ui.horizontal(|ui| {
+                            ui.add_space(px(16.0));
+                            changed |= ui.checkbox(value, label).changed();
+                        });
+                    }
+                    ui.add_space(px(8.0));
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Spotify Client ID");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut settings.spotify_id)
+                                    .desired_width(px(220.0)),
+                            )
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Spotify Secret");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut settings.spotify_secret)
+                                    .password(true)
+                                    .desired_width(px(220.0)),
+                            )
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Допуск длительности, с");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.duration_tolerance_s, 1..=30))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Папка загрузок");
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(&mut app.config.download_dir)
+                                    .hint_text("по умолчанию папка Музыка/Musicol")
+                                    .desired_width(px(240.0)),
+                            )
+                            .changed();
+                    });
+                }
+                4 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.gradient_enabled, "Градиент на панелях")
+                            .changed();
+                    });
+                    color_row(ui, "Цвет градиента", &mut settings.gradient_color, &mut changed);
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Сила");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.gradient_strength, 0.0..=1.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Длина, px");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.gradient_length, 80.0..=900.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Прозрачность панелей");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Сезонные украшения");
+                        let mut decor = settings.decor.clone();
+                        egui::ComboBox::from_id_salt("decor")
+                            .selected_text(decor.clone())
+                            .show_ui(ui, |ui| {
+                                for name in ["Авто", "Без украшений"] {
+                                    if ui.selectable_value(&mut decor, name.to_string(), name).clicked() {
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        settings.decor = decor;
                     });
                 }
                 _ => {
