@@ -151,6 +151,9 @@ pub fn open_with_debug(browser: &Browser, url: &str, engine: &str) -> Result<Pat
         command
             .arg(format!("--user-data-dir={}", profile.display()))
             .arg(format!("--remote-debugging-port={DEBUG_PORT}"))
+            // Без этого свежие Chromium шифруют cookie app-bound ключом,
+            // который сторонним программам недоступен.
+            .arg("--disable-features=AppBoundEncryption")
             .arg("--no-first-run")
             .arg("--no-default-browser-check");
     }

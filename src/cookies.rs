@@ -163,6 +163,13 @@ mod tests {
 
 /// Профиль Chromium-браузера, в котором Musicol открывал вход.
 pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBuf> {
+    // Сначала свой профиль, в котором Musicol открывал вход: cookie там же.
+    let own = crate::app::data_dir()
+        .join("web")
+        .join(format!("{engine}-{}", browser.to_lowercase()));
+    if own.join("Network").join("Cookies").is_file() {
+        return Some(own);
+    }
     let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)?;
     let base = match browser.to_lowercase().as_str() {
         "chrome" => local.join(r"Google\Chrome\User Data"),

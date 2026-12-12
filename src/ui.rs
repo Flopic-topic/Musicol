@@ -1261,6 +1261,16 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             if ui.button("Войти в браузере").clicked() {
                                 if engine == "yandex" {
                                     app.connect_yandex();
+                                } else if !crate::cookies::has_token(engine) {
+                                    // SoundCloud: открываем со своим профилем и отладкой,
+                                    // чтобы cookie лежали в папке Musicol.
+                                    let _ = crate::browser_login::preferred().map(|browser| {
+                                        crate::browser_login::open_with_debug(
+                                            &browser,
+                                            crate::accounts::login_url(engine),
+                                            engine,
+                                        )
+                                    });
                                 } else {
                                 match crate::browser_login::open(
                                     crate::accounts::login_url(engine),
