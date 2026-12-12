@@ -53,6 +53,12 @@ pub struct Settings {
     pub crossfade_ms: u32,
     /// Скругление панелей в пикселях.
     pub panel_radius: f32,
+    /// Цвета градиента фона по порядку: от первого к последнему.
+    pub gradient_colors: Vec<String>,
+    /// Угол линейного градиента в градусах: 0 — сверху вниз.
+    pub gradient_angle: f32,
+    /// Вид градиента: «Линейный» или «Радиальный».
+    pub gradient_kind: String,
     /// Волны на фоне.
     pub waves_enabled: bool,
     /// Сглаживание волн, 0–100: сколько слоёв размытия рисовать.
@@ -135,7 +141,7 @@ impl Default for Settings {
             show_path: false,
             gradient_enabled: true,
             gradient_color: "#24D98A".to_string(),
-            gradient_strength: 0.6,
+            gradient_strength: 0.45,
             gradient_length: 320.0,
             gradient_hue: 0.0,
             gradient_contrast: 1.0,
@@ -146,6 +152,9 @@ impl Default for Settings {
             smart_queue: false,
             crossfade_ms: 0,
             panel_radius: 16.0,
+            gradient_colors: vec!["#080D0C".to_string(), "#24D98A".to_string()],
+            gradient_angle: 0.0,
+            gradient_kind: "Линейный".to_string(),
             waves_enabled: true,
             waves_smooth: 70,
             waves_strength: 100,
@@ -359,6 +368,15 @@ pub fn translucent(red: u8, green: u8, blue: u8, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
+/// Цвета градиента из настроек; пусто — из старого одиночного цвета.
+pub fn gradient_colors(settings: &Settings) -> Vec<String> {
+    if settings.gradient_colors.len() >= 2 {
+        settings.gradient_colors.clone()
+    } else {
+        vec![settings.gradient_color.clone(), settings.bg.clone()]
+    }
+}
+
 pub fn apply(settings: &Settings) {
     *crate::sync::write(state()) = settings.clone();
 }
@@ -459,6 +477,16 @@ mod tests {
         assert_eq!(pin.1, Some([0.5; 10]));
         assert!(playlist_pin(&settings, &[3]).is_none());
         assert!(playlist_pin(&Settings::default(), &[7]).is_none());
+    }
+
+    #[test]
+    fn цвета_градиента_берутся_из_настроек() {
+        let mut settings = Settings::default();
+        settings.gradient_color = "#112233".to_string();
+        settings.bg = "#445566".to_string();
+        assert_eq!(gradient_colors(&settings).len(), 2);
+        settings.gradient_colors = vec!["#a".into(), "#b".into(), "#c".into()];
+        assert_eq!(gradient_colors(&settings).len(), 3);
     }
 
     #[test]

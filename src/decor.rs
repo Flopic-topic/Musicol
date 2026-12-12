@@ -169,6 +169,84 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 }
 
 /// Плавные волны: изогнутые ленты, которые пересекаются и тают к краям.
+/// Позиции остановок градиента: равномерно от 0 до 1.
+pub fn stop_positions(count: usize) -> Vec<f32> {
+    if count <= 1 {
+        return vec![0.0];
+    }
+    (0..count)
+        .map(|index| index as f32 / (count - 1) as f32)
+        .collect()
+}
+
+/// Цвет в точке t: линейная интерполяция между соседними остановками.
+pub fn sample_stops(stops: &[(Color32, f32)], t: f32) -> Color32 {
+    if stops.is_empty() {
+        return Color32::TRANSPARENT;
+    }
+    let t = t.clamp(0.0, 1.0);
+    for pair in stops.windows(2) {
+        let (left, start) = pair[0];
+        let (right, end) = pair[1];
+        if t <= end || (end - start).abs() < f32::EPSILON {
+            let span = (end - start).max(f32::EPSILON);
+            let local = ((t - start) / span).clamp(0.0, 1.0);
+            return left.lerp_to_gamma(right, local);
+        }
+    }
+    stops[stops.len() - 1].0
+}
+
+/// Рисует градиент по списку остановок: линейный под углом или радиальный.
+pub fn paint_gradient(
+    painter: &Painter,
+    rect: Rect,
+    stops: &[(Color32, f32)],
+    angle_deg: f32,
+    radial: bool,
+    strength: f32,
+) {
+    if stops.len() < 2 || rect.width() < 1.0 {
+        return;
+    }
+    let strength = strength.clamp(0.0, 1.0);
+    if radial {
+        let bands = 48;
+        let center = rect.center();
+        for step in (0..bands).rev() {
+            let t = step as f32 / (bands - 1) as f32;
+            let size = Vec2::new(rect.width() * t.max(0.02), rect.height() * t.max(0.02));
+            let band = Rect::from_center_size(center, size);
+            painter.rect_filled(
+                band,
+                (size.x.min(size.y) * 0.5).max(2.0),
+                sample_stops(stops, t).gamma_multiply(strength),
+            );
+        }
+        return;
+    }
+    let angle = angle_deg.to_radians();
+    let direction = egui::vec2(angle.sin(), angle.cos());
+    let across = egui::vec2(-direction.y, direction.x);
+    let reach = rect.width() * direction.x.abs() + rect.height() * direction.y.abs();
+    let center = rect.center();
+    let bands = 64;
+    for step in 0..bands {
+        let start = step as f32 / bands as f32 - 0.5;
+        let end = (step as f32 + 1.0) / bands as f32 - 0.5;
+        let color = sample_stops(stops, (start + end) * 0.5 + 0.5).gamma_multiply(strength);
+        let from = center + direction * (start * reach) - across * (reach * 0.75);
+        let to = center + direction * (start * reach) + across * (reach * 0.75);
+        let from_end = center + direction * (end * reach) - across * (reach * 0.75);
+        let to_end = center + direction * (end * reach) + across * (reach * 0.75);
+        painter.add(egui::Shape::convex_polygon(
+            vec![from, to, to_end, from_end],
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
 /// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана.
 /// Размытия нет вовсе — профиль ленты гауссов, поэтому ступенек не бывает.
 pub fn waves_image(

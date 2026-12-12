@@ -40,6 +40,17 @@ pub(crate) enum Glyph {
     Refresh,
 }
 
+/// Остановки градиента из настроек: цвета по порядку, позиции равномерно.
+fn gradient_stops(settings: &theme::Settings) -> Vec<(Color32, f32)> {
+    let colors = theme::gradient_colors(settings);
+    let positions = decor::stop_positions(colors.len());
+    colors
+        .iter()
+        .zip(positions)
+        .map(|(hex, position)| (theme::parse_hex(hex), position))
+        .collect()
+}
+
 /// Клавиши, которые работают, пока окно в фокусе и не набирается текст.
 fn window_shortcuts(app: &mut App, ctx: &egui::Context) {
     if ctx.egui_wants_keyboard_input() {
@@ -81,17 +92,18 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     } else {
         ui.painter().rect_filled(area, 0.0, palette.bg);
         {
-            // Не яркая заливка, а мягкое свечение снизу.
-            let glow = palette
-                .bg
-                .lerp_to_gamma(palette.accent, (settings.gradient_strength * 0.55).clamp(0.0, 1.0));
-            decor::vertical_gradient_dir(
-                ui.painter(),
-                area,
-                palette.bg,
-                glow,
-                settings.gradient_diagonal,
-            );
+            if settings.gradient_enabled {
+                // Многоцветный градиент из настроек: линейный под углом или радиальный.
+                let stops = gradient_stops(&settings);
+                decor::paint_gradient(
+                    ui.painter(),
+                    area,
+                    &stops,
+                    settings.gradient_angle,
+                    settings.gradient_kind == "Радиальный",
+                    settings.gradient_strength,
+                );
+            }
             if settings.waves_enabled {
                 let scale = ui.ctx().pixels_per_point().max(1.0);
                 let size = [
@@ -1523,10 +1535,31 @@ fn section_appearance(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
-            .checkbox(&mut settings.gradient_enabled, "Градиент на панелях")
+            .checkbox(&mut settings.gradient_enabled, "Градиент на фоне")
             .changed();
     });
-    color_row(ui, "Цвет градиента", &mut settings.gradient_color, changed);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Вид");
+        let mut kind = settings.gradient_kind.clone();
+        egui::ComboBox::from_id_salt("gradient-kind")
+            .selected_text(kind.clone())
+            .show_ui(ui, |ui| {
+                for name in ["Линейный", "Радиальный"] {
+                    if ui.selectable_value(&mut kind, name.to_string(), name).clicked() {
+                        *changed = true;
+                    }
+                }
+            });
+        settings.gradient_kind = kind;
+        if settings.gradient_kind != "Радиальный" {
+            ui.add_space(px(10.0));
+            ui.label("Угол, °");
+            *changed |= ui
+                .add(egui::Slider::new(&mut settings.gradient_angle, 0.0..=360.0).suffix("°"))
+                .changed();
+        }
+    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Сила");
@@ -1534,18 +1567,94 @@ fn section_appearance(
             .add(egui::Slider::new(&mut settings.gradient_strength, 0.0..=1.0))
             .changed();
     });
+    caption(
+        ui,
+        "0 — фон однотонный, 1 — цвета такие, как выбраны",
+        palette,
+    );
+
+    // Цвета градиента: порядок, добавление и удаление.
+    let mut colors = theme::gradient_colors(settings);
+    let mut remove: Option<usize> = None;
+    let mut shift: Option<(usize, usize)> = None;
+    for index in 0..colors.len() {
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            if ui
+                .add_enabled(index > 0, egui::Button::new("↑"))
+                .on_hover_text("выше")
+                .clicked()
+            {
+                shift = Some((index, index - 1));
+            }
+            if ui
+                .add_enabled(index + 1 < colors.len(), egui::Button::new("↓"))
+                .on_hover_text("ниже")
+                .clicked()
+            {
+                shift = Some((index, index + 1));
+            }
+            let mut rgb = theme::parse_hex(&colors[index]);
+            let mut channels = [rgb.r(), rgb.g(), rgb.b()];
+            if ui.color_edit_button_srgb(&mut channels).changed() {
+                rgb = Color32::from_rgb(channels[0], channels[1], channels[2]);
+                colors[index] = theme::to_hex(rgb);
+                *changed = true;
+            }
+            ui.label(
+                egui::RichText::new(colors[index].clone())
+                    .size(px(10.0))
+                    .color(palette.muted),
+            );
+            if colors.len() > 2 && ui.button("✕").on_hover_text("убрать цвет").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some((from, to)) = shift {
+        colors.swap(from, to);
+        *changed = true;
+    }
+    if let Some(index) = remove {
+        colors.remove(index);
+        *changed = true;
+    }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Длина, px");
-        *changed |= ui
-            .add(egui::Slider::new(&mut settings.gradient_length, 80.0..=900.0))
-            .changed();
+        if ui
+            .add_enabled(colors.len() < 5, egui::Button::new("+ Добавить цвет"))
+            .clicked()
+        {
+            let last = colors.last().cloned().unwrap_or_else(|| "#080D0C".to_string());
+            colors.push(last);
+            *changed = true;
+        }
+        if ui.button("Сбросить").clicked() {
+            colors = vec![settings.accent.clone(), settings.bg.clone()];
+            settings.gradient_angle = 180.0;
+            *changed = true;
+        }
     });
+    if *changed {
+        settings.gradient_colors = colors;
+    }
+
+    // Предпросмотр прямо здесь: видно, что получится на фоне.
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        *changed |= ui
-            .checkbox(&mut settings.gradient_diagonal, "По диагонали")
-            .changed();
+        let width = (ui.available_width() - px(24.0)).max(px(120.0));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(56.0)), Sense::hover());
+        ui.painter().rect_filled(rect, px(10.0), palette.bg);
+        let stops = gradient_stops(settings);
+        let painter = ui.painter().with_clip_rect(rect);
+        decor::paint_gradient(
+            &painter,
+            rect,
+            &stops,
+            settings.gradient_angle,
+            settings.gradient_kind == "Радиальный",
+            settings.gradient_strength.max(0.35),
+        );
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -2427,7 +2536,7 @@ fn panel_card(ui: &mut Ui, palette: &Palette, radius: f32, inset: f32, body: imp
 #[allow(clippy::too_many_arguments)]
 fn panel_card_padded(
     ui: &mut Ui,
-    palette: &Palette,
+    _palette: &Palette,
     radius: f32,
     inset: f32,
     padding: f32,
