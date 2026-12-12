@@ -470,10 +470,15 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
     let height = px(38.0);
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(
+        egui::Id::new(("nav-hover", label)),
+        response.hovered(),
+        0.12,
+    );
     let background = if active {
         palette.card
-    } else if response.hovered() {
-        palette.card.gamma_multiply(0.6)
+    } else if hover > 0.01 {
+        palette.card.gamma_multiply(0.6 * hover)
     } else {
         Color32::TRANSPARENT
     };
@@ -673,17 +678,22 @@ fn track_row(
 ) -> Option<TrackAction> {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(
+        egui::Id::new(("row-hover", track.id)),
+        response.hovered(),
+        0.12,
+    );
     if playing {
         ui.painter().rect_filled(
             rect.shrink2(Vec2::new(px(8.0), 0.0)),
             px(6.0),
             palette.card,
         );
-    } else if response.hovered() {
+    } else if hover > 0.01 {
         ui.painter().rect_filled(
             rect.shrink2(Vec2::new(px(8.0), 0.0)),
             px(6.0),
-            palette.card.gamma_multiply(0.5),
+            palette.card.gamma_multiply(0.55 * hover),
         );
     }
 
@@ -833,6 +843,7 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let doc = crate::lyrics::LyricsDoc::parse(&raw);
     let current = doc.line_at(app.position_ms);
     let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
+    let area = ui.available_rect_before_wrap();
     let mut seek_to: Option<u64> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -874,9 +885,47 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
             ui.add_space(px(120.0));
         });
+    // Края текста растворяются в фоне: видно, что список длиннее экрана.
+    let fade = px(56.0);
+    edge_fade(
+        ui.painter(),
+        Rect::from_min_size(area.min, Vec2::new(area.width(), fade)),
+        palette.bg,
+        false,
+    );
+    edge_fade(
+        ui.painter(),
+        Rect::from_min_size(
+            Pos2::new(area.min.x, area.max.y - fade),
+            Vec2::new(area.width(), fade),
+        ),
+        palette.bg,
+        true,
+    );
     app.karaoke_line = current;
     if let Some(position) = seek_to {
         app.seek(position);
+    }
+}
+
+/// Растворение края: полоса из ступенек прозрачности от фона к тексту.
+fn edge_fade(painter: &egui::Painter, rect: Rect, color: Color32, from_bottom: bool) {
+    let steps = 10;
+    let height = rect.height() / steps as f32;
+    for step in 0..steps {
+        let progress = (step as f32 + 1.0) / steps as f32;
+        // Верхняя полоса плотная сверху, нижняя — снизу.
+        let alpha = if from_bottom { progress } else { 1.0 - progress };
+        let y = rect.top() + height * step as f32;
+        let strip = Rect::from_min_size(
+            Pos2::new(rect.left(), y),
+            Vec2::new(rect.width(), height + 1.0),
+        );
+        painter.rect_filled(
+            strip,
+            0.0,
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 235.0) as u8),
+        );
     }
 }
 
@@ -1445,7 +1494,14 @@ fn section_appearance(
         egui::ComboBox::from_id_salt("decor")
             .selected_text(decor.clone())
             .show_ui(ui, |ui| {
-                for name in ["Авто", "Без украшений"] {
+                for name in [
+                    "Авто",
+                    "Снег",
+                    "Сердца",
+                    "Салют",
+                    "Паутина",
+                    "Без украшений",
+                ] {
                     if ui.selectable_value(&mut decor, name.to_string(), name).clicked() {
                         *changed = true;
                     }
@@ -1596,9 +1652,20 @@ fn section_interface(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        *changed |= ui
-            .checkbox(&mut settings.list_compact, "Компактный список")
-            .changed();
+        ui.label("Плотность списка");
+        for (name, height, compact) in [
+            ("Просторно", 64.0f32, false),
+            ("Обычно", 48.0f32, false),
+            ("Компактно", 36.0f32, true),
+        ] {
+            let selected = (settings.row_height - height).abs() < 0.5
+                && settings.list_compact == compact;
+            if ui.selectable_label(selected, name).clicked() {
+                settings.row_height = height;
+                settings.list_compact = compact;
+                *changed = true;
+            }
+        }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
