@@ -357,6 +357,7 @@ fn page_header(app: &App, ui: &mut Ui, palette: &Palette) {
 enum TrackAction {
     Play,
     Favorite,
+    ShowInFolder,
     AddTo(i64),
     Detach(i64),
 }
@@ -415,6 +416,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if let Some((track_id, action)) = pending {
         match action {
             TrackAction::Favorite => app.toggle_favorite(track_id),
+            TrackAction::ShowInFolder => app.show_in_explorer(track_id),
             TrackAction::AddTo(playlist) => app.add_to_playlist(track_id, playlist),
             TrackAction::Detach(playlist) => app.remove_from_playlist(playlist, track_id),
             TrackAction::Play => app.play_track(track_id, &ids),
@@ -548,6 +550,10 @@ fn track_row(
                 }
             }
         });
+        if ui.button("Показать файл в папке").clicked() {
+            action = Some(TrackAction::ShowInFolder);
+            ui.close();
+        }
         if let Some(playlist) = current_playlist {
             if ui.button("Убрать из этого плейлиста").clicked() {
                 action = Some(TrackAction::Detach(playlist));
@@ -1497,6 +1503,8 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = app.show_eq;
     let mut eq = app.config.eq.clone();
     let mut apply = false;
+    let mut eq_name = String::new();
+    let mut save_preset: Option<String> = None;
     egui::Window::new("Эквалайзер")
         .open(&mut open)
         .resizable(false)
@@ -1515,12 +1523,16 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             egui::ComboBox::from_id_salt("eq-preset")
                 .selected_text(preset.clone())
                 .show_ui(ui, |ui| {
-                    for item in eq::PRESETS {
-                        if ui
-                            .selectable_value(&mut preset, item.name.to_string(), item.name)
-                            .clicked()
-                        {
-                            eq.bands = item.bands;
+                    let mut all: Vec<(String, [f32; 10])> = eq::PRESETS
+                        .iter()
+                        .map(|item| (item.name.to_string(), item.bands))
+                        .collect();
+                    for stored in &app.config.settings.stored_presets {
+                        all.push((stored.name.clone(), stored.bands));
+                    }
+                    for (name, bands) in all {
+                        if ui.selectable_value(&mut preset, name.clone(), name).clicked() {
+                            eq.bands = bands;
                             apply = true;
                         }
                     }
@@ -1536,6 +1548,22 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
             });
             ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                let mut name = eq_name.clone();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut name)
+                            .hint_text("название пресета")
+                            .desired_width(px(140.0)),
+                    )
+                    .changed()
+                {
+                    eq_name = name;
+                }
+                if ui.button("Сохранить пресет").clicked() {
+                    save_preset = Some(eq_name.clone());
+                }
+            });
             for (index, label) in eq::BAND_LABELS.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_sized([px(40.0), px(18.0)], egui::Label::new(*label));

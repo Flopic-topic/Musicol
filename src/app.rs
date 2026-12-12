@@ -1172,6 +1172,35 @@ impl App {
         self.background_texture.as_ref()
     }
 
+    /// Сохраняет текущие полосы как пользовательский пресет.
+    pub fn save_eq_preset(&mut self, name: &str) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let preset = crate::eq::StoredPreset {
+            name: name.to_string(),
+            bands: self.config.eq.bands,
+        };
+        self.config
+            .settings
+            .stored_presets
+            .retain(|existing| existing.name != preset.name);
+        self.config.settings.stored_presets.push(preset);
+        self.mark_dirty();
+        self.status = format!("пресет «{name}» сохранён");
+    }
+
+    /// Показывает файл трека в проводнике.
+    pub fn show_in_explorer(&self, track_id: i64) {
+        if let Some(track) = self.track_index.get(&track_id) {
+            let path = track.path_display();
+            let _ = std::process::Command::new("explorer")
+                .arg(format!("/select,{path}"))
+                .spawn();
+        }
+    }
+
     /// Привязывает текущий пресет эквалайзера к треку.
     pub fn pin_eq_to_track(&mut self, track_id: i64, name: &str) {
         let bands = self.config.eq.bands;
