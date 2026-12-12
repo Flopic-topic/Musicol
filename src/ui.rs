@@ -60,6 +60,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     let bottom = egui::Panel::bottom("musicol-bottom")
         .frame(egui::Frame::NONE)
         .resizable(true)
+        .show_separator_line(false)
         .default_size(px(settings.transport_height))
         .size_range(px(56.0)..=px(220.0))
         .show(ui, |ui| transport(app, ui, &palette));
@@ -71,7 +72,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     if app.view != View::Settings {
         let right = egui::Panel::right("musicol-right")
-            .frame(egui::Frame::NONE)
+                .frame(egui::Frame::NONE)
             .resizable(true)
             .show_separator_line(false)
             .default_size(px(settings.right_width.max(220.0)))
@@ -84,17 +85,19 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         }
     }
 
-    let left = egui::Panel::left("musicol-nav")
-        .frame(egui::Frame::NONE)
-        .resizable(true)
-        .show_separator_line(false)
-        .default_size(px(settings.sidebar_width))
-        .size_range(px(150.0)..=px(360.0))
-        .show(ui, |ui| sidebar(app, ui, &palette));
-    let sidebar_width = left.response.rect.width() / theme::zoom().max(0.1);
-    if (sidebar_width - settings.sidebar_width).abs() > 1.0 {
-        app.config.settings.sidebar_width = sidebar_width;
-        app.mark_dirty();
+    if app.view != View::Settings {
+        let left = egui::Panel::left("musicol-nav")
+            .frame(egui::Frame::NONE)
+            .resizable(true)
+            .show_separator_line(false)
+            .default_size(px(settings.sidebar_width))
+            .size_range(px(150.0)..=px(360.0))
+            .show(ui, |ui| sidebar(app, ui, &palette));
+        let sidebar_width = left.response.rect.width() / theme::zoom().max(0.1);
+        if (sidebar_width - settings.sidebar_width).abs() > 1.0 {
+            app.config.settings.sidebar_width = sidebar_width;
+            app.mark_dirty();
+        }
     }
 
     egui::CentralPanel::no_frame().show(ui, |ui| content(app, ui, &palette));
@@ -946,6 +949,27 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut settings = theme::settings();
     let mut changed = false;
 
+    // Поиск в шапке фильтрует вкладки настроек по ключевым словам.
+    let query = app.search.trim().to_lowercase();
+    let keywords: [&[&str]; 8] = [
+        &["цвет", "акцент", "палитр", "контраст"],
+        &["буфер", "replaygain", "скорость", "плеер", "клик"],
+        &["строка", "шрифт", "панель", "масштаб", "интерфейс"],
+        &["источник", "itunes", "deezer", "musicbrainz", "spotify", "скачив", "допуск", "папка"],
+        &["фон", "градиент", "размытие", "затемнение", "украш", "картин"],
+        &["клавиш", "сочетани", "горяч"],
+        &["аккаунт", "вход", "браузер", "токен", "яндекс", "soundcloud"],
+        &["трей", "автозапуск", "дубликат", "система"],
+    ];
+    let visible = |index: usize| {
+        query.is_empty() || keywords[index].iter().any(|word| word.contains(&query) || query.contains(word))
+    };
+    if !query.is_empty() && !visible(app.settings_tab) {
+        if let Some(first) = (0..keywords.len()).find(|index| visible(*index)) {
+            app.settings_tab = first;
+        }
+    }
+
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         for (index, name) in [
@@ -954,6 +978,9 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             .iter()
             .enumerate()
         {
+            if !visible(index) {
+                continue;
+            }
             let selected = app.settings_tab == index;
             let text = egui::RichText::new(*name).color(if selected {
                 palette.accent
