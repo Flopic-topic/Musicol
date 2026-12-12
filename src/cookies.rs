@@ -160,3 +160,120 @@ mod tests {
         assert_eq!(unprotect(&data).as_deref(), Some(""));
     }
 }
+
+/// Профиль Chromium-браузера, в котором Musicol открывал вход.
+pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)?;
+    let base = match browser.to_lowercase().as_str() {
+        "chrome" => local.join(r"Google\Chrome\User Data"),
+        "edge" => local.join(r"Microsoft\Edge\User Data"),
+        "brave" => local.join(r"BraveSoftware\Brave-Browser\User Data"),
+        _ => crate::app::data_dir().join("web").join(format!("{engine}-{browser}")),
+    };
+    Some(base)
+}
+
+/// Ключ AES из `Local State`: DPAPI расшифровывает его для текущего пользователя.
+pub fn chromium_key(profile: &std::path::Path) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let text = std::fs::read_to_string(profile.join("Local State")).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let encoded = json.get("os_crypt")?.get("encrypted_key")?.as_str()?;
+    let raw = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    let without_prefix = raw.strip_prefix(b"DPAPI").unwrap_or(&raw);
+    unprotect(without_prefix).map(|_| Vec::new()).or_else(|| {
+        // Ключ — бинарные данные, поэтому расшифровываем напрямую, без UTF-8.
+        dpapi(without_prefix, false)
+    })
+}
+
+/// Расшифровывает значение cookie: v10/v11 — AES-GCM, иначе DPAPI.
+fn decrypt_cookie(encrypted: &[u8], key: &[u8]) -> Option<String> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::{Aes256Gcm, Nonce};
+
+    if let Some(rest) = encrypted.strip_prefix(b"v10").or_else(|| encrypted.strip_prefix(b"v11")) {
+        if rest.len() < 28 || key.len() != 32 {
+            return None;
+        }
+        let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+        let nonce = Nonce::from_slice(&rest[..12]);
+        let plain = cipher.decrypt(nonce, &rest[12..]).ok()?;
+        return String::from_utf8(plain).ok();
+    }
+    dpapi(encrypted, false).and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
+/// Ищет cookie движка в профиле Chromium и расшифровывает её.
+pub fn read_chromium_cookie(
+    profile: &std::path::Path,
+    host_suffix: &str,
+    name: &str,
+) -> Option<String> {
+    let key = chromium_key(profile)?;
+    let source = profile.join("Network").join("Cookies");
+    let copy = crate::model::temp_sub("cookies").join("Cookies");
+    std::fs::create_dir_all(copy.parent()?) .ok()?;
+    std::fs::copy(&source, &copy).ok()?;
+
+    let connection = rusqlite::Connection::open(&copy).ok()?;
+    let mut statement = connection
+        .prepare("SELECT host_key, name, encrypted_value FROM cookies")
+        .ok()?;
+    let mut rows = statement.query([]).ok()?;
+    while let Ok(Some(row)) = rows.next() {
+        let host: String = row.get(0).ok()?;
+        let cookie_name: String = row.get(1).ok()?;
+        if !host.ends_with(host_suffix) || cookie_name != name {
+            continue;
+        }
+        let encrypted: Vec<u8> = row.get(2).ok()?;
+        if let Some(value) = decrypt_cookie(&encrypted, &key) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::*;
+
+    #[test]
+    fn aes_round_trip_matches_chrome_format() {
+        use aes_gcm::aead::{Aead, KeyInit};
+        use aes_gcm::{Aes256Gcm, Nonce};
+
+        let key = [7u8; 32];
+        let cipher = Aes256Gcm::new_from_slice(&key).expect("ключ");
+        let nonce = [3u8; 12];
+        let sealed = cipher
+            .encrypt(Nonce::from_slice(&nonce), b"session-42".as_ref())
+            .expect("шифрование");
+
+        let mut stored = b"v10".to_vec();
+        stored.extend_from_slice(&nonce);
+        stored.extend_from_slice(&sealed);
+        assert_eq!(decrypt_cookie(&stored, &key).as_deref(), Some("session-42"));
+    }
+
+    #[test]
+    fn wrong_key_gives_nothing() {
+        let mut stored = b"v10".to_vec();
+        stored.extend_from_slice(&[0u8; 40]);
+        assert!(decrypt_cookie(&stored, &[1u8; 32]).is_none());
+    }
+}
+
+/// Читает cookie движка прямо из профиля Chromium-браузера.
+pub fn read_engine_cookie(browser: &str, engine: &str) -> Result<String, String> {
+    let (host, name) = match engine {
+        "soundcloud" => (".soundcloud.com", "oauth_token"),
+        "yandex" => (".yandex.ru", "Session_id"),
+        _ => return Err("для этого движка вход только через токен".to_string()),
+    };
+    let profile = chromium_profile(browser, engine)
+        .ok_or_else(|| "не нашёл профиль браузера".to_string())?;
+    read_chromium_cookie(&profile, host, name)
+        .ok_or_else(|| format!("в профиле {browser} нет cookie {name} — войдите и повторите"))
+}
