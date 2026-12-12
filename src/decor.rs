@@ -169,7 +169,7 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 }
 
 /// Плавные волны: изогнутые ленты, которые пересекаются и тают к краям.
-pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
+pub fn waves(painter: &Painter, rect: Rect, accent: Color32, layers: u32, strength: f32) {
     // Уровень, амплитуда, частота, наклон, сдвиг, прозрачность, толщина.
     let ribbons = [
         (0.30, 0.10, 0.45, -0.18, 0.0, 22u8, 0.014),
@@ -180,38 +180,34 @@ pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
         (0.78, 0.15, 0.90, 0.26, 5.1, 32, 0.028),
         (0.90, 0.10, 0.55, -0.20, 6.2, 40, 0.020),
     ];
-    const STEPS: usize = 96;
+    const STEPS: usize = 120;
+    let layers = layers.clamp(1, 12);
 
     for (level, amplitude, frequency, slope, phase, alpha, thin) in ribbons {
         let base_y = rect.top() + rect.height() * level;
         let amplitude = rect.height() * amplitude;
         let thickness = rect.height() * thin;
-        let drift = (time as f32 * 0.03 + phase).sin() * amplitude * 0.15;
-        // Мягкий ореол и тонкое ядро: края ленты тают, а не режут глаз.
-        for (glow, width_scale, alpha_scale) in
-            [(true, 2.6f32, 0.35f32), (false, 1.0, 1.0)]
-        {
+        // Рисуем от широкого слабого слоя к узкому яркому — край получается мягким.
+        for layer in (0..layers).rev() {
+            let spread = 1.0 + layer as f32 * 0.75;
+            let weight = 1.0 / (1.0 + layer as f32 * 1.15);
             let mut mesh = egui::Mesh::default();
             for step in 0..=STEPS {
                 let position = step as f32 / STEPS as f32;
                 let x = rect.left() + rect.width() * position;
                 let wave = (position * std::f32::consts::TAU * frequency + phase).sin()
-                    + (position * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin() * 0.35;
+                    + (position * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin()
+                        * 0.35;
                 let y = base_y
-                    + drift
                     + wave * amplitude
                     + (position - 0.5) * rect.height() * slope;
-                let taper =
-                    (std::f32::consts::PI * position).sin().max(0.04).powf(0.7);
-                let half = thickness * width_scale * taper;
+                let taper = (std::f32::consts::PI * position).sin().max(0.04).powf(0.7);
+                let half = thickness * spread * taper;
                 let daylight = 0.35 + 0.65 * level;
-                let color =
-                    accent.linear_multiply(alpha as f32 / 255.0 * daylight * alpha_scale);
+                let amount = alpha as f32 / 255.0 * daylight * weight * strength / layers as f32 * 2.2;
+                let color = accent.linear_multiply(amount.clamp(0.0, 1.0));
                 mesh.colored_vertex(egui::pos2(x, y - half), color);
-                mesh.colored_vertex(
-                    egui::pos2(x, y + half),
-                    if glow { color } else { color.gamma_multiply(0.1) },
-                );
+                mesh.colored_vertex(egui::pos2(x, y + half), color);
             }
             for step in 0..STEPS {
                 let index = step as u32 * 2;
@@ -221,7 +217,6 @@ pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
             painter.add(egui::Shape::mesh(mesh));
         }
     }
-    glow_bottom(painter, rect, accent);
 }
 
 /// Слабое изумрудное свечение у самого низа окна.

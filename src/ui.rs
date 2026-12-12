@@ -80,7 +80,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         draw_background_image(app, ui, &settings, &palette);
     } else {
         ui.painter().rect_filled(area, 0.0, palette.bg);
-        if true {
+        {
             // Не яркая заливка, а мягкое свечение снизу.
             let glow = palette
                 .bg
@@ -92,7 +92,19 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                 glow,
                 settings.gradient_diagonal,
             );
-            decor::waves(ui.painter(), area, palette.accent, ui.ctx().input(|input| input.time));
+            if settings.waves_enabled {
+                let layers = 1 + (settings.waves_smooth.min(100) as u32) / 20;
+                decor::waves(
+                    ui.painter(),
+                    area,
+                    palette.accent,
+                    layers,
+                    settings.waves_strength.min(200) as f32 / 100.0,
+                );
+            }
+            if settings.glow_enabled {
+                decor::glow_bottom(ui.painter(), area, palette.accent);
+            }
         }
     }
     let time = ui.ctx().input(|input| input.time);
@@ -106,6 +118,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     egui::Panel::top("musicol-top")
         .frame(egui::Frame::NONE)
+        .show_separator_line(false)
         .exact_size(px(56.0))
         .show(ui, |ui| top_bar(app, ui, &palette));
 
@@ -139,16 +152,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     if app.view != View::Settings {
         let left = egui::Panel::left("musicol-nav")
-            .frame(
-                egui::Frame::NONE
-                    .fill(theme::translucent(10, 18, 16, 235))
-                    .inner_margin(egui::Margin {
-                        left: px(10.0) as i8,
-                        right: px(10.0) as i8,
-                        top: px(6.0) as i8,
-                        bottom: px(6.0) as i8,
-                    }),
-            )
+            .frame(egui::Frame::NONE)
             .resizable(true)
             .show_separator_line(false)
             .default_size(px(settings.sidebar_width))
@@ -493,7 +497,21 @@ fn nav_view(key: &str) -> View {
 }
 
 fn sidebar(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    ui.add_space(px(8.0));
+    // Меню — отдельная скруглённая панель, как и остальные.
+    let rect = ui.max_rect().shrink2(Vec2::new(px(6.0), px(6.0)));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let radius = px(theme::settings().panel_radius).max(0.0) as u8;
+    child.painter().rect_filled(
+        rect,
+        radius,
+        theme::translucent(10, 18, 16, 235),
+    );
+    child.add_space(px(6.0));
+    sidebar_body(app, &mut child, palette);
+}
+
+fn sidebar_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    ui.add_space(px(2.0));
     let settings = theme::settings();
     let keys = nav_order(&settings.nav_order, &settings.nav_hidden);
     for key in keys {
@@ -1561,6 +1579,42 @@ fn section_appearance(
             .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
             .changed();
     });
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.waves_enabled, "Волны на фоне")
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Сглаживание волн, %");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_smooth, 0..=100))
+            .changed();
+    });
+    caption(ui, "0 — резкие ленты, 100 — мягкие, как размытые", palette);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Яркость волн, %");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_strength, 30..=200))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.glow_enabled, "Свечение у нижнего края")
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Скругление панелей, px");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.panel_radius, 0.0..=32.0))
+            .changed();
+    });
+    ui.add_space(px(8.0));
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Сезонные украшения");
@@ -2408,7 +2462,8 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         0.0,
         theme::translucent(255, 255, 255, 10),
     );
-    panel_card_padded(ui, palette, 16.0, px(10.0), px(18.0), false, 70, 14, |ui| {
+    let radius = px(theme::settings().panel_radius).max(0.0);
+    panel_card_padded(ui, palette, radius, px(10.0), px(18.0), false, 70, 14, |ui| {
         right_panel_body(app, ui, palette)
     });
 }
@@ -3390,12 +3445,9 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    glow(
-        ui.painter(),
-        ui.max_rect().shrink2(Vec2::new(px(10.0), px(10.0))),
-        palette.accent,
-    );
-    panel_card_padded(ui, palette, 24.0, px(6.0), px(10.0), true, 120, 26, |ui| {
+    let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
+    // Плотная подложка: фон окна не просвечивает полосами через панель.
+    panel_card_padded(ui, palette, radius, px(6.0), px(10.0), true, 246, 26, |ui| {
         transport_body(app, ui, palette)
     });
 }

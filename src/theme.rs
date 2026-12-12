@@ -51,6 +51,16 @@ pub struct Settings {
     pub smart_queue: bool,
     /// Кроссфейд между треками, мс: 0 — выключен.
     pub crossfade_ms: u32,
+    /// Скругление панелей в пикселях.
+    pub panel_radius: f32,
+    /// Волны на фоне.
+    pub waves_enabled: bool,
+    /// Сглаживание волн, 0–100: сколько слоёв размытия рисовать.
+    pub waves_smooth: u8,
+    /// Яркость волн, 0–200 %.
+    pub waves_strength: u16,
+    /// Свечение у нижнего края окна.
+    pub glow_enabled: bool,
     pub click_plays: bool,
     pub bg_fps_limit: u32,
     pub fps_limit: u32,
@@ -135,6 +145,11 @@ impl Default for Settings {
             auto_lyrics: default_true(),
             smart_queue: false,
             crossfade_ms: 0,
+            panel_radius: 16.0,
+            waves_enabled: true,
+            waves_smooth: 70,
+            waves_strength: 100,
+            glow_enabled: true,
             click_plays: default_true(),
             bg_fps_limit: 15,
             fps_limit: 0,
