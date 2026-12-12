@@ -1443,26 +1443,34 @@ const SETTINGS_TABS: [&str; 5] = ["Оформление", "Плеер", "Инт�
 
 /// Подписи подстраниц; у разделов без подстраниц — одна запись.
 const SETTINGS_PAGES: [&[&str]; 5] = [
-    &["Цвета", "Фон"],
-    &["Звук"],
-    &["Список"],
-    &["Источники"],
+    &["Цвета", "Фон", "Эффекты"],
+    &["Звук", "Переходы"],
+    &["Список", "Панели", "Шрифты"],
+    &["Сервисы", "Загрузки", "Тексты"],
     &["Общие", "Клавиши", "Аккаунты"],
 ];
 
 /// Слова для поиска в шапке: по ним открывается нужная подстраница.
 const SETTINGS_KEYWORDS: [&[&[&str]]; 5] = [
     &[
-        &["цвет", "акцент", "палитр", "контраст", "стил"],
-        &["фон", "градиент", "размытие", "затемнение", "украш", "картин", "прозрачн"],
+        &["цвет", "акцент", "палитр", "контраст", "стил", "схем"],
+        &["фон", "градиент", "размытие", "затемнение", "картин"],
+        &["волн", "эффект", "свечен", "украш", "прозрачн", "скруглен", "масштаб текста"],
     ],
-    &[&["буфер", "replaygain", "скорость", "плеер", "клик", "звук", "плейлист", "эквалайзер"]],
-    &[&[
-        "строка", "список", "шрифт", "панель", "масштаб", "интерфейс", "обложк", "навигац", "карточк",
-    ]],
-    &[&[
-        "источник", "itunes", "deezer", "musicbrainz", "spotify", "скачив", "допуск", "папк", "загруз",
-    ]],
+    &[
+        &["буфер", "replaygain", "скорость", "плеер", "клик", "звук", "похож"],
+        &["переход", "кроссфейд", "затухан", "плавн"],
+    ],
+    &[
+        &["строка", "список", "плотност", "обложк", "колонк", "разделы слева"],
+        &["панел", "навигац", "карточк", "масштаб интерфейса"],
+        &["шрифт", "текст песни", "интерфейс"],
+    ],
+    &[
+        &["источник", "itunes", "deezer", "musicbrainz", "spotify", "сервис"],
+        &["скачив", "допуск", "папк", "загруз", "дооформ"],
+        &["текст", "лирик", "авто"],
+    ],
     &[
         &["трей", "автозапуск", "дубликат", "систем", "данные", "крестик"],
         &["клавиш", "сочетани", "горяч"],
@@ -1501,7 +1509,6 @@ fn settings_target(tab: usize, page: usize, search: &str) -> (usize, usize) {
 }
 
 fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    ui.add_space(px(10.0));
     let mut settings = theme::settings();
     let mut changed = false;
 
@@ -1510,79 +1517,125 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     app.settings_page = page;
 
     let query = app.search.trim().to_lowercase();
-    let matches = |tab: usize, page: usize| {
-        query.is_empty() || settings_matches(tab, page, &query)
-    };
+    let matches = |tab: usize, page: usize| query.is_empty() || settings_matches(tab, page, &query);
     let tab_visible = |tab: usize| (0..SETTINGS_PAGES[tab].len()).any(|page| matches(tab, page));
 
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        for (index, name) in SETTINGS_TABS.iter().enumerate() {
-            if !tab_visible(index) {
+    let area = ui.available_rect_before_wrap();
+    let nav_width = px(210.0);
+    let nav_rect = Rect::from_min_size(
+        area.min + Vec2::new(px(14.0), px(12.0)),
+        Vec2::new(nav_width, area.height() - px(24.0)),
+    );
+    let body_rect = Rect::from_min_max(
+        Pos2::new(nav_rect.right() + px(14.0), nav_rect.top()),
+        Pos2::new(area.right() - px(14.0), nav_rect.bottom()),
+    );
+    let radius = px(theme::settings().panel_radius).max(2.0);
+
+    // ---------- Слева: разделы ----------
+    let mut nav = ui.new_child(egui::UiBuilder::new().max_rect(nav_rect));
+    nav.painter().rect_filled(
+        nav_rect,
+        radius as u8,
+        theme::translucent(255, 255, 255, 10),
+    );
+    nav.painter().rect_stroke(
+        nav_rect,
+        radius as u8,
+        egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 18)),
+        egui::StrokeKind::Inside,
+    );
+    nav.add_space(px(8.0));
+    for (index, name) in SETTINGS_TABS.iter().enumerate() {
+        if !tab_visible(index) {
+            continue;
+        }
+        let selected = app.settings_tab == index;
+        let height = px(40.0);
+        let (rect, response) = nav.allocate_exact_size(
+            Vec2::new(nav.available_width() - px(12.0), height),
+            Sense::click(),
+        );
+        let hover = nav
+            .ctx()
+            .animate_bool_with_time(egui::Id::new(("settings-tab", index)), response.hovered(), 0.12);
+        if selected {
+            nav.painter().rect_filled(
+                rect,
+                px(12.0),
+                theme::translucent(255, 255, 255, 16),
+            );
+            let line = Rect::from_min_size(
+                Pos2::new(rect.left() + px(2.0), rect.top() + px(8.0)),
+                Vec2::new(px(3.0), rect.height() - px(16.0)),
+            );
+            nav.painter().rect_filled(line, px(2.0), palette.accent);
+        } else if hover > 0.01 {
+            nav.painter().rect_filled(
+                rect,
+                px(12.0),
+                theme::translucent(255, 255, 255, (10.0 * hover) as u8),
+            );
+        }
+        nav.painter().text(
+            Pos2::new(rect.left() + px(18.0), rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            name,
+            egui::FontId::proportional(px(14.5)),
+            if selected { palette.accent } else { palette.text },
+        );
+        if response.clicked() && app.settings_tab != index {
+            app.settings_tab = index;
+            app.settings_page = 0;
+        }
+    }
+
+    // ---------- Справа: подразделы и содержимое ----------
+    let mut body = ui.new_child(egui::UiBuilder::new().max_rect(body_rect));
+    body.horizontal(|ui| {
+        ui.label(
+            egui::RichText::new(SETTINGS_TABS[app.settings_tab])
+                .size(px(22.0))
+                .strong()
+                .color(palette.text),
+        );
+        ui.add_space(px(14.0));
+        let pages = SETTINGS_PAGES[app.settings_tab];
+        for (index, name) in pages.iter().enumerate() {
+            if !matches(app.settings_tab, index) {
                 continue;
             }
-            let selected = app.settings_tab == index;
-            let text = egui::RichText::new(*name).color(if selected {
-                palette.accent
-            } else {
-                palette.muted
-            });
-            if ui.selectable_label(selected, text).clicked() && app.settings_tab != index {
-                app.settings_tab = index;
-                app.settings_page = 0;
+            let selected = app.settings_page == index;
+            if pill_button(ui, name, selected, palette).clicked() {
+                app.settings_page = index;
             }
         }
     });
+    body.add_space(px(10.0));
 
-    let pages = SETTINGS_PAGES[app.settings_tab];
-    if pages.len() > 1 {
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            for (index, name) in pages.iter().enumerate() {
-                if !matches(app.settings_tab, index) {
-                    continue;
-                }
-                let selected = app.settings_page == index;
-                let text = egui::RichText::new(*name)
-                    .size(px(11.0))
-                    .color(if selected {
-                        palette.accent
-                    } else {
-                        palette.muted.gamma_multiply(0.8)
-                    });
-                if ui.selectable_label(selected, text).clicked() {
-                    app.settings_page = index;
-                }
-            }
-        });
-    }
-    ui.add_space(px(8.0));
-
+    let card_rect = body.available_rect_before_wrap();
+    body.painter().rect_filled(
+        card_rect,
+        radius as u8,
+        theme::translucent(12, 22, 19, 214),
+    );
+    body.painter().rect_stroke(
+        card_rect,
+        radius as u8,
+        egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 16)),
+        egui::StrokeKind::Inside,
+    );
+    let inner = card_rect.shrink(px(18.0));
+    let mut card = body.new_child(egui::UiBuilder::new().max_rect(inner));
     egui::ScrollArea::vertical()
+        .id_salt("settings-scroll")
         .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_space(px(4.0));
-            let page = app.settings_page;
-            let title = if pages.len() > 1 {
-                format!(
-                    "{}: {}",
-                    SETTINGS_TABS[app.settings_tab],
-                    pages[page].to_lowercase()
-                )
-            } else {
-                SETTINGS_TABS[app.settings_tab].to_string()
-            };
-            settings_card(ui, palette, &title, |ui| {
-                match app.settings_tab {
-                    0 => section_appearance(app, ui, palette, page, &mut settings, &mut changed),
-                    1 => section_player(app, ui, palette, &mut settings, &mut changed),
-                    2 => section_interface(ui, palette, &mut settings, &mut changed),
-                    3 => section_library(app, ui, palette, &mut settings, &mut changed),
-                    _ => section_system(app, ui, palette, page, &mut settings, &mut changed),
-                }
-                ui.add_space(px(4.0));
-            });
-            ui.add_space(px(16.0));
+        .show(&mut card, |ui| match app.settings_tab {
+            0 => section_appearance(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            1 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            2 => section_interface(ui, palette, app.settings_page, &mut settings, &mut changed),
+            3 => section_library(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            _ => section_system(app, ui, palette, app.settings_page, &mut settings, &mut changed),
         });
 
     if changed {
@@ -1612,6 +1665,7 @@ fn section_appearance(
         return;
     }
 
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
@@ -1797,7 +1851,9 @@ fn section_appearance(
             .with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
             ui.painter().add(egui::Shape::Rect(shape));
         }
-    });
+    });    }
+
+    if page == 2 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Масштаб текста");
@@ -1811,7 +1867,9 @@ fn section_appearance(
         *changed |= ui
             .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
             .changed();
-    });
+    });    }
+
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui.button("Выбрать картинку фона").clicked() {
@@ -1841,7 +1899,9 @@ fn section_appearance(
         *changed |= ui
             .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
             .changed();
-    });
+    });    }
+
+    if page == 2 {
     ui.add_space(px(8.0));
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -1851,18 +1911,108 @@ fn section_appearance(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Сглаживание волн, %");
+        ui.label("Количество волн");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_count, 3..=12))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Толщина, %");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_thickness, 40..=200))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Яркость, %");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_strength, 30..=200))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Прозрачность, %");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_opacity, 0..=100))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Скорость");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.waves_speed, 0..=100))
+            .changed();
+    });
+    caption(ui, "0 — волны стоят на месте", palette);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Мягкость, %");
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_smooth, 0..=100))
             .changed();
     });
-    caption(ui, "0 — резкие ленты, 100 — мягкие, как размытые", palette);
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Яркость волн, %");
-        *changed |= ui
-            .add(egui::Slider::new(&mut settings.waves_strength, 30..=200))
-            .changed();
+        ui.label("Цвет волн");
+        let mut color = if settings.waves_color.trim().is_empty() {
+            palette.accent
+        } else {
+            theme::parse_hex(&settings.waves_color)
+        };
+        let mut channels = [color.r(), color.g(), color.b()];
+        if ui.color_edit_button_srgb(&mut channels).changed() {
+            color = Color32::from_rgb(channels[0], channels[1], channels[2]);
+            settings.waves_color = theme::to_hex(color);
+            *changed = true;
+        }
+        if ui.button("Как акцент").clicked() {
+            settings.waves_color.clear();
+            *changed = true;
+        }
+    });
+
+    // Предпросмотр волн: небольшая полоса с текущими параметрами.
+    ui.add_space(px(6.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        let width = (ui.available_width() - px(24.0)).max(px(120.0));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(64.0)), Sense::hover());
+        ui.painter().rect_filled(rect, px(10.0), palette.bg);
+        let scale = ui.ctx().pixels_per_point().max(1.0);
+        let style = decor::WaveStyle {
+            count: settings.waves_count,
+            thickness: settings.waves_thickness,
+            opacity: settings.waves_opacity,
+            phase: 0.0,
+            color: if settings.waves_color.trim().is_empty() {
+                None
+            } else {
+                Some(theme::parse_hex(&settings.waves_color))
+            },
+        };
+        let image = decor::waves_image(
+            (rect.width() * scale) as u32,
+            (rect.height() * scale) as u32,
+            palette.accent,
+            settings.waves_strength as f32 / 100.0,
+            settings.waves_smooth as u32,
+            &style,
+        );
+        let texture = ui.ctx().load_texture(
+            "settings-waves-preview",
+            image,
+            egui::TextureOptions::LINEAR,
+        );
+        let shape = egui::epaint::RectShape::new(
+            rect,
+            px(10.0),
+            Color32::WHITE,
+            egui::Stroke::NONE,
+            egui::StrokeKind::Inside,
+        )
+        .with_texture(texture.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+        ui.painter().add(egui::Shape::Rect(shape));
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -1899,7 +2049,8 @@ fn section_appearance(
                 }
             });
         settings.decor = decor;
-    });
+    });    }
+
 }
 
 /// Плеер: буфер звука, ReplayGain, скорость и поведение по клику.
@@ -1907,9 +2058,11 @@ fn section_player(
     app: &mut App,
     ui: &mut Ui,
     palette: &Palette,
+    page: usize,
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
+    if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Буфер звука, мс");
@@ -1968,7 +2121,8 @@ fn section_player(
             .add(egui::Slider::new(&mut settings.fade_ms, 0..=2000))
             .changed();
     });
-    caption(ui, "0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков", palette);
+    caption(ui, "0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков", palette);    }
+
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
@@ -1996,9 +2150,11 @@ fn section_player(
 fn section_interface(
     ui: &mut Ui,
     palette: &Palette,
+    page: usize,
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
+    if page == 2 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Шрифт");
@@ -2029,7 +2185,8 @@ fn section_interface(
                 .color(palette.text),
         );
     });
-    caption(ui, "шрифт применяется ко всему интерфейсу", palette);
+    caption(ui, "шрифт применяется ко всему интерфейсу", palette);    }
+
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Высота строки");
@@ -2079,6 +2236,7 @@ fn section_interface(
             .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
             .changed();
     });
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Размер текста песни");
@@ -2092,9 +2250,11 @@ fn section_interface(
         *changed |= ui
             .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
             .changed();
-    });
+    });    }
+
 
     ui.add_space(px(10.0));
+    if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
@@ -2155,9 +2315,11 @@ fn section_interface(
     }
     if *changed {
         settings.columns = keys;
-    }
+    }    }
+
 
     ui.add_space(px(10.0));
+    if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
@@ -2202,7 +2364,8 @@ fn section_interface(
             settings.nav_hidden.push(key.to_string());
             *changed = true;
         }
-    }
+    }    }
+
 }
 
 /// Источники: включение сервисов, ключи Spotify, допуск длительности и папка загрузок.
@@ -2210,9 +2373,11 @@ fn section_library(
     app: &mut App,
     ui: &mut Ui,
     palette: &Palette,
+    page: usize,
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
+    if page == 0 {
     for (label, value) in [
         ("Яндекс.Музыка", &mut settings.src_yandex),
         ("yt-dlp (SoundCloud и видео)", &mut settings.src_ytdlp),
@@ -2243,7 +2408,9 @@ fn section_library(
                     .desired_width(px(220.0)),
             )
             .changed();
-    });
+    });    }
+
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Допуск длительности, с");
@@ -2255,8 +2422,10 @@ fn section_library(
         ui,
         "если скачанный трек длиннее или короче — он отклоняется",
         palette,
-    );
+    );    }
+
     ui.add_space(px(8.0));
+    if page == 2 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
@@ -2265,8 +2434,10 @@ fn section_library(
                 "Искать текст песни сам при старте трека",
             )
             .changed();
-    });
+    });    }
+
     ui.add_space(px(8.0));
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         let busy = app.repairing;
@@ -2315,7 +2486,8 @@ fn section_library(
                     .desired_width(px(240.0)),
             )
             .changed();
-    });
+    });    }
+
 }
 
 /// Система: поведение окна и трея, горячие клавиши и вход в аккаунты.
@@ -2543,34 +2715,56 @@ const STYLES: [(&str, &str, &str, &str, &str, &str); 6] = [
 ];
 
 fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool, palette: &Palette) {
+    ui.add_space(px(4.0));
     ui.horizontal_wrapped(|ui| {
         ui.add_space(px(16.0));
         for (name, accent, bg, card, text, muted) in STYLES {
             let selected = settings.accent.eq_ignore_ascii_case(accent);
-            let text_color = if selected { palette.accent } else { palette.text };
-            let button = egui::Button::new(
-                egui::RichText::new(name).size(px(11.5)).color(text_color),
-            )
-            .fill(if selected { palette.card } else { Color32::TRANSPARENT })
-            .corner_radius(px(9.0));
-            if ui.add(button).clicked() {
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(px(86.0), px(94.0)), Sense::click());
+            let center = Pos2::new(rect.center().x, rect.top() + px(34.0));
+            let accent_color = theme::parse_hex(accent);
+            // Круг схемы: фон стиля, кольцо акцента, внутри — цвет карточки.
+            ui.painter().circle_filled(
+                center,
+                px(27.0),
+                if selected {
+                    accent_color.gamma_multiply(0.35)
+                } else {
+                    theme::parse_hex(bg)
+                },
+            );
+            ui.painter().circle_filled(center, px(15.0), theme::parse_hex(card));
+            ui.painter().circle_stroke(
+                center,
+                px(27.0),
+                egui::Stroke::new(if selected { px(3.0) } else { px(2.0) }, accent_color),
+            );
+            ui.painter().text(
+                Pos2::new(rect.center().x, rect.bottom() - px(16.0)),
+                egui::Align2::CENTER_CENTER,
+                name,
+                egui::FontId::proportional(px(12.0)),
+                if selected { accent_color } else { palette.text },
+            );
+            if response.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if response.clicked() {
                 settings.accent = accent.to_string();
                 settings.bg = bg.to_string();
                 settings.card = card.to_string();
                 settings.text = text.to_string();
                 settings.muted = muted.to_string();
                 settings.gradient_color = accent.to_string();
-                // Оформление задаёт и градиент: от фона к акценту.
                 settings.gradient_colors = vec![bg.to_string(), accent.to_string()];
                 settings.gradient_source = "Свои цвета".to_string();
                 *changed = true;
             }
-            let (swatch, _) = ui.allocate_exact_size(Vec2::splat(px(10.0)), Sense::hover());
-            ui.painter()
-                .circle_filled(swatch.center(), px(4.0), theme::parse_hex(accent));
         }
     });
 }
+
 
 fn rg_name(value: &str) -> &'static str {
     match value {

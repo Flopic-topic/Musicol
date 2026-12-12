@@ -404,19 +404,44 @@ pub fn gradient_image(
 
 /// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана./// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана.
 /// Размытия нет вовсе — профиль ленты гауссов, поэтому ступенек не бывает.
+pub struct WaveStyle {
+    /// Сколько лент рисовать.
+    pub count: u8,
+    /// Толщина, проценты от базовой.
+    pub thickness: u16,
+    /// Прозрачность, проценты.
+    pub opacity: u8,
+    /// Фаза движения: 0 — стоят на месте.
+    pub phase: f32,
+    pub color: Option<Color32>,
+}
+
+impl Default for WaveStyle {
+    fn default() -> Self {
+        Self {
+            count: 7,
+            thickness: 100,
+            opacity: 100,
+            phase: 0.0,
+            color: None,
+        }
+    }
+}
+
 pub fn waves_image(
     width: u32,
     height: u32,
     accent: Color32,
     strength: f32,
     smooth: u32,
+    style: &WaveStyle,
 ) -> egui::ColorImage {
     let w = width.clamp(64, 2600);
     let h = height.clamp(64, 1600);
     let mut field = vec![0f32; (w * h) as usize];
 
     // Уровень, амплитуда, частота, наклон, сдвиг, яркость, толщина.
-    let ribbons = [
+    let base = [
         (0.30f32, 0.10f32, 0.45f32, -0.18f32, 0.0f32, 78f32, 0.007f32),
         (0.40, 0.13, 0.70, 0.22, 1.1, 92.0, 0.010),
         (0.50, 0.09, 0.52, -0.24, 2.2, 104.0, 0.008),
@@ -424,20 +449,30 @@ pub fn waves_image(
         (0.68, 0.11, 0.60, -0.14, 4.4, 108.0, 0.009),
         (0.78, 0.15, 0.90, 0.26, 5.1, 100.0, 0.013),
         (0.90, 0.10, 0.55, -0.20, 6.2, 120.0, 0.010),
+        (0.22, 0.08, 0.38, 0.16, 1.7, 66.0, 0.006),
+        (0.36, 0.12, 0.78, -0.10, 2.9, 84.0, 0.009),
+        (0.62, 0.10, 0.66, 0.24, 3.8, 90.0, 0.008),
+        (0.84, 0.13, 0.48, -0.26, 5.6, 106.0, 0.011),
+        (0.94, 0.09, 1.10, 0.12, 6.8, 112.0, 0.007),
     ];
+    let count = (style.count as usize).clamp(3, base.len());
     // «Сглаживание» растягивает профиль: 0 — тонкая чёткая лента, 100 — мягкая.
     let spread = 0.75 + smooth.min(100) as f32 / 100.0 * 1.45;
+    let thickness_scale = (style.thickness as f32 / 100.0).clamp(0.4, 2.0);
+    let opacity = (style.opacity as f32 / 100.0).clamp(0.0, 1.0);
+    let tint = style.color.unwrap_or(accent);
 
-    for (level, amplitude, frequency, slope, phase, alpha, thin) in ribbons {
+    for (level, amplitude, frequency, slope, phase, alpha, thin) in base.iter().take(count) {
+        let phase = phase + style.phase;
         for x in 0..w {
             let t = x as f32 / w as f32;
             let wave = (t * std::f32::consts::TAU * frequency + phase).sin()
                 + (t * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin() * 0.35;
             let center = (level + slope * (t - 0.5) + wave * amplitude) * h as f32;
             let taper = (std::f32::consts::PI * t).sin().max(0.05).powf(0.7);
-            let sigma = (thin * taper * h as f32 * spread).max(0.9);
+            let sigma = (thin * taper * h as f32 * spread * thickness_scale).max(0.9);
             let daylight = 0.35 + 0.65 * level;
-            let amount = alpha * daylight * strength;
+            let amount = alpha * daylight * strength * opacity;
             let reach = (sigma * 3.0).ceil() as i32;
             let from = ((center as i32) - reach).max(0);
             let to = ((center as i32) + reach).min(h as i32 - 1);
@@ -452,9 +487,9 @@ pub fn waves_image(
     for value in field {
         let alpha = value.clamp(0.0, 255.0) as u8;
         pixels.push(egui::Color32::from_rgba_unmultiplied(
-            accent.r(),
-            accent.g(),
-            accent.b(),
+            tint.r(),
+            tint.g(),
+            tint.b(),
             alpha,
         ));
     }
@@ -465,7 +500,7 @@ pub fn waves_image(
     }
 }
 
-/// Слабое изумрудное свечение у самого низа окна.
+/// Слабое изумрудное свечение у самого низа окна./// Слабое изумрудное свечение у самого низа окна.
 pub fn glow_bottom(painter: &Painter, rect: Rect, accent: Color32) {
     for (step, alpha) in [14u8, 9, 5].iter().enumerate() {
         let grow = rect.height() * 0.035 * step as f32;

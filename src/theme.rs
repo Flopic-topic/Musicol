@@ -63,6 +63,16 @@ pub struct Settings {
     pub gradient_source: String,
     /// Волны на фоне.
     pub waves_enabled: bool,
+    /// Сколько лент рисовать.
+    pub waves_count: u8,
+    /// Толщина лент, проценты от базовой.
+    pub waves_thickness: u16,
+    /// Прозрачность лент, проценты.
+    pub waves_opacity: u8,
+    /// Скорость движения, 0 — стоят на месте.
+    pub waves_speed: u8,
+    /// Цвет волн.
+    pub waves_color: String,
     /// Сглаживание волн, 0–100: сколько слоёв размытия рисовать.
     pub waves_smooth: u8,
     /// Яркость волн, 0–200 %.
@@ -119,7 +129,7 @@ impl Default for Settings {
             bg: "#080D0C".to_string(),
             card: "#0D1714".to_string(),
             text: "#F2F5F3".to_string(),
-            muted: "#899590".to_string(),
+            muted: "#A9B7B1".to_string(),
             font: DEFAULT_FONT.to_string(),
             lyrics_size: 16.0,
             row_height: 48.0,
@@ -159,6 +169,11 @@ impl Default for Settings {
             gradient_kind: "Линейный".to_string(),
             gradient_source: "Свои цвета".to_string(),
             waves_enabled: true,
+            waves_count: 7,
+            waves_thickness: 100,
+            waves_opacity: 100,
+            waves_speed: 0,
+            waves_color: String::new(),
             waves_smooth: 70,
             waves_strength: 100,
             glow_enabled: true,
@@ -324,6 +339,21 @@ pub fn playlist_pin(settings: &Settings, playlists: &[i64]) -> Option<(f32, Opti
         }
     }
     None
+}
+
+/// Шкала текста: одинаковые размеры у одинаковых по роли надписей.
+pub fn apply_text_styles(ctx: &egui::Context) {
+    use egui::{FontFamily, FontId, TextStyle};
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    style.text_styles = [
+        (TextStyle::Heading, FontId::new(px(22.0), FontFamily::Proportional)),
+        (TextStyle::Body, FontId::new(px(14.5), FontFamily::Proportional)),
+        (TextStyle::Button, FontId::new(px(13.5), FontFamily::Proportional)),
+        (TextStyle::Small, FontId::new(px(12.0), FontFamily::Proportional)),
+        (TextStyle::Monospace, FontId::new(px(13.0), FontFamily::Monospace)),
+    ]
+    .into();
+    ctx.set_style_of(egui::Theme::Dark, style);
 }
 
 /// Общий вид приложения: тёмная основа, скругления и полупрозрачные элементы.

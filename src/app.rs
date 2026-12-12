@@ -618,6 +618,7 @@ impl App {
             style.spacing.button_padding =
                 egui::vec2(crate::theme::px(10.0), crate::theme::px(6.0));
         });
+        crate::theme::apply_text_styles(&cc.egui_ctx);
         log_line(&format!(
             "запуск {TITLE}, данных в {}",
             data_dir().display()
@@ -2052,18 +2053,50 @@ impl App {
         settings: &theme::Settings,
         palette: &theme::Palette,
     ) -> Option<egui::TextureId> {
+        // При движении лент фаза меняется — картинка пересобирается 10 раз в секунду.
+        let phase = if settings.waves_speed == 0 {
+            0.0
+        } else {
+            let clock = ctx.input(|input| input.time) as f32;
+            let ticks = (clock * 10.0) as i64;
+            ticks as f32 * (settings.waves_speed as f32 / 100.0) * 0.05
+        };
         let key = format!(
-            "{}x{}:{}:{}:{}",
-            size[0], size[1], settings.waves_strength, settings.waves_smooth, settings.accent
+            "{}x{}:{}:{}:{}:{}:{}:{}:{}:{:.3}",
+            size[0],
+            size[1],
+            settings.waves_strength,
+            settings.waves_smooth,
+            settings.waves_count,
+            settings.waves_thickness,
+            settings.waves_opacity,
+            settings.waves_color,
+            settings.accent,
+            phase
         );
         if self.waves_key != key {
+            let style = crate::decor::WaveStyle {
+                count: settings.waves_count,
+                thickness: settings.waves_thickness,
+                opacity: settings.waves_opacity,
+                phase,
+                color: if settings.waves_color.trim().is_empty() {
+                    None
+                } else {
+                    Some(crate::theme::parse_hex(&settings.waves_color))
+                },
+            };
             let image = crate::decor::waves_image(
                 size[0],
                 size[1],
                 palette.accent,
                 settings.waves_strength as f32 / 100.0,
                 settings.waves_smooth as u32,
+                &style,
             );
+            if settings.waves_speed > 0 {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
             self.waves_texture = Some(ctx.load_texture(
                 "musicol-waves",
                 image,
