@@ -424,23 +424,6 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 app.scan_library();
             }
             if fits!(step)
-                && icon_tip(
-                    ui,
-                    Glyph::Settings,
-                    px(19.0),
-                    app.view == View::Settings,
-                    palette,
-                    "Настройки",
-                )
-                .clicked()
-            {
-                app.view = if app.view == View::Settings {
-                    View::Songs
-                } else {
-                    View::Settings
-                };
-            }
-            if fits!(step)
                 && icon_tip(ui, Glyph::Plus, px(19.0), false, palette, "Добавить папку с музыкой")
                     .clicked()
             {
@@ -655,7 +638,7 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
     if active {
         // Тонкая зелёная линия по левому краю активного пункта.
         let line = Rect::from_min_size(
-            Pos2::new(pill.left() + px(1.0), pill.top() + px(9.0)),
+            Pos2::new(pill.left() + px(12.0), pill.top() + px(9.0)),
             Vec2::new(px(3.0), pill.height() - px(18.0)),
         );
         ui.painter().rect_filled(line, px(2.0), palette.accent);
@@ -1565,8 +1548,9 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 px(12.0),
                 theme::translucent(255, 255, 255, 16),
             );
+            // Линия стоит по центру между краем плашки и текстом.
             let line = Rect::from_min_size(
-                Pos2::new(rect.left() + px(2.0), rect.top() + px(8.0)),
+                Pos2::new(rect.left() + px(8.0), rect.top() + px(8.0)),
                 Vec2::new(px(3.0), rect.height() - px(16.0)),
             );
             nav.painter().rect_filled(line, px(2.0), palette.accent);
@@ -1854,13 +1838,6 @@ fn section_appearance(
     });    }
 
     if page == 2 {
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        ui.label("Масштаб текста");
-        *changed |= ui
-            .add(egui::Slider::new(&mut settings.text_scale, 0.85..=1.35))
-            .changed();
-    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Прозрачность панелей");
@@ -2185,8 +2162,33 @@ fn section_interface(
                 .color(palette.text),
         );
     });
-    caption(ui, "шрифт применяется ко всему интерфейсу", palette);    }
+    caption(ui, "шрифт применяется ко всему интерфейсу", palette);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Размер шрифта, %");
+        let mut percent = (settings.text_scale * 100.0).round();
+        if ui
+            .add(egui::Slider::new(&mut percent, 85.0..=135.0).suffix("%"))
+            .changed()
+        {
+            settings.text_scale = percent / 100.0;
+            *changed = true;
+        }
+    });
+    caption(
+        ui,
+        "масштаб действует на весь интерфейс: списки, панели, кнопки, настройки",
+        palette,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Размер текста песни");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.lyrics_size, 12.0..=28.0))
+            .changed();
+    });    }
 
+    if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Высота строки");
@@ -2221,7 +2223,9 @@ fn section_interface(
         *changed |= ui
             .add(egui::Slider::new(&mut settings.list_font, 11.0..=18.0))
             .changed();
-    });
+    });    }
+
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Ширина навигации");
@@ -2235,15 +2239,10 @@ fn section_interface(
         *changed |= ui
             .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
             .changed();
-    });
+    });    }
+
     if page == 1 {
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        ui.label("Размер текста песни");
-        *changed |= ui
-            .add(egui::Slider::new(&mut settings.lyrics_size, 12.0..=28.0))
-            .changed();
-    });
+
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Масштаб интерфейса");
@@ -2716,9 +2715,13 @@ const STYLES: [(&str, &str, &str, &str, &str, &str); 6] = [
 
 fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool, palette: &Palette) {
     ui.add_space(px(4.0));
-    ui.horizontal_wrapped(|ui| {
-        ui.add_space(px(16.0));
-        for (name, accent, bg, card, text, muted) in STYLES {
+    // Ряды ровные: считаем, сколько кружков влезает, и раскладываем одинаковыми ячейками.
+    let cell = px(96.0);
+    let per_row = (((ui.available_width() - px(32.0)) / cell).floor() as usize).max(1);
+    for chunk in STYLES.chunks(per_row) {
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            for (name, accent, bg, card, text, muted) in chunk {
             let selected = settings.accent.eq_ignore_ascii_case(accent);
             let (rect, response) =
                 ui.allocate_exact_size(Vec2::new(px(86.0), px(94.0)), Sense::click());
@@ -2761,8 +2764,9 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 settings.gradient_source = "Свои цвета".to_string();
                 *changed = true;
             }
-        }
-    });
+            }
+        });
+    }
 }
 
 
@@ -4382,8 +4386,25 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
             );
         }
         Glyph::Settings => {
-            painter.circle_stroke(center, half * 0.55, stroke);
-            painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+            // Шестерёнка: кольцо, точка в центре и зубцы — не путается с микрофоном.
+            painter.circle_stroke(center, half * 0.52, stroke);
+            painter.circle_filled(center, half * 0.16, color);
+            for step in 0..8 {
+                let angle = step as f32 / 8.0 * std::f32::consts::TAU;
+                painter.line_segment(
+                    [
+                        Pos2::new(
+                            center.x + angle.cos() * half * 0.72,
+                            center.y + angle.sin() * half * 0.72,
+                        ),
+                        Pos2::new(
+                            center.x + angle.cos() * half * 0.98,
+                            center.y + angle.sin() * half * 0.98,
+                        ),
+                    ],
+                    Stroke::new(stroke.width * 0.9, color),
+                );
+            }
         }
         Glyph::List => {
             for index in 0..3 {
@@ -4415,22 +4436,25 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
             ));
         }
         Glyph::Mic => {
-            painter.circle_stroke(
-                Pos2::new(center.x, center.y - half * 0.25),
-                half * 0.55,
-                stroke,
+            // Капсула микрофона, дужка и ножка — силуэт не похож на шестерёнку.
+            let body = Rect::from_center_size(
+                Pos2::new(center.x, center.y - half * 0.35),
+                Vec2::new(half * 0.62, half * 1.05),
             );
+            painter.rect_filled(body, half * 0.32, color);
+            let mut arc = Vec::new();
+            for step in 0..=12 {
+                let angle = std::f32::consts::PI * step as f32 / 12.0;
+                arc.push(Pos2::new(
+                    center.x - angle.cos() * half * 0.62,
+                    center.y - half * 0.1 + angle.sin() * half * 0.55,
+                ));
+            }
+            painter.add(egui::Shape::line(arc, stroke));
             painter.line_segment(
                 [
-                    Pos2::new(center.x, center.y + half * 0.3),
-                    Pos2::new(center.x, center.y + half * 0.85),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(center.x - half * 0.45, center.y + half * 0.85),
-                    Pos2::new(center.x + half * 0.45, center.y + half * 0.85),
+                    Pos2::new(center.x, center.y + half * 0.45),
+                    Pos2::new(center.x, center.y + half * 0.9),
                 ],
                 stroke,
             );

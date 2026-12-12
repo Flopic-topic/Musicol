@@ -344,13 +344,14 @@ pub fn playlist_pin(settings: &Settings, playlists: &[i64]) -> Option<(f32, Opti
 /// Шкала текста: одинаковые размеры у одинаковых по роли надписей.
 pub fn apply_text_styles(ctx: &egui::Context) {
     use egui::{FontFamily, FontId, TextStyle};
+    let scale = zoom() * crate::sync::read(state()).text_scale.clamp(0.85, 1.35);
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style.text_styles = [
-        (TextStyle::Heading, FontId::new(px(22.0), FontFamily::Proportional)),
-        (TextStyle::Body, FontId::new(px(14.5), FontFamily::Proportional)),
-        (TextStyle::Button, FontId::new(px(13.5), FontFamily::Proportional)),
-        (TextStyle::Small, FontId::new(px(12.0), FontFamily::Proportional)),
-        (TextStyle::Monospace, FontId::new(px(13.0), FontFamily::Monospace)),
+        (TextStyle::Heading, FontId::new(22.0 * scale, FontFamily::Proportional)),
+        (TextStyle::Body, FontId::new(14.5 * scale, FontFamily::Proportional)),
+        (TextStyle::Button, FontId::new(13.5 * scale, FontFamily::Proportional)),
+        (TextStyle::Small, FontId::new(12.0 * scale, FontFamily::Proportional)),
+        (TextStyle::Monospace, FontId::new(13.0 * scale, FontFamily::Monospace)),
     ]
     .into();
     ctx.set_style_of(egui::Theme::Dark, style);

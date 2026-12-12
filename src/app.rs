@@ -594,6 +594,8 @@ pub struct App {
     pub hidden_to_tray: bool,
     /// Настройки, закреплённые за плейлистом играющего трека.
     playlist_pin: Option<(f32, Option<[f32; 10]>)>,
+    /// Какой размер шрифта уже применён к виджетам.
+    text_key: String,
     /// Какая палитра уже применена к виджетам.
     visuals_key: String,
     /// Какой шрифт уже стоит в egui.
@@ -713,6 +715,7 @@ impl App {
             system: None,
             hidden_to_tray: false,
             playlist_pin: None,
+            text_key: String::new(),
             visuals_key: format!(
                 "{}|{}|{}|{}|{}",
                 palette.accent.to_array().iter().sum::<u8>(),
@@ -1433,6 +1436,20 @@ impl App {
         self.visuals_key = key;
         ctx.set_theme(egui::ThemePreference::Dark);
         ctx.set_visuals(crate::theme::design_visuals(&palette));
+    }
+
+    /// Пересобирает шкалу текста, когда меняется размер шрифта или масштаб.
+    fn apply_text_scale(&mut self, ctx: &egui::Context) {
+        let key = format!(
+            "{:.3}:{:.3}",
+            self.config.settings.text_scale,
+            self.config.settings.zoom
+        );
+        if self.text_key == key {
+            return;
+        }
+        self.text_key = key;
+        crate::theme::apply_text_styles(ctx);
     }
 
     /// Ставит выбранный в настройках шрифт, если он сменился.
@@ -2882,6 +2899,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.apply_visuals(&ctx);
+        self.apply_text_scale(&ctx);
         self.apply_font(&ctx);
         self.apply_mode(&ctx);
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
