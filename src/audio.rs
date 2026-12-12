@@ -1,28 +1,955 @@
-use std::path::Path;
+//! Движок воспроизведения поверх rodio.
+//!
+//! Источник сэмплов сам приводит файл к частоте и числу каналов устройства,
+//! поэтому частота трека не обязана совпадать с частотой звуковой карты —
+//! без этого на этой машине звук просто не шёл.
+//!
+//! Темп (`speed`) меняется без смены тона: блоки читаются с перекрытием и
+//! склеиваются кроссфейдом. Тон (`rate`) меняется обычным ресемплом — это
+//! режимы nightcore и slowed.
 
-pub fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::Result<()> {
-    let samples = (seconds.max(0.01) * rate as f32) as u32;
-    let data_len = samples * 2;
-    let mut bytes = Vec::with_capacity(44 + data_len as usize);
-    bytes.extend_from_slice(b"RIFF");
-    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
-    bytes.extend_from_slice(b"WAVEfmt ");
-    bytes.extend_from_slice(&16u32.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&rate.to_le_bytes());
-    bytes.extend_from_slice(&(rate * 2).to_le_bytes());
-    bytes.extend_from_slice(&2u16.to_le_bytes());
-    bytes.extend_from_slice(&16u16.to_le_bytes());
-    bytes.extend_from_slice(b"data");
-    bytes.extend_from_slice(&data_len.to_le_bytes());
-    for index in 0..samples {
-        let time = index as f32 / rate as f32;
-        let value = (time * 440.0 * std::f32::consts::TAU).sin() * 0.25;
-        bytes.extend_from_slice(&((value * i16::MAX as f32) as i16).to_le_bytes());
+use std::collections::VecDeque;
+use std::f32::consts::PI;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rodio::decoder::Decoder;
+use rodio::source::SeekError;
+use rodio::{ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate, Source};
+
+use crate::eq::{EqChain, EqSettings};
+use crate::model::QueueItem;
+
+/// Сколько кадров отдаётся за один подход к декодеру.
+const BLOCK_FRAMES: usize = 1024;
+
+/// Длина кроссфейда между блоками при смене темпа.
+const CROSS_FRAMES: usize = 128;
+
+/// Сколько секунд держать в буфере уже декодированного звука.
+const BUFFER_SECONDS: f32 = 2.0;
+
+/// Предпросмотр в окне поиска длится столько секунд.
+pub const PREVIEW_SECONDS: u32 = 30;
+
+/// Буфер вывода по умолчанию, мс. Из настроек можно поменять.
+pub const DEFAULT_BUFFER_MS: u32 = 80;
+
+/// Откуда брать ReplayGain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RgMode {
+    Off,
+    Track,
+    Album,
+}
+
+/// Всё, что влияет на звук одного трека.
+#[derive(Clone, Debug)]
+pub struct PlaybackConfig {
+    pub eq: EqSettings,
+    pub rg: RgMode,
+    /// Темп: 1.0 — как записано.
+    pub speed: f32,
+    /// Тон и скорость вместе: 1.0 — как записано.
+    pub rate: f32,
+}
+
+impl Default for PlaybackConfig {
+    fn default() -> Self {
+        Self {
+            eq: EqSettings::default(),
+            rg: RgMode::Off,
+            speed: 1.0,
+            rate: 1.0,
+        }
     }
+}
+
+/// События движка для интерфейса.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AudioEvent {
+    Ended { track_id: i64 },
+    Failed { track_id: i64, message: String },
+}
+
+/// Что известно о файле после попытки его открыть плеером.
+pub struct ProbeInfo {
+    pub duration_ms: u64,
+    pub sample_rate: u32,
+    pub channels: u32,
+}
+
+fn open_decoder(path: &Path) -> Option<Decoder<BufReader<File>>> {
+    let file = File::open(path).ok()?;
+    Decoder::try_from(file).ok()
+}
+
+/// Открывает файл так же, как плеер, и достаёт длительность, частоту и каналы.
+/// Нужно для форматов вроде m4a, где теги не всегда содержат эти поля.
+pub fn probe_info(path: &Path) -> Option<ProbeInfo> {
+    let mut decoder = open_decoder(path)?;
+    let sample_rate = decoder.sample_rate().get();
+    let channels = decoder.channels().get() as u32;
+
+    if let Some(duration) = decoder.total_duration() {
+        let ms = duration.as_millis() as u64;
+        if ms > 0 {
+            return Some(ProbeInfo {
+                duration_ms: ms,
+                sample_rate,
+                channels,
+            });
+        }
+    }
+
+    // Контейнер не сообщает длительность — считаем кадры.
+    let rate = sample_rate.max(1) as u64;
+    let channel_count = channels.max(1) as u64;
+    let mut samples = 0u64;
+    for _ in decoder.by_ref().take(44_100 * 60 * 120) {
+        samples += 1;
+    }
+    if samples == 0 {
+        return None;
+    }
+    Some(ProbeInfo {
+        duration_ms: samples / channel_count * 1000 / rate,
+        sample_rate,
+        channels,
+    })
+}
+
+/// Длительность файла в миллисекундах, если плеер вообще сможет его открыть.
+pub fn probe_ms(path: &Path) -> Option<u64> {
+    probe_info(path).map(|info| info.duration_ms)
+}
+
+/// Полностью декодирует файл: сколько в нём реально кадров и сколько это длится.
+/// Так ловится недокачанный или побитый файл, который заголовок выдаёт за целый.
+pub fn probe_full(path: &Path) -> Option<(u64, u64)> {
+    let decoder = open_decoder(path)?;
+    let rate = decoder.sample_rate().get() as u64;
+    let channels = (decoder.channels().get() as u64).max(1);
+    let mut frames = 0u64;
+    for _ in decoder {
+        frames += 1;
+    }
+    if frames == 0 {
+        return None;
+    }
+    let duration_ms = frames * 1000 / (rate * channels).max(1);
+    Some((duration_ms, frames / channels))
+}
+
+/// Готовит перевёрнутую копию трека: кэширует WAV в `cache_dir`.
+pub fn reversed_copy(source: &Path, cache_dir: &Path) -> Result<std::path::PathBuf, String> {
+    let metadata = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    let stamp = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|value| value.as_secs())
+        .unwrap_or(0);
+    let stem = source
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "track".into());
+    let key: u64 = stem
+        .bytes()
+        .chain(stamp.to_le_bytes())
+        .chain(source.to_string_lossy().bytes())
+        .fold(1469598103934665603u64, |acc, byte| {
+            (acc ^ byte as u64).wrapping_mul(1099511628211)
+        });
+    let target = cache_dir.join(format!("{key:016x}.wav"));
+    if target.is_file() {
+        return Ok(target);
+    }
+    std::fs::create_dir_all(cache_dir).map_err(|error| error.to_string())?;
+
+    let mut decoder = open_decoder(source).ok_or("файл не открывается")?;
+    let channels = (decoder.channels().get() as usize).max(1);
+    let rate = decoder.sample_rate().get();
+    let samples: Vec<f32> = decoder.by_ref().collect();
+    let frames = samples.len() / channels;
+    if frames == 0 {
+        return Err("пустой файл".into());
+    }
+
+    let mut reversed = Vec::with_capacity(samples.len());
+    for frame in (0..frames).rev() {
+        let start = frame * channels;
+        reversed.extend_from_slice(&samples[start..start + channels]);
+    }
+
+    write_wav_i16(&target, &reversed, rate, channels as u16)?;
+    Ok(target)
+}
+
+/// Усиление ReplayGain с ограничением пика, чтобы громкий трек не клиппился.
+pub fn replay_gain(item: &QueueItem, mode: RgMode) -> f32 {
+    let (gain_db, peak) = match mode {
+        RgMode::Off => return 1.0,
+        RgMode::Track => (
+            item.rg_track_gain.or(item.rg_album_gain),
+            item.rg_track_peak.or(item.rg_album_peak),
+        ),
+        RgMode::Album => (
+            item.rg_album_gain.or(item.rg_track_gain),
+            item.rg_album_peak.or(item.rg_track_peak),
+        ),
+    };
+    let Some(gain_db) = gain_db else {
+        return 1.0;
+    };
+    let mut gain = 10f32.powf(gain_db / 20.0);
+    if let Some(peak) = peak.filter(|peak| *peak > 0.0) {
+        gain = gain.min(1.0 / peak);
+    }
+    gain.clamp(0.0, 4.0)
+}
+
+/// Источник звука одного трека: декодирование, ресемпл, темп, эквалайзер.
+pub struct TrackSource {
+    decoder: Decoder<BufReader<File>>,
+    src_rate: u32,
+    src_channels: usize,
+    out_rate: u32,
+    out_channels: usize,
+    /// Сколько кадров файла приходится на один выходной кадр.
+    src_per_out: f64,
+    /// Текущая позиция чтения в кадрах файла.
+    position: f64,
+    pending: VecDeque<f32>,
+    pending_start: u64,
+    decoded_frames: u64,
+    decoder_done: bool,
+    out: VecDeque<f32>,
+    tail: Vec<f32>,
+    gain: f32,
+    tempo: f32,
+    eq: EqChain,
+    frames: Arc<AtomicU64>,
+    events: Sender<AudioEvent>,
+    track_id: i64,
+    total: Option<Duration>,
+    limit_ms: Option<u64>,
+    finished: bool,
+    reported: bool,
+}
+
+impl TrackSource {
+    #[allow(clippy::too_many_arguments)]
+    pub fn open(
+        item: &QueueItem,
+        start_ms: u64,
+        config: &PlaybackConfig,
+        out_rate: u32,
+        out_channels: usize,
+        frames: Arc<AtomicU64>,
+        events: Sender<AudioEvent>,
+    ) -> Option<Self> {
+        Self::open_limited(
+            item,
+            start_ms,
+            config,
+            out_rate,
+            out_channels,
+            frames,
+            events,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_limited(
+        item: &QueueItem,
+        start_ms: u64,
+        config: &PlaybackConfig,
+        out_rate: u32,
+        out_channels: usize,
+        frames: Arc<AtomicU64>,
+        events: Sender<AudioEvent>,
+        limit_ms: Option<u64>,
+    ) -> Option<Self> {
+        let mut decoder = open_decoder(&item.path)?;
+        let src_rate = decoder.sample_rate().get();
+        let src_channels = decoder.channels().get() as usize;
+        let total = decoder.total_duration();
+        if start_ms > 0 && decoder.try_seek(Duration::from_millis(start_ms)).is_err() {
+            // Контейнер не умеет перематываться — пропускаем начало вручную.
+            let skip = start_ms as u128 * src_rate as u128 / 1000 * src_channels as u128;
+            let mut left = skip.min(usize::MAX as u128) as usize;
+            while left > 0 {
+                match decoder.next() {
+                    Some(_) => left -= 1,
+                    None => break,
+                }
+            }
+        }
+        let out_rate = out_rate.max(8_000);
+        let out_channels = out_channels.clamp(1, 8);
+        let rate = if config.rate.is_finite() {
+            config.rate.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        let tempo = if config.speed.is_finite() {
+            config.speed.clamp(0.25, 4.0)
+        } else {
+            1.0
+        };
+        let src_per_out = src_rate as f64 / out_rate as f64 * rate as f64;
+        Some(Self {
+            decoder,
+            src_rate,
+            src_channels: src_channels.max(1),
+            out_rate,
+            out_channels,
+            src_per_out,
+            position: 0.0,
+            pending: VecDeque::new(),
+            pending_start: 0,
+            decoded_frames: 0,
+            decoder_done: false,
+            out: VecDeque::new(),
+            tail: Vec::new(),
+            gain: replay_gain(item, config.rg),
+            tempo,
+            eq: EqChain::new(&config.eq, out_rate, out_channels),
+            frames,
+            events,
+            track_id: item.track_id,
+            total,
+            limit_ms,
+            finished: false,
+            reported: false,
+        })
+    }
+
+    fn refill(&mut self) {
+        if self.decoder_done {
+            return;
+        }
+        let want = (BUFFER_SECONDS * self.out_rate as f32) as usize * self.src_channels.max(1);
+        let mut taken = 0;
+        while taken < want {
+            match self.decoder.next() {
+                Some(sample) => {
+                    self.pending.push_back(sample);
+                    taken += 1;
+                }
+                None => {
+                    self.decoder_done = true;
+                    break;
+                }
+            }
+        }
+        self.decoded_frames += (taken / self.src_channels) as u64;
+    }
+
+    fn frame_sample(&mut self, frame: u64, channel: usize) -> f32 {
+        if frame < self.pending_start {
+            return 0.0;
+        }
+        let index = (frame - self.pending_start) as usize * self.src_channels + channel % self.src_channels;
+        while index >= self.pending.len() && !self.decoder_done {
+            self.refill();
+        }
+        self.pending.get(index).copied().unwrap_or(0.0)
+    }
+
+    fn trim(&mut self) {
+        let keep = (self.position.floor() as u64).saturating_sub(2);
+        if keep <= self.pending_start {
+            return;
+        }
+        let drop_frames = (keep - self.pending_start) as usize;
+        let drop_samples = (drop_frames * self.src_channels).min(self.pending.len());
+        self.pending.drain(..drop_samples);
+        self.pending_start += (drop_samples / self.src_channels) as u64;
+    }
+
+    /// Готовит очередной блок выходных сэмплов.
+    fn fill_block(&mut self) -> bool {
+        if self.finished {
+            return false;
+        }
+        // Дотягиваем буфер, чтобы на весь блок вместе с кроссфейдом хватило звука.
+        let span_bytes = (BLOCK_FRAMES + CROSS_FRAMES) as f64 * self.src_per_out;
+        if !self.decoder_done && self.decoded_frames as f64 <= self.position + span_bytes {
+            self.refill();
+        }
+
+        let mut produce = BLOCK_FRAMES;
+        if self.decoder_done {
+            let remaining = self.decoded_frames as f64 - self.position;
+            if remaining <= 1.0 {
+                self.finished = true;
+                return false;
+            }
+            if remaining < BLOCK_FRAMES as f64 {
+                produce = remaining.floor() as usize;
+            }
+        }
+
+        let span = BLOCK_FRAMES + CROSS_FRAMES;
+        let mut chunk = vec![0.0f32; span * self.out_channels];
+        for frame in 0..span {
+            let source_position = self.position + frame as f64 * self.src_per_out;
+            let first = source_position.floor().max(0.0) as u64;
+            let fraction = (source_position - first as f64) as f32;
+            for channel in 0..self.out_channels {
+                let left = self.frame_sample(first, channel);
+                let right = self.frame_sample(first + 1, channel);
+                let value = left + (right - left) * fraction;
+                let value = self.eq.process_sample(channel, value) * self.gain;
+                chunk[frame * self.out_channels + channel] = value.clamp(-1.0, 1.0);
+            }
+        }
+
+        // Кроссфейд с хвостом прошлого блока: так темп меняется без смены тона.
+        let cross = CROSS_FRAMES * self.out_channels;
+        if self.tail.len() == cross {
+            for index in 0..cross {
+                let frame = index / self.out_channels;
+                let alpha = frame as f32 / CROSS_FRAMES as f32;
+                chunk[index] = self.tail[index] * (1.0 - alpha) + chunk[index] * alpha;
+            }
+        }
+        let block = BLOCK_FRAMES * self.out_channels;
+        self.tail = chunk[block..block + cross].to_vec();
+
+        self.out
+            .extend(chunk[..produce * self.out_channels].iter().copied());
+        self.position += produce as f64 * self.src_per_out * self.tempo as f64;
+        self.trim();
+
+        if produce < BLOCK_FRAMES
+            || (self.decoder_done && self.decoded_frames as f64 <= self.position + 1.0)
+        {
+            self.finished = true;
+        }
+
+        let played = self.frames.fetch_add(produce as u64, Ordering::SeqCst) + produce as u64;
+        if let Some(limit) = self.limit_ms {
+            if played * 1000 / self.out_rate as u64 >= limit {
+                self.finished = true;
+            }
+        }
+        true
+    }
+
+    fn report_end(&mut self) {
+        if self.reported {
+            return;
+        }
+        self.reported = true;
+        let _ = self.events.send(AudioEvent::Ended {
+            track_id: self.track_id,
+        });
+    }
+}
+
+impl Iterator for TrackSource {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        if self.out.is_empty() && !self.fill_block() {
+            self.report_end();
+            return None;
+        }
+        self.out.pop_front()
+    }
+}
+
+impl Source for TrackSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(self.out_channels as u16).unwrap_or(ChannelCount::MIN)
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        SampleRate::new(self.out_rate).unwrap_or(SampleRate::MIN)
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        self.total.map(|total| {
+            total.mul_f64(1.0 / (self.tempo as f64 * (self.src_per_out * self.out_rate as f64 / self.src_rate as f64)))
+        })
+    }
+
+    fn try_seek(&mut self, position: Duration) -> Result<(), SeekError> {
+        self.decoder
+            .try_seek(position)
+            .map_err(|error| SeekError::Other(Arc::new(error)))?;
+        self.pending.clear();
+        self.tail.clear();
+        self.out.clear();
+        self.decoder_done = false;
+        self.pending_start = 0;
+        self.decoded_frames = 0;
+        self.position = 0.0;
+        Ok(())
+    }
+}
+
+/// Движок: устройство вывода, основной плеер и слой наложения для мэшапа.
+pub struct Engine {
+    sink: MixerDeviceSink,
+    player: Player,
+    overlay: Player,
+    rate: u32,
+    channels: u16,
+    volume: f32,
+    muted: bool,
+    current: Option<i64>,
+    /// С какого места трека началось воспроизведение: к нему прибавляется позиция.
+    start_ms: u64,
+    frames: Arc<AtomicU64>,
+    sender: Sender<AudioEvent>,
+    receiver: Receiver<AudioEvent>,
+}
+
+impl Engine {
+    /// Открывает устройство вывода. `None` — звуковой карты нет или она занята.
+    pub fn start(buffer_ms: u32) -> Option<Self> {
+        let sink = open_sink(buffer_ms)?;
+        let player = Player::connect_new(sink.mixer());
+        let overlay = Player::connect_new(sink.mixer());
+        overlay.set_volume(0.0);
+        let rate = sink.config().sample_rate().get();
+        let channels = sink.config().channel_count().get();
+        let (sender, receiver) = channel();
+        crate::app::log_line(&format!(
+            "аудиовыход: частота {rate}, каналов {channels}, буфер {buffer_ms} мс"
+        ));
+        Some(Self {
+            sink,
+            player,
+            overlay,
+            rate,
+            channels,
+            volume: 1.0,
+            muted: false,
+            current: None,
+            start_ms: 0,
+            frames: Arc::new(AtomicU64::new(0)),
+            sender,
+            receiver,
+        })
+    }
+
+    pub fn device_rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn channel_count(&self) -> u16 {
+        self.channels
+    }
+
+    /// Источников в основной очереди плеера.
+    pub fn source_count(&self) -> usize {
+        self.player.len()
+    }
+
+    pub fn has_source(&self) -> bool {
+        !self.player.empty()
+    }
+
+    pub fn current(&self) -> Option<i64> {
+        self.current
+    }
+
+    pub fn set_volume(&mut self, volume: f32) {
+        self.volume = volume.clamp(0.0, 1.5);
+        self.player.set_volume(self.effective_volume());
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        self.player.set_volume(self.effective_volume());
+    }
+
+    pub fn effective_volume(&self) -> f32 {
+        if self.muted {
+            0.0
+        } else {
+            self.volume
+        }
+    }
+
+    pub fn pause(&self) {
+        self.player.pause();
+    }
+
+    pub fn resume(&self) {
+        self.player.play();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.player.is_paused()
+    }
+
+    /// Запускает трек с указанной позиции. Возвращает `false`, если файл не открылся.
+    pub fn play(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig) -> bool {
+        self.frames = Arc::new(AtomicU64::new(0));
+        self.start_ms = start_ms;
+        let source = TrackSource::open(
+            item,
+            start_ms,
+            config,
+            self.rate,
+            self.channels as usize,
+            self.frames.clone(),
+            self.sender.clone(),
+        );
+        let Some(source) = source else {
+            let _ = self.sender.send(AudioEvent::Failed {
+                track_id: item.track_id,
+                message: format!("не открылся: {}", item.path.display()),
+            });
+            return false;
+        };
+        self.overlay.clear();
+        self.player.clear();
+        self.player.append(source);
+        self.player.set_volume(self.effective_volume());
+        self.player.play();
+        self.current = Some(item.track_id);
+        true
+    }
+
+    /// Отрывок для окна поиска: играет в основном плеере и гаснет сам.
+    pub fn play_preview(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig) -> bool {
+        self.frames = Arc::new(AtomicU64::new(0));
+        let source = TrackSource::open_limited(
+            item,
+            start_ms,
+            config,
+            self.rate,
+            self.channels as usize,
+            self.frames.clone(),
+            self.sender.clone(),
+            Some(PREVIEW_SECONDS as u64 * 1000),
+        );
+        let Some(source) = source else {
+            return false;
+        };
+        self.player.clear();
+        self.player.append(source);
+        self.player.set_volume(self.effective_volume());
+        self.player.play();
+        true
+    }
+
+    /// Второй слой поверх трека — для мэшапа.
+    pub fn play_overlay(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig, volume: f32) {
+        let frames = Arc::new(AtomicU64::new(0));
+        let Some(source) = TrackSource::open(
+            item,
+            start_ms,
+            config,
+            self.rate,
+            self.channels as usize,
+            frames,
+            self.sender.clone(),
+        ) else {
+            return;
+        };
+        self.overlay.clear();
+        self.overlay.append(source);
+        self.overlay.set_volume(volume.clamp(0.0, 1.5));
+        self.overlay.play();
+    }
+
+    pub fn stop_overlay(&self) {
+        self.overlay.clear();
+    }
+
+    pub fn stop(&mut self) {
+        self.overlay.clear();
+        self.player.clear();
+        self.frames = Arc::new(AtomicU64::new(0));
+        self.start_ms = 0;
+        self.current = None;
+    }
+
+    /// Позиция в миллисекундах от начала трека.
+    pub fn position_ms(&self) -> u64 {
+        let frames = self.frames.load(Ordering::SeqCst);
+        self.start_ms + frames * 1000 / self.rate.max(1) as u64
+    }
+
+    pub fn poll(&mut self) -> Vec<AudioEvent> {
+        let mut events = Vec::new();
+        while let Ok(event) = self.receiver.try_recv() {
+            events.push(event);
+        }
+        events
+    }
+
+    /// Меняет настройки устройства: объект держит поток вывода живым.
+    pub fn keep_alive(&self) -> bool {
+        self.sink.config().sample_rate().get() == self.rate
+    }
+}
+
+fn open_sink(buffer_ms: u32) -> Option<MixerDeviceSink> {
+    let default = DeviceSinkBuilder::open_default_sink().ok();
+    let frames = (buffer_ms.max(10) as u64 * 48 / 1000) as u32;
+    if frames >= 64 {
+        if let Ok(builder) = DeviceSinkBuilder::from_default_device() {
+            if let Ok(sink) = builder
+                .with_buffer_size(rodio::cpal::BufferSize::Fixed(frames))
+                .open_sink_or_fallback()
+            {
+                return Some(sink);
+            }
+        }
+    }
+    default
+}
+
+fn write_wav_i16(path: &Path, samples: &[f32], rate: u32, channels: u16) -> Result<(), String> {
+    let bytes = wav_bytes(samples, rate, channels);
+    std::fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+fn wav_bytes(samples: &[f32], rate: u32, channels: u16) -> Vec<u8> {
+    let bits = 16u32;
+    let byte_rate = rate * channels as u32 * (bits / 8);
+    let data_len = samples.len() as u32 * (bits / 8);
+
+    let mut buffer: Vec<u8> = Vec::with_capacity(44 + data_len as usize);
+    buffer.extend_from_slice(b"RIFF");
+    buffer.extend_from_slice(&(36 + data_len).to_le_bytes());
+    buffer.extend_from_slice(b"WAVEfmt ");
+    buffer.extend_from_slice(&16u32.to_le_bytes());
+    buffer.extend_from_slice(&1u16.to_le_bytes());
+    buffer.extend_from_slice(&channels.to_le_bytes());
+    buffer.extend_from_slice(&rate.to_le_bytes());
+    buffer.extend_from_slice(&byte_rate.to_le_bytes());
+    buffer.extend_from_slice(&(channels * bits as u16 / 8).to_le_bytes());
+    buffer.extend_from_slice(&(bits as u16).to_le_bytes());
+    buffer.extend_from_slice(b"data");
+    buffer.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        let value = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+        buffer.extend_from_slice(&value.to_le_bytes());
+    }
+    buffer
+}
+
+/// Пишет простой 16-битный моно-WAV с синусоидой 440 Гц — для тестов.
+#[cfg(test)]
+pub(crate) fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::Result<()> {
+    let samples = (rate as f32 * seconds) as usize;
+    let data: Vec<f32> = (0..samples)
+        .map(|index| {
+            let time = index as f32 / rate as f32;
+            (time * 440.0 * 2.0 * PI).sin() * 0.25
+        })
+        .collect();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, bytes)
+    std::fs::write(path, wav_bytes(&data, rate, 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn test_item(path: &Path) -> QueueItem {
+        QueueItem {
+            track_id: 1,
+            title: "Тест".into(),
+            artist: "Тест".into(),
+            duration_ms: 0,
+            path: path.to_path_buf(),
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+        }
+    }
+
+    fn tone(name: &str, seconds: f32) -> PathBuf {
+        let path = crate::model::temp_sub(&format!("tests/audio/{name}"));
+        let _ = std::fs::remove_file(&path);
+        write_sine_wav(&path, seconds, 44_100).expect("wav пишется");
+        path
+    }
+
+    fn pull(item: &QueueItem, config: &PlaybackConfig, rate: u32, channels: usize) -> (usize, f32, u64) {
+        let frames = Arc::new(AtomicU64::new(0));
+        let (tx, _rx) = channel();
+        let mut source = TrackSource::open(item, 0, config, rate, channels, frames.clone(), tx)
+            .expect("источник открывается");
+        let mut count = 0;
+        let mut peak = 0.0f32;
+        while let Some(sample) = source.next() {
+            peak = peak.max(sample.abs());
+            count += 1;
+            if count > rate as usize * channels * 30 {
+                break;
+            }
+        }
+        (count, peak, frames.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn probe_reports_real_duration() {
+        let path = tone("probe.wav", 1.0);
+        let info = probe_info(&path).expect("файл открывается");
+        assert!((900..=1100).contains(&info.duration_ms), "{}", info.duration_ms);
+        assert_eq!(info.sample_rate, 44_100);
+        assert_eq!(info.channels, 1);
+        assert!(probe_ms(&path).is_some());
+        let (full_ms, frames) = probe_full(&path).expect("файл декодируется");
+        assert!((900..=1100).contains(&full_ms), "{full_ms}");
+        assert!((40_000..=46_000).contains(&frames), "{frames}");
+    }
+
+    #[test]
+    fn source_plays_whole_file_and_reports_end() {
+        let path = tone("whole.wav", 1.0);
+        let item = test_item(&path);
+        let frames = Arc::new(AtomicU64::new(0));
+        let (tx, rx) = channel();
+        let mut source =
+            TrackSource::open(&item, 0, &PlaybackConfig::default(), 44_100, 1, frames.clone(), tx)
+                .expect("источник открывается");
+        let mut count = 0;
+        while source.next().is_some() {
+            count += 1;
+            assert!(count < 44_100 * 3, "источник не заканчивается");
+        }
+        assert!((40_000..=50_000).contains(&count), "сэмплов {count}");
+        match rx.try_recv() {
+            Ok(AudioEvent::Ended { track_id }) => assert_eq!(track_id, 1),
+            other => panic!("нет события конца трека: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resamples_to_device_rate() {
+        let path = tone("rate.wav", 0.5);
+        let item = test_item(&path);
+        let (count_44, _, _) = pull(&item, &PlaybackConfig::default(), 44_100, 1);
+        let (count_48, _, _) = pull(&item, &PlaybackConfig::default(), 48_000, 1);
+        let ratio = count_48 as f32 / count_44 as f32;
+        assert!((1.06..=1.12).contains(&ratio), "соотношение {ratio}");
+    }
+
+    #[test]
+    fn doubled_tempo_halves_length() {
+        let path = tone("tempo.wav", 1.0);
+        let item = test_item(&path);
+        let (normal, _, _) = pull(&item, &PlaybackConfig::default(), 44_100, 1);
+        let fast_config = PlaybackConfig {
+            speed: 2.0,
+            ..PlaybackConfig::default()
+        };
+        let (fast, _, _) = pull(&item, &fast_config, 44_100, 1);
+        let ratio = normal as f32 / fast as f32;
+        assert!((1.7..=2.3).contains(&ratio), "быстрее в {ratio} раз");
+    }
+
+    #[test]
+    fn position_counter_grows_with_playback() {
+        let path = tone("position.wav", 1.0);
+        let item = test_item(&path);
+        let (_, _, frames) = pull(&item, &PlaybackConfig::default(), 44_100, 2);
+        assert!(frames > 40_000, "кадров {frames}");
+    }
+
+    #[test]
+    fn replay_gain_scales_volume_and_respects_peak() {
+        let path = tone("gain.wav", 0.2);
+        let mut item = test_item(&path);
+        item.rg_track_gain = Some(-6.0);
+        assert!((replay_gain(&item, RgMode::Track) - 0.501).abs() < 0.01);
+        assert_eq!(replay_gain(&item, RgMode::Off), 1.0);
+        item.rg_track_peak = Some(2.0);
+        assert!((replay_gain(&item, RgMode::Track) - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn stereo_source_upmixes_mono_file() {
+        let path = tone("stereo.wav", 0.5);
+        let item = test_item(&path);
+        let (count, peak, _) = pull(&item, &PlaybackConfig::default(), 44_100, 2);
+        assert!(peak > 0.1, "пик {peak}");
+        assert!(count > 40_000, "сэмплов {count}");
+    }
+
+    #[test]
+    fn missing_file_fails_softly() {
+        let item = test_item(Path::new("C:\\нет-такого-файла.mp3"));
+        let (tx, _rx) = channel();
+        assert!(TrackSource::open(
+            &item,
+            0,
+            &PlaybackConfig::default(),
+            44_100,
+            2,
+            Arc::new(AtomicU64::new(0)),
+            tx
+        )
+        .is_none());
+    }
+
+    /// Живые проверки: открывают настоящую звуковую карту и играют звук.
+    #[test]
+    #[ignore]
+    fn live_engine_tempo_matches_clock() {
+        let path = tone("live-tempo.wav", 6.0);
+        let item = test_item(&path);
+        let mut engine = Engine::start(DEFAULT_BUFFER_MS).expect("звуковое устройство");
+        assert!(engine.play(&item, 0, &PlaybackConfig::default()));
+        std::thread::sleep(Duration::from_millis(1500));
+        let position = engine.position_ms();
+        engine.stop();
+        assert!(
+            (1200..=1900).contains(&position),
+            "позиция {position} мс за 1500 мс реального времени"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn live_engine_resumes_from_middle() {
+        let path = tone("live-middle.wav", 8.0);
+        let item = test_item(&path);
+        let mut engine = Engine::start(DEFAULT_BUFFER_MS).expect("звуковое устройство");
+        assert!(engine.play(&item, 3_000, &PlaybackConfig::default()));
+        std::thread::sleep(Duration::from_millis(600));
+        let position = engine.position_ms();
+        engine.stop();
+        assert!(
+            (3_200..=4_200).contains(&position),
+            "после старта с 3 с позиция {position} мс"
+        );
+    }
+
+    #[test]
+    fn reversed_copy_is_cached() {
+        let path = tone("reverse.wav", 0.2);
+        let cache = crate::model::temp_sub("tests/reverse-cache");
+        let first = reversed_copy(&path, &cache).expect("копия делается");
+        assert!(first.is_file());
+        let second = reversed_copy(&path, &cache).expect("копия повторяется");
+        assert_eq!(first, second);
+    }
 }

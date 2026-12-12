@@ -225,7 +225,7 @@ mod tests {
         let dir = crate::model::temp_sub("tests/tags");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tagged.wav");
-        crate::audio::write_sine_wav(&path, 0.2, 44_100);
+        let _ = crate::audio::write_sine_wav(&path, 0.2, 44_100);
 
         let edit = TagEdit {
             title: Some("Заголовок".into()),
