@@ -606,30 +606,46 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if raw.trim().is_empty() {
         ui.vertical_centered(|ui| {
             ui.add_space(px(80.0));
-            ui.label(
-                egui::RichText::new("Текста нет — откройте карточку трека и нажмите «Найти текст»")
-                    .size(px(14.0))
-                    .color(palette.muted),
-            );
+            let text = if app.playing.is_some() {
+                "Текст ищется сам — или найдите его вручную"
+            } else {
+                "Включите трек, чтобы увидеть текст"
+            };
+            ui.label(egui::RichText::new(text).size(px(14.0)).color(palette.muted));
+            ui.add_space(px(10.0));
+            if ui.button("Найти текст").clicked() {
+                app.search_for_current();
+            }
         });
         return;
     }
     let doc = crate::lyrics::LyricsDoc::parse(&raw);
     let current = doc.line_at(app.position_ms);
     let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
+    let mut seek_to: Option<u64> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(px(40.0));
             ui.vertical_centered(|ui| {
                 if doc.is_synced() {
-                    for (index, (_, text)) in doc.synced.iter().enumerate() {
+                    for (index, (time, text)) in doc.synced.iter().enumerate() {
                         let active = current == Some(index);
-                        ui.label(
-                            egui::RichText::new(text)
-                                .size(if active { size * 1.15 } else { size })
-                                .color(if active { palette.accent } else { palette.muted }),
+                        let response = ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(text)
+                                    .size(if active { size * 1.15 } else { size })
+                                    .color(if active { palette.accent } else { palette.muted }),
+                            )
+                            .sense(Sense::click()),
                         );
+                        // Прокручиваем только при смене строки, чтобы не выдёргивать текст из рук.
+                        if active && app.karaoke_line != Some(index) {
+                            response.scroll_to_me(Some(Align::Center));
+                        }
+                        if response.clicked() {
+                            seek_to = Some(*time);
+                        }
                         ui.add_space(px(6.0));
                     }
                 } else {
@@ -637,9 +653,20 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.label(egui::RichText::new(line).size(size).color(palette.text));
                         ui.add_space(px(6.0));
                     }
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new("текст без таймкодов — подсветка строки недоступна")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
                 }
             });
+            ui.add_space(px(120.0));
         });
+    app.karaoke_line = current;
+    if let Some(position) = seek_to {
+        app.seek(position);
+    }
 }
 
 fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
@@ -1325,6 +1352,13 @@ fn section_interface(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        ui.label("Размер текста песни");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.lyrics_size, 12.0..=28.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
         ui.label("Масштаб интерфейса");
         *changed |= ui
             .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
@@ -1383,6 +1417,16 @@ fn section_library(
         "если скачанный трек длиннее или короче — он отклоняется",
         palette,
     );
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(
+                &mut settings.auto_lyrics,
+                "Искать текст песни сам при старте трека",
+            )
+            .changed();
+    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Папка загрузок");

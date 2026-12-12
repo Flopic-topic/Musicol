@@ -45,6 +45,8 @@ pub struct Settings {
     pub gradient_diagonal: bool,
     /// Общий масштаб текста поверх масштаба интерфейса.
     pub text_scale: f32,
+    /// Искать текст песни автоматически при старте трека.
+    pub auto_lyrics: bool,
     pub click_plays: bool,
     pub bg_fps_limit: u32,
     pub fps_limit: u32,
@@ -124,6 +126,7 @@ impl Default for Settings {
             gradient_targets: Vec::new(),
             gradient_diagonal: false,
             text_scale: 1.0,
+            auto_lyrics: default_true(),
             click_plays: default_true(),
             bg_fps_limit: 15,
             fps_limit: 0,

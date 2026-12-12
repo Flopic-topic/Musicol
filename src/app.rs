@@ -1,6 +1,6 @@
 //! Состояние приложения: настройки, библиотека, очередь, действия и фоновые опросы.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, OnceLock};
@@ -443,6 +443,8 @@ pub struct SearchResults {
 enum NetEvent {
     Covers(i64, Vec<CoverCandidate>),
     Lyrics(i64, Vec<LyricsCandidate>),
+    /// Текст, найденный в фоне при старте трека.
+    AutoLyrics(i64, Option<LyricsCandidate>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -475,6 +477,12 @@ pub struct App {
     pub show_eq: bool,
     pub show_duplicates: bool,
     pub karaoke: bool,
+    /// Строка текста, до которой караоке уже прокрутили.
+    pub karaoke_line: Option<usize>,
+    /// Треки, для которых автоматический поиск текста уже запускали.
+    lyrics_asked: HashSet<i64>,
+    /// Автопоиск текста идёт прямо сейчас: второй не запускаем.
+    auto_lyrics_busy: bool,
     pub settings_tab: usize,
     /// Подстраница внутри раздела настроек: «Цвета»/«Фон», «Общие»/«Клавиши»/«Аккаунты».
     pub settings_page: usize,
@@ -549,6 +557,9 @@ impl App {
             show_eq: false,
             show_duplicates: false,
             karaoke: false,
+            karaoke_line: None,
+            lyrics_asked: HashSet::new(),
+            auto_lyrics_busy: false,
             settings_tab: 0,
             settings_page: 0,
             show_search: false,
@@ -972,6 +983,43 @@ impl App {
             .ok();
     }
 
+    /// Ищет текст играющего трека в фоне, если его ещё нет.
+    /// Запускается при старте трека: до сети дело доходит только один раз на трек.
+    pub fn ensure_lyrics(&mut self, track_id: i64) {
+        if !self.config.settings.auto_lyrics
+            || self.auto_lyrics_busy
+            || self.lyrics_asked.contains(&track_id)
+        {
+            return;
+        }
+        let Some(track) = self.track_index.get(&track_id) else {
+            return;
+        };
+        let has_lyrics = track
+            .lyrics
+            .as_deref()
+            .map(|text| !text.trim().is_empty())
+            .unwrap_or(false);
+        if has_lyrics {
+            return;
+        }
+        let query = crate::net::make_query(track);
+        if query.title.trim().is_empty() && query.artist.trim().is_empty() {
+            return;
+        }
+        self.lyrics_asked.insert(track_id);
+        self.auto_lyrics_busy = true;
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-lyrics-auto".into())
+            .spawn(move || {
+                let found = crate::net::lyrics_options_for(&query);
+                let best = crate::net::best_lyrics(&found);
+                let _ = sender.send(NetEvent::AutoLyrics(track_id, best));
+            })
+            .ok();
+    }
+
     /// Ищет обложку и текст для играющего трека.
     pub fn search_for_current(&mut self) {
         let Some(track) = self.current_track().cloned() else {
@@ -1202,6 +1250,36 @@ impl App {
                             search.lyrics_done = true;
                         }
                     }
+                }
+                NetEvent::AutoLyrics(id, found) => {
+                    self.auto_lyrics_busy = false;
+                    let Some(candidate) = found else {
+                        log_line(&format!("текст трека {id}: не нашёлся"));
+                        continue;
+                    };
+                    let already = self
+                        .track_index
+                        .get(&id)
+                        .and_then(|track| track.lyrics.clone())
+                        .map(|text| !text.trim().is_empty())
+                        .unwrap_or(false);
+                    if already {
+                        continue;
+                    }
+                    if let Some(db) = self.db.as_ref() {
+                        db.set_lyrics(id, &candidate.text);
+                    }
+                    if let Some(track) = self.track_index.get_mut(&id) {
+                        track.lyrics = Some(candidate.text.clone());
+                    }
+                    if let Some(track) = self.tracks.iter_mut().find(|track| track.id == id) {
+                        track.lyrics = Some(candidate.text.clone());
+                    }
+                    log_line(&format!(
+                        "текст трека {id}: {} из {}",
+                        if candidate.synced { "синхронизированный" } else { "обычный" },
+                        candidate.source
+                    ));
                 }
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
@@ -1471,6 +1549,8 @@ impl App {
         };
         if engine.play(&item, start_ms, &config) {
             self.playing = Some(item.track_id);
+            self.karaoke_line = None;
+            self.ensure_lyrics(item.track_id);
             self.duration_ms = item.duration_ms;
             self.position_ms = start_ms;
             if let Some(db) = self.db.as_ref() {

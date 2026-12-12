@@ -487,7 +487,7 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             Ok((source, text)) => {
                 running -= 1;
                 if let Some(text) = text {
-                    let synced = text.contains('[') && text.contains('<') || text.starts_with('[');
+                    let synced = crate::lyrics::LyricsDoc::parse(&text).is_synced();
                     found.push(LyricsCandidate {
                         source,
                         text,
@@ -505,6 +505,15 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
         started.elapsed().as_millis()
     ));
     found
+}
+
+/// Лучший из найденных текстов: синхронизированный важнее обычного, а среди
+/// синхронизированных — самый подробный.
+pub fn best_lyrics(candidates: &[LyricsCandidate]) -> Option<LyricsCandidate> {
+    candidates
+        .iter()
+        .max_by_key(|candidate| (candidate.synced, candidate.text.lines().count()))
+        .cloned()
 }
 
 pub fn lrclib_lyrics(query: &Query) -> Option<String> {
@@ -923,6 +932,26 @@ mod tests {
         assert!(candidate.synced);
         let doc = crate::lyrics::LyricsDoc::parse(&candidate.text);
         assert!(doc.is_synced());
+    }
+
+    #[test]
+    fn best_lyrics_prefers_synced() {
+        let plain = LyricsCandidate {
+            source: "lyrics.ovh",
+            text: "строка
+ещё строка".to_string(),
+            synced: false,
+        };
+        let synced = LyricsCandidate {
+            source: "LRCLIB",
+            text: "[00:10.00]строка
+[00:20.00]вторая".to_string(),
+            synced: true,
+        };
+        let best = best_lyrics(&[plain, synced]).expect("текст найден");
+        assert_eq!(best.source, "LRCLIB");
+        assert!(best.synced);
+        assert!(best_lyrics(&[]).is_none());
     }
 
     #[test]
