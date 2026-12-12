@@ -26,6 +26,7 @@ enum Glyph {
     Folder,
     Search,
     Settings,
+    Download,
     Equalizer,
     Note,
 }
@@ -62,6 +63,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     eq_window(app, ui, &palette);
     search_window(app, ui, &palette);
+    download_window(app, ui, &palette);
 }
 
 fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -102,6 +104,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             if icon_button(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette).clicked() {
                 app.show_eq = !app.show_eq;
+            }
+            if icon_button(ui, Glyph::Download, px(18.0), app.show_download, palette).clicked() {
+                app.show_download = !app.show_download;
             }
             if icon_button(ui, Glyph::Plus, px(18.0), false, palette).clicked() {
                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
@@ -1036,6 +1041,56 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     app.show_search = open;
 }
 
+fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_download {
+        return;
+    }
+    let mut open = app.show_download;
+    let mut start = false;
+    egui::Window::new("Скачать трек")
+        .open(&mut open)
+        .resizable(false)
+        .default_width(px(460.0))
+        .show(ui.ctx(), |ui| {
+            ui.label(
+                egui::RichText::new("Ссылка на YouTube или SoundCloud, либо «исполнитель — название»")
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut app.download_target)
+                    .hint_text("https://youtu.be/… или Кошка Пыль")
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!app.downloading, egui::Button::new("Скачать"))
+                    .clicked()
+                {
+                    start = true;
+                }
+                ui.label(
+                    egui::RichText::new(app.download_dir().display().to_string())
+                        .size(px(10.0))
+                        .color(palette.muted),
+                );
+            });
+            if !app.download_status.is_empty() {
+                ui.add_space(px(4.0));
+                ui.label(
+                    egui::RichText::new(&app.download_status)
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            }
+        });
+    if start {
+        app.start_download();
+    }
+    app.show_download = open;
+}
+
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(6.0));
     let palette = *palette;
@@ -1278,6 +1333,36 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::Download => {
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y - half),
+                    Pos2::new(center.x, center.y + half * 0.35),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x - half * 0.6, center.y - half * 0.2),
+                    Pos2::new(center.x, center.y + half * 0.4),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x + half * 0.6, center.y - half * 0.2),
+                    Pos2::new(center.x, center.y + half * 0.4),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x - half * 0.8, center.y + half),
+                    Pos2::new(center.x + half * 0.8, center.y + half),
+                ],
+                stroke,
+            );
         }
         Glyph::Equalizer => {
             for index in 0..4 {

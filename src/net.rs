@@ -628,6 +628,140 @@ pub fn spotify_token(keys: &SpotifyKeys) -> Result<String, String> {
         .ok_or_else(|| "в ответе нет access_token".to_string())
 }
 
+/// Куда ставится yt-dlp: рядом с данными пользователя, а не в системные папки.
+pub fn ytdlp_path() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("Musicol")
+        .join("yt-dlp.exe")
+}
+
+/// Ссылка это или поисковый запрос.
+pub fn is_link(target: &str) -> bool {
+    let text = target.trim().to_lowercase();
+    text.starts_with("http://") || text.starts_with("https://")
+}
+
+fn hidden(program: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+/// Находит или скачивает yt-dlp. Сначала смотрит рядом с приложением.
+pub fn ensure_ytdlp() -> Result<std::path::PathBuf, String> {
+    let target = ytdlp_path();
+    if target.is_file() {
+        return Ok(target);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let nearby = dir.join("yt-dlp.exe");
+            if nearby.is_file() {
+                return Ok(nearby);
+            }
+        }
+    }
+    let Some(bytes) = download_bytes("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe")
+    else {
+        return Err("не удалось скачать yt-dlp".to_string());
+    };
+    if let Some(parent) = target.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&target, bytes).map_err(|error| error.to_string())?;
+    crate::app::log_line(&format!("yt-dlp скачан: {}", target.display()));
+    Ok(target)
+}
+
+/// Длительность оригинала по ссылке или поисковому запросу, секунды.
+fn source_duration(ytdlp: &std::path::Path, target: &str) -> Option<f64> {
+    let output = hidden(ytdlp)
+        .args(["--dump-single-json", "--no-playlist", "--no-warnings", target])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let json: Value = serde_json::from_str(text.trim()).ok()?;
+    json.get("duration").and_then(Value::as_f64)
+}
+
+/// Скачивает трек и проверяет, что длительность совпала с оригиналом.
+/// Расхождение больше допуска означает, что пришёл перезалив, — файл не принимается.
+pub fn download_audio(target: &str, dir: &std::path::Path, tolerance_s: u32) -> Result<std::path::PathBuf, String> {
+    let ytdlp = ensure_ytdlp()?;
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+
+    let source = if is_link(target) {
+        target.trim().to_string()
+    } else {
+        format!("ytsearch1:{}", target.trim())
+    };
+    let expected = source_duration(&ytdlp, &source);
+    crate::app::log_line(&format!(
+        "скачивание: цель «{source}», оригинал {} с",
+        expected.map(|value| format!("{value:.0}")).unwrap_or_else(|| "?".into())
+    ));
+
+    let output = hidden(&ytdlp)
+        .args([
+            "-x",
+            "--audio-format",
+            "mp3",
+            "--no-playlist",
+            "--no-warnings",
+            "--print",
+            "after_move:filepath",
+            "-o",
+            &dir.join("%(title)s.%(ext)s").to_string_lossy(),
+            &source,
+        ])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("yt-dlp: {}", error.lines().last().unwrap_or("ошибка")));
+    }
+
+    let printed = String::from_utf8_lossy(&output.stdout);
+    let path = printed
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .last()
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| "yt-dlp не сообщил имя файла".to_string())?;
+    if !path.is_file() {
+        return Err("файл не появился на диске".to_string());
+    }
+
+    let actual = crate::audio::probe_ms(&path)
+        .map(|ms| ms as f64 / 1000.0)
+        .ok_or_else(|| "скачанный файл не открывается".to_string())?;
+    if let Some(expected) = expected {
+        if (actual - expected).abs() > tolerance_s as f64 {
+            // Это перезалив: длительность не та, файл не принимаем.
+            let _ = std::fs::remove_file(&path);
+            return Err(format!(
+                "длительность {actual:.0} с вместо {expected:.0} с"
+            ));
+        }
+    }
+    crate::app::log_line(&format!(
+        "скачивание: готово {} ({actual:.0} с)",
+        path.display()
+    ));
+    Ok(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -745,6 +879,13 @@ mod tests {
         assert!(candidate.synced);
         let doc = crate::lyrics::LyricsDoc::parse(&candidate.text);
         assert!(doc.is_synced());
+    }
+
+    #[test]
+    fn links_are_recognised() {
+        assert!(is_link("https://youtu.be/abc"));
+        assert!(is_link("  HTTP://example.com"));
+        assert!(!is_link("Кошка Пыль"));
     }
 
     #[test]

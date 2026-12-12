@@ -443,6 +443,7 @@ enum NetEvent {
     Covers(i64, Vec<CoverCandidate>),
     Lyrics(i64, Vec<LyricsCandidate>),
     CoverApplied(i64, Result<(), String>),
+    Downloaded(Result<PathBuf, String>),
 }
 
 pub struct App {
@@ -475,6 +476,10 @@ pub struct App {
     pub found: Option<SearchResults>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
     net_receiver: std::sync::mpsc::Receiver<NetEvent>,
+    pub show_download: bool,
+    pub download_target: String,
+    pub download_status: String,
+    pub downloading: bool,
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
@@ -536,6 +541,10 @@ impl App {
             found: None,
             net_sender,
             net_receiver,
+            show_download: false,
+            download_target: String::new(),
+            download_status: String::new(),
+            downloading: false,
             system: None,
             hidden_to_tray: false,
         };
@@ -969,6 +978,42 @@ impl App {
         }
     }
 
+    /// Куда складывать скачанное: папка из настроек или «Музыка».
+    pub fn download_dir(&self) -> PathBuf {
+        if !self.config.download_dir.trim().is_empty() {
+            return PathBuf::from(&self.config.download_dir);
+        }
+        std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .map(|home| home.join("Music").join("Musicol"))
+            .unwrap_or_else(|| data_dir().join("downloads"))
+    }
+
+    /// Скачивает трек по ссылке или запросу и добавляет его в библиотеку.
+    pub fn start_download(&mut self) {
+        let target = self.download_target.trim().to_string();
+        if target.is_empty() {
+            self.download_status = "вставьте ссылку или название".to_string();
+            return;
+        }
+        if self.downloading {
+            return;
+        }
+        self.downloading = true;
+        self.download_status = "скачиваю…".to_string();
+        let dir = self.download_dir();
+        let tolerance = self.config.settings.duration_tolerance_s;
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-download".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let result = crate::net::download_audio(&target, &dir, tolerance);
+                let _ = sender.send(NetEvent::Downloaded(result));
+            })
+            .ok();
+    }
+
     fn poll_net(&mut self) {
         while let Ok(event) = self.net_receiver.try_recv() {
             match event {
@@ -985,6 +1030,24 @@ impl App {
                         if search.track_id == id {
                             search.lyrics = lyrics;
                             search.lyrics_done = true;
+                        }
+                    }
+                }
+                NetEvent::Downloaded(result) => {
+                    self.downloading = false;
+                    match result {
+                        Ok(path) => {
+                            self.download_status = format!("готово: {}", path.display());
+                            self.download_target.clear();
+                            if let Some(parent) = path.parent() {
+                                if self.db.as_ref().map(|db| db.add_folder(parent)) == Some(0) {
+                                    log_line("скачивание: папка не записалась в базу");
+                                }
+                            }
+                            self.scan_library();
+                        }
+                        Err(error) => {
+                            self.download_status = format!("не вышло: {error}");
                         }
                     }
                 }
