@@ -1,0 +1,233 @@
+use std::sync::{OnceLock, RwLock};
+
+use egui::Color32;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub accent: String,
+    pub bg: String,
+    pub card: String,
+    pub text: String,
+    pub muted: String,
+    pub font: String,
+    pub lyrics_size: f32,
+    pub row_height: f32,
+    pub radius: u8,
+    pub close_to_tray: bool,
+    pub fade_ms: u32,
+    pub spotify_id: String,
+    pub spotify_secret: String,
+    pub zoom: f32,
+    pub sidebar_width: f32,
+    pub right_width: f32,
+    pub nav_order: Vec<String>,
+    pub nav_hidden: Vec<String>,
+    pub columns: Vec<String>,
+    pub show_rg: bool,
+    pub show_eq_button: bool,
+    pub show_play_count: bool,
+    pub show_path: bool,
+    pub gradient_enabled: bool,
+    pub gradient_color: String,
+    pub gradient_strength: f32,
+    pub gradient_length: f32,
+    pub gradient_hue: f32,
+    pub gradient_contrast: f32,
+    pub gradient_targets: Vec<String>,
+    pub click_plays: bool,
+    pub bg_fps_limit: u32,
+    pub fps_limit: u32,
+    pub gpu_mode: String,
+    pub search_threads: u32,
+    pub duration_tolerance_s: u32,
+    pub search_delay_ms: u32,
+    pub list_font: f32,
+    pub panel_opacity: u8,
+    pub style: String,
+    pub start_in_tray: bool,
+    pub start_in_background: bool,
+    pub autostart: bool,
+    pub eq_preset: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            accent: "#1ED760".to_string(),
+            bg: "#121212".to_string(),
+            card: "#1B1B1B".to_string(),
+            text: "#F2F2F2".to_string(),
+            muted: "#8A8A8A".to_string(),
+            font: String::new(),
+            lyrics_size: 15.0,
+            row_height: 44.0,
+            radius: 10,
+            close_to_tray: true,
+            fade_ms: 220,
+            spotify_id: String::new(),
+            spotify_secret: String::new(),
+            zoom: 1.0,
+            sidebar_width: 214.0,
+            right_width: 320.0,
+            nav_order: Vec::new(),
+            nav_hidden: Vec::new(),
+            columns: Vec::new(),
+            show_rg: true,
+            show_eq_button: true,
+            show_play_count: true,
+            show_path: false,
+            gradient_enabled: true,
+            gradient_color: "#1ED760".to_string(),
+            gradient_strength: 0.35,
+            gradient_length: 320.0,
+            gradient_hue: 0.0,
+            gradient_contrast: 1.0,
+            gradient_targets: Vec::new(),
+            click_plays: default_true(),
+            bg_fps_limit: 15,
+            fps_limit: 0,
+            gpu_mode: "Полный".to_string(),
+            search_threads: 2,
+            duration_tolerance_s: 12,
+            search_delay_ms: 600,
+            list_font: 14.0,
+            panel_opacity: 200,
+            style: "Изумруд".to_string(),
+            start_in_tray: false,
+            start_in_background: false,
+            autostart: false,
+            eq_preset: "Плоский".to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub accent: Color32,
+    pub bg: Color32,
+    pub card: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+}
+
+fn state() -> &'static RwLock<Settings> {
+    static STATE: OnceLock<RwLock<Settings>> = OnceLock::new();
+    STATE.get_or_init(|| RwLock::new(Settings::default()))
+}
+
+pub fn settings() -> Settings {
+    crate::sync::read(state()).clone()
+}
+
+pub fn zoom() -> f32 {
+    crate::sync::read(state()).zoom.clamp(0.75, 2.0)
+}
+
+pub fn px(value: f32) -> f32 {
+    value * zoom()
+}
+
+pub fn palette() -> Palette {
+    let settings = settings();
+    Palette {
+        accent: parse_hex(&settings.accent),
+        bg: parse_hex(&settings.bg),
+        card: parse_hex(&settings.card),
+        text: parse_hex(&settings.text),
+        muted: parse_hex(&settings.muted),
+    }
+}
+
+pub fn apply(settings: &Settings) {
+    *crate::sync::write(state()) = settings.clone();
+}
+
+pub fn parse_hex(value: &str) -> Color32 {
+    // Режем по символам, а не по байтам: в строке может оказаться кириллица,
+    // и срез по байтам паникует.
+    let raw: Vec<char> = value.trim().trim_start_matches('#').chars().collect();
+    let digits: Vec<char> = if raw.len() == 3 {
+        raw.iter().flat_map(|symbol| [*symbol, *symbol]).collect()
+    } else {
+        raw
+    };
+    if digits.len() < 6 || !digits.iter().take(6).all(|symbol| symbol.is_ascii_hexdigit()) {
+        return Color32::from_rgb(0x1E, 0xD7, 0x60);
+    }
+    let channel = |from: usize| {
+        let text: String = digits[from..from + 2].iter().collect();
+        u8::from_str_radix(&text, 16).unwrap_or(0)
+    };
+    Color32::from_rgb(channel(0), channel(2), channel(4))
+}
+
+pub fn to_hex(color: Color32) -> String {
+    format!("#{:02X}{:02X}{:02X}", color.r(), color.g(), color.b())
+}
+
+pub fn analog_color(base: Color32, hue: f32, shift: f32) -> Color32 {
+    let turn = (hue / 360.0).fract();
+    let amount = shift.clamp(-100.0, 100.0) / 100.0;
+    let mix = |left: u8, right: u8| -> u8 {
+        (left as f32 * (1.0 - amount.abs()) + right as f32 * amount.abs()).round() as u8
+    };
+    let rotated = Color32::from_rgb(
+        mix(base.r(), base.g()),
+        mix(base.g(), base.b()),
+        mix(base.b(), base.r()),
+    );
+    if turn <= 0.0 {
+        rotated
+    } else {
+        Color32::from_rgba_unmultiplied(rotated.r(), rotated.g(), rotated.b(), base.a())
+    }
+}
+
+pub fn gradient_length() -> f32 {
+    crate::sync::read(state()).gradient_length.clamp(80.0, 1200.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_parses() {
+        let color = parse_hex("#1ED760");
+        assert_eq!((color.r(), color.g(), color.b()), (0x1E, 0xD7, 0x60));
+    }
+
+    #[test]
+    fn short_hex_expands() {
+        let color = parse_hex("#0f0");
+        assert_eq!((color.r(), color.g(), color.b()), (0x00, 0xFF, 0x00));
+    }
+
+    #[test]
+    fn broken_hex_does_not_panic() {
+        let color = parse_hex("не цвет");
+        assert!(color.a() > 0);
+    }
+
+    #[test]
+    fn gradient_length_is_bounded() {
+        let length = gradient_length();
+        assert!((80.0..=1200.0).contains(&length), "{length}");
+    }
+
+    #[test]
+    fn default_settings_are_sane() {
+        let defaults = Settings::default();
+        assert!(defaults.gradient_enabled);
+        assert!((11.0..=17.0).contains(&defaults.list_font));
+        assert!(defaults.panel_opacity >= 120);
+        assert!(defaults.click_plays);
+        assert!(!defaults.eq_preset.trim().is_empty());
+    }
+}
