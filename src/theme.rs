@@ -59,6 +59,8 @@ pub struct Settings {
     pub gradient_angle: f32,
     /// Вид градиента: «Линейный» или «Радиальный».
     pub gradient_kind: String,
+    /// Откуда брать цвета: «Свои цвета» или «Под обложку».
+    pub gradient_source: String,
     /// Волны на фоне.
     pub waves_enabled: bool,
     /// Сглаживание волн, 0–100: сколько слоёв размытия рисовать.
@@ -155,6 +157,7 @@ impl Default for Settings {
             gradient_colors: vec!["#080D0C".to_string(), "#24D98A".to_string()],
             gradient_angle: 0.0,
             gradient_kind: "Линейный".to_string(),
+            gradient_source: "Свои цвета".to_string(),
             waves_enabled: true,
             waves_smooth: 70,
             waves_strength: 100,

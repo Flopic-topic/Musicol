@@ -40,6 +40,21 @@ pub(crate) enum Glyph {
     Refresh,
 }
 
+/// Остановки градиента: свои цвета или оттенок обложки, если он выбран.
+fn gradient_stops_for(app: &mut App, settings: &theme::Settings) -> Vec<(Color32, f32)> {
+    if settings.gradient_source == "Под обложку" {
+        if let Some(color) = app.cover_gradient_color() {
+            let bg = theme::palette().bg;
+            return vec![
+                (bg, 0.0),
+                (bg.lerp_to_gamma(color, 0.55), 0.5),
+                (color, 1.0),
+            ];
+        }
+    }
+    gradient_stops(settings)
+}
+
 /// Остановки градиента из настроек: цвета по порядку, позиции равномерно.
 fn gradient_stops(settings: &theme::Settings) -> Vec<(Color32, f32)> {
     let colors = theme::gradient_colors(settings);
@@ -93,8 +108,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         ui.painter().rect_filled(area, 0.0, palette.bg);
         {
             if settings.gradient_enabled {
-                // Многоцветный градиент из настроек: линейный под углом или радиальный.
-                let stops = gradient_stops(&settings);
+                // Многоцветный градиент: свои цвета или под обложку.
+                let stops = gradient_stops_for(app, &settings);
                 decor::paint_gradient(
                     ui.painter(),
                     area,
@@ -1541,6 +1556,43 @@ fn section_appearance(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        ui.label("Источник цвета");
+        let mut source = settings.gradient_source.clone();
+        egui::ComboBox::from_id_salt("gradient-source")
+            .selected_text(source.clone())
+            .show_ui(ui, |ui| {
+                for name in ["Свои цвета", "Под обложку"] {
+                    if ui.selectable_value(&mut source, name.to_string(), name).clicked() {
+                        *changed = true;
+                    }
+                }
+            });
+        settings.gradient_source = source;
+        if settings.gradient_source == "Под обложку" {
+            let color = app.cover_gradient_color();
+            match color {
+                Some(color) => {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(px(16.0)), Sense::hover());
+                    ui.painter().rect_filled(rect, px(4.0), color);
+                }
+                None => {
+                    ui.label(
+                        egui::RichText::new("у обложки нет яркого цвета")
+                            .size(px(10.5))
+                            .color(palette.muted),
+                    );
+                }
+            }
+        }
+    });
+    caption(
+        ui,
+        "«Под обложку» берёт самый насыщенный цвет обложки играющего трека",
+        palette,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
         ui.label("Вид");
         let mut kind = settings.gradient_kind.clone();
         egui::ComboBox::from_id_salt("gradient-kind")
@@ -1646,7 +1698,7 @@ fn section_appearance(
         let width = (ui.available_width() - px(24.0)).max(px(120.0));
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(56.0)), Sense::hover());
         ui.painter().rect_filled(rect, px(10.0), palette.bg);
-        let stops: Vec<(Color32, f32)> = gradient_stops(settings)
+        let stops: Vec<(Color32, f32)> = gradient_stops_for(app, settings)
             .into_iter()
             .map(|(color, position)| {
                 (
@@ -2444,6 +2496,9 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 settings.text = text.to_string();
                 settings.muted = muted.to_string();
                 settings.gradient_color = accent.to_string();
+                // Оформление задаёт и градиент: от фона к акценту.
+                settings.gradient_colors = vec![bg.to_string(), accent.to_string()];
+                settings.gradient_source = "Свои цвета".to_string();
                 *changed = true;
             }
             let (swatch, _) = ui.allocate_exact_size(Vec2::splat(px(10.0)), Sense::hover());

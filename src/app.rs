@@ -578,6 +578,9 @@ pub struct App {
     similar_id: Option<i64>,
     login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
+    /// Для какого трека уже посчитан цвет обложки.
+    cover_color_track: Option<i64>,
+    cover_color: Option<egui::Color32>,
     preview_key: String,
     preview_texture: Option<egui::TextureHandle>,
     waves_key: String,
@@ -697,6 +700,8 @@ impl App {
             similar_id: None,
             login_child: None,
             key_watcher: None,
+            cover_color_track: None,
+            cover_color: None,
             preview_key: String::new(),
             preview_texture: None,
             waves_key: String::new(),
@@ -1986,6 +1991,26 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Главный цвет обложки играющего трека; считается один раз на трек.
+    pub fn cover_gradient_color(&mut self) -> Option<egui::Color32> {
+        let Some(track) = self.current_track().cloned() else {
+            return None;
+        };
+        if self.cover_color_track == Some(track.id) {
+            return self.cover_color;
+        }
+        self.cover_color_track = Some(track.id);
+        let started = Instant::now();
+        self.cover_color = crate::library::read_cover_bytes(&track.path)
+            .and_then(|bytes| crate::decor::dominant_color(&bytes));
+        log_line(&format!(
+            "градиент под обложку: {:?} за {} мс",
+            self.cover_color.map(|color| color.to_array()),
+            started.elapsed().as_millis()
+        ));
+        self.cover_color
     }
 
     /// Картинка предпросмотра градиента: пересобирается при смене настроек.

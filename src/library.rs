@@ -99,6 +99,19 @@ fn is_hidden(path: &Path) -> bool {
 }
 
 /// Читает теги и параметры звука. Файл, который не открылся, вернёт `None`.
+/// Обложка, вшитая в файл: нужна для градиента под цвет обложки.
+pub fn read_cover_bytes(path: &Path) -> Option<Vec<u8>> {
+    if let Ok(tagged) = lofty::read_from_path(path) {
+        if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(picture) = tag.pictures().first() {
+                return Some(picture.data().to_vec());
+            }
+        }
+    }
+    // Обложка может лежать файлом рядом с треком.
+    crate::tags::cover_sidecar(path).and_then(|cover| std::fs::read(cover).ok())
+}
+
 pub fn read_meta(path: &Path) -> Option<TrackMeta> {
     let tagged = lofty::read_from_path(path).ok()?;
     let properties = tagged.properties();
@@ -387,5 +400,26 @@ mod tests {
         let second = scan(request, &progress);
         assert_eq!(second.added, 0, "{second:?}");
         assert_eq!(second.skipped, 1, "{second:?}");
+    }
+}
+
+#[cfg(test)]
+mod cover_tests {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn live_cover_color() {
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let path = Path::new(&home).join("Music").join("Musicol").join("кошка.m4a");
+        println!("файл: {} есть: {}", path.display(), path.exists());
+        let tagged = lofty::read_from_path(&path);
+        println!("lofty: {:?}", tagged.as_ref().map(|t| t.primary_tag().is_some()));
+        let bytes = read_cover_bytes(&path);
+        println!("обложка: {:?} байт", bytes.as_ref().map(|b| b.len()));
+        if let Some(bytes) = bytes {
+            println!("декодируется: {:?}", image::load_from_memory(&bytes).map(|i| i.width()));
+            println!("цвет: {:?}", crate::decor::dominant_color(&bytes));
+        }
     }
 }

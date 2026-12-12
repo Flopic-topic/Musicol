@@ -274,6 +274,97 @@ pub fn paint_gradient(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Главный цвет обложки: самый насыщенный оттенок, взвешенный по площади.
+/// Серые и почти чёрные картинки не годятся — тогда `None`.
+pub fn dominant_color(bytes: &[u8]) -> Option<Color32> {
+    let image = image::load_from_memory(bytes).ok()?.to_rgb8();
+    let small = image::imageops::resize(&image, 32, 32, image::imageops::FilterType::Triangle);
+    let mut buckets = [(0f32, 0f32, 0f32, 0f32); 12];
+    let mut energy = 0f32;
+    let mut counted = 0f32;
+    for pixel in small.pixels() {
+        let red = pixel[0] as f32 / 255.0;
+        let green = pixel[1] as f32 / 255.0;
+        let blue = pixel[2] as f32 / 255.0;
+        let max = red.max(green).max(blue);
+        let min = red.min(green).min(blue);
+        let value = max;
+        if value < 0.08 {
+            continue;
+        }
+        let saturation = if max > 0.0 { (max - min) / max } else { 0.0 };
+        if saturation < 0.3 || value < 0.2 {
+            continue;
+        }
+        let hue = if (max - min).abs() < f32::EPSILON {
+            0.0
+        } else if (max - red).abs() < f32::EPSILON {
+            ((green - blue) / (max - min)).rem_euclid(6.0)
+        } else if (max - green).abs() < f32::EPSILON {
+            (blue - red) / (max - min) + 2.0
+        } else {
+            (red - green) / (max - min) + 4.0
+        };
+        let index = (((hue / 6.0) * 12.0) as usize).min(11);
+        // Насыщенность важнее яркости: серые и белёсые пиксели почти не весят.
+        let weight = saturation * value;
+        energy += weight;
+        counted += 1.0;
+        let bucket = &mut buckets[index];
+        bucket.0 += weight;
+        bucket.1 += red * weight;
+        bucket.2 += green * weight;
+        bucket.3 += blue * weight;
+    }
+    let best = buckets
+        .iter()
+        .max_by(|left, right| left.0.partial_cmp(&right.0).unwrap_or(std::cmp::Ordering::Equal))?;
+    // Если почти вся картинка серая, оттенок брать неоткуда.
+    if counted > 0.0 && energy / counted < 0.01 {
+        return None;
+    }
+    if best.0 < 1.5 {
+        return None;
+    }
+    let color = Color32::from_rgb(
+        (best.1 / best.0 * 255.0).clamp(0.0, 255.0) as u8,
+        (best.2 / best.0 * 255.0).clamp(0.0, 255.0) as u8,
+        (best.3 / best.0 * 255.0).clamp(0.0, 255.0) as u8,
+    );
+    Some(lift_color(color))
+}
+
+/// Поднимает тусклый оттенок до читаемого: иначе градиент будет почти чёрным.
+fn lift_color(color: Color32) -> Color32 {
+    let (red, green, blue) = (
+        color.r() as f32 / 255.0,
+        color.g() as f32 / 255.0,
+        color.b() as f32 / 255.0,
+    );
+    let max = red.max(green).max(blue);
+    let min = red.min(green).min(blue);
+    let value = max;
+    let saturation = if max > 0.0 { (max - min) / max } else { 0.0 };
+    // Насыщенность не ниже 0.35, яркость — в пределах 0.45..0.8.
+    let target_value = value.clamp(0.62, 0.85);
+    let scale = if value > 0.001 { target_value / value } else { 1.0 };
+    let mut red = (red * scale).clamp(0.0, 1.0);
+    let mut green = (green * scale).clamp(0.0, 1.0);
+    let mut blue = (blue * scale).clamp(0.0, 1.0);
+    if saturation < 0.45 && max > 0.0 {
+        let gray = (red + green + blue) / 3.0;
+        let push = (0.45 - saturation) * 1.2;
+        red = (red + (red - gray) * push + push * 0.15).clamp(0.0, 1.0);
+        green = (green + (green - gray) * push).clamp(0.0, 1.0);
+        blue = (blue + (blue - gray) * push).clamp(0.0, 1.0);
+    }
+    Color32::from_rgb(
+        (red * 255.0) as u8,
+        (green * 255.0) as u8,
+        (blue * 255.0) as u8,
+    )
+}
+
 /// Градиент как картинка — нужен там, где его надо нарисовать со скруглением.
 pub fn gradient_image(
     width: u32,
@@ -472,5 +563,42 @@ mod background_tests {
         assert!(blurred.get_pixel(center, 24)[0] < 255);
         // Дальний край остался чёрным.
         assert_eq!(blurred.get_pixel(2, 2)[0], 0);
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+
+    fn png(color: image::Rgba<u8>) -> Vec<u8> {
+        let mut image = image::RgbaImage::from_pixel(64, 64, color);
+        for x in 0..32 {
+            image.put_pixel(x, 10, image::Rgba([255, 255, 255, 255]));
+        }
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .expect("png");
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn главный_цвет_обложки_это_самый_насыщенный() {
+        let color = dominant_color(&png(image::Rgba([200, 40, 40, 255]))).expect("цвет есть");
+        assert!(color.r() > color.g() && color.r() > color.b(), "{color:?}");
+        assert!(color.g() < 140, "зелёный должен остаться низким: {color:?}");
+    }
+
+    #[test]
+    fn серая_обложка_цвета_не_даёт() {
+        assert!(dominant_color(&png(image::Rgba([120, 120, 120, 255]))).is_none());
+        assert!(dominant_color(&png(image::Rgba([4, 4, 4, 255]))).is_none());
+    }
+
+    #[test]
+    fn тёмная_обложка_поднимается_до_читаемой() {
+        let color = dominant_color(&png(image::Rgba([60, 10, 90, 255]))).expect("цвет есть");
+        let max = color.r().max(color.g()).max(color.b());
+        assert!(max >= 110, "цвет слишком тёмный: {color:?}");
     }
 }
