@@ -967,6 +967,32 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore]
+    fn live_restart_storm_keeps_playing() {
+        // Тридцать перезапусков с перемоткой и сменой скорости подряд: движок
+        // не должен ни зависать, ни уезжать по позиции.
+        let path = tone("storm.wav", 3.0);
+        let item = test_item(&path);
+        let mut engine = Engine::start(80).expect("устройство вывода");
+        let started = std::time::Instant::now();
+        for step in 0..30 {
+            let speed = 1.0 + (step % 3) as f32 * 0.25;
+            let config = PlaybackConfig {
+                speed,
+                fade_ms: 120,
+                ..PlaybackConfig::default()
+            };
+            let position = (step as u64 * 90) % 2500;
+            assert!(engine.play(&item, position, &config), "перезапуск {step}");
+        }
+        let elapsed = started.elapsed();
+        println!("30 перезапусков за {elapsed:?}");
+        assert!(elapsed < std::time::Duration::from_secs(6), "перезапуски встали: {elapsed:?}");
+        let position = engine.position_ms();
+        assert!(position < 3_000, "позиция уехала: {position}");
+    }
+
+    #[test]
+    #[ignore]
     fn live_crossfade_switches_track() {
         let first = tone("cross_a.wav", 2.0);
         let second = tone("cross_b.wav", 2.0);

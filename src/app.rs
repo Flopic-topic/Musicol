@@ -569,6 +569,9 @@ pub struct App {
     pub download_log: Vec<(String, bool)>,
     /// Когда последний раз переоткрывали файл из-за настроек звука.
     last_restart: Instant,
+    /// Снимок папок и плейлистов: база не опрашивается на каждый кадр.
+    folders_cache: Vec<crate::db::Folder>,
+    playlists_cache: Vec<(i64, String, usize)>,
     /// Откуда взят каждый файл: путь → площадка.
     pub track_sources: HashMap<PathBuf, String>,
     /// Площадка текущей загрузки.
@@ -619,6 +622,8 @@ pub struct App {
     cover_color: Option<egui::Color32>,
     preview_key: String,
     preview_texture: Option<egui::TextureHandle>,
+    waves_preview_key: String,
+    waves_preview_texture: Option<egui::TextureHandle>,
     waves_key: String,
     waves_texture: Option<egui::TextureHandle>,
     background_path: Option<String>,
@@ -715,6 +720,8 @@ impl App {
             download_current: None,
             download_log: Vec::new(),
             last_restart: Instant::now(),
+            folders_cache: Vec::new(),
+            playlists_cache: Vec::new(),
             track_sources: HashMap::new(),
             download_source: String::new(),
             download_thumbs: HashMap::new(),
@@ -754,6 +761,8 @@ impl App {
             cover_color: None,
             preview_key: String::new(),
             preview_texture: None,
+            waves_preview_key: String::new(),
+            waves_preview_texture: None,
             waves_key: String::new(),
             waves_texture: None,
             background_path: None,
@@ -806,6 +815,12 @@ impl App {
             .map(|track| (track.id, track.clone()))
             .collect();
         self.track_sources = db.sources();
+        self.folders_cache = db.folders();
+        self.playlists_cache = db
+            .playlists()
+            .into_iter()
+            .map(|playlist| (playlist.id, playlist.name, playlist.track_count))
+            .collect();
         self.rebuild_groups();
     }
 
@@ -924,23 +939,29 @@ impl App {
         };
         db.add_folder(&path);
         log_line(&format!("папка добавлена: {}", path.display()));
+        self.refresh_lists();
         self.scan_library();
     }
 
     pub fn folders(&self) -> Vec<crate::db::Folder> {
-        self.db.as_ref().map(Db::folders).unwrap_or_default()
+        self.folders_cache.clone()
+    }
+
+    /// Перечитывает папки и плейлисты из базы: вызывается после изменений, не каждый кадр.
+    pub fn refresh_lists(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.folders_cache = db.folders();
+        self.playlists_cache = db
+            .playlists()
+            .into_iter()
+            .map(|playlist| (playlist.id, playlist.name, playlist.track_count))
+            .collect();
     }
 
     pub fn playlists_snapshot(&self) -> Vec<(i64, String, usize)> {
-        self.db
-            .as_ref()
-            .map(|db| {
-                db.playlists()
-                    .into_iter()
-                    .map(|playlist| (playlist.id, playlist.name, playlist.track_count))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.playlists_cache.clone()
     }
 
     /// Открывает плейлист из файла .m3u/.m3u8 и заводит его в базе.
@@ -987,6 +1008,7 @@ impl App {
             }
         }
         self.view = View::PlaylistDetail(playlist);
+        self.refresh_lists();
         self.status = format!("импортировано {added} из {}", entries.len());
         log_line(&format!(
             "плейлист «{name}»: импортировано {added} из {}",
@@ -1041,6 +1063,7 @@ impl App {
         };
         let id = db.create_playlist(name);
         self.view = View::PlaylistDetail(id);
+        self.refresh_lists();
     }
 
     /// Настройки изменились — конфиг перезапишется при следующем сохранении.
@@ -1058,6 +1081,79 @@ impl App {
         self.config.sort = key.id().to_string();
         self.config.sort_desc = descending;
         self.mark_dirty();
+    }
+
+    /// Сколько треков видно в текущем разделе — без клонирования всего списка.
+    pub fn visible_count(&self) -> usize {
+        let filter = self.search.to_lowercase();
+        let matches = |track: &Track| {
+            filter.is_empty()
+                || track.title.to_lowercase().contains(&filter)
+                || track.artist.to_lowercase().contains(&filter)
+                || track.album.to_lowercase().contains(&filter)
+        };
+        match &self.view {
+            View::Queue => self
+                .queue
+                .items
+                .iter()
+                .filter(|item| {
+                    self.track_index
+                        .get(&item.track_id)
+                        .map(|track| matches(track))
+                        .unwrap_or(false)
+                })
+                .count(),
+            View::Songs => self.tracks.iter().filter(|track| matches(track)).count(),
+            View::Favorites => self
+                .tracks
+                .iter()
+                .filter(|track| track.favorite && matches(track))
+                .count(),
+            View::FolderDetail(id) => self
+                .tracks
+                .iter()
+                .filter(|track| track.folder_id == *id && matches(track))
+                .count(),
+            View::AlbumDetail(key) => self
+                .albums
+                .iter()
+                .find(|album| &album.key == key)
+                .map(|album| {
+                    album
+                        .track_ids
+                        .iter()
+                        .filter_map(|id| self.track_index.get(id))
+                        .filter(|track| matches(track))
+                        .count()
+                })
+                .unwrap_or(0),
+            View::ArtistDetail(name) => self
+                .artists
+                .iter()
+                .find(|artist| &artist.name == name)
+                .map(|artist| {
+                    artist
+                        .track_ids
+                        .iter()
+                        .filter_map(|id| self.track_index.get(id))
+                        .filter(|track| matches(track))
+                        .count()
+                })
+                .unwrap_or(0),
+            View::PlaylistDetail(id) => self
+                .db
+                .as_ref()
+                .map(|db| {
+                    db.playlist_tracks(*id)
+                        .into_iter()
+                        .filter_map(|track_id| self.track_index.get(&track_id))
+                        .filter(|track| matches(track))
+                        .count()
+                })
+                .unwrap_or(0),
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => 0,
+        }
     }
 
     pub fn visible_tracks(&self) -> Vec<Track> {
@@ -2102,6 +2198,11 @@ impl App {
         if let Some(texture) = self.download_thumbs.get(url) {
             return Some(texture.id());
         }
+        // Держим не больше сотни превью: поиски идут один за другим.
+        if self.download_thumbs.len() > 120 {
+            self.download_thumbs.clear();
+            self.thumbs_asked.clear();
+        }
         if self.thumbs_asked.insert(url.to_string()) {
             let sender = self.thumbs_tx.clone();
             let address = url.to_string();
@@ -2126,6 +2227,56 @@ impl App {
                 .ok();
         }
         None
+    }
+
+    /// Маленький предпросмотр волн для настроек: пересобирается только при смене параметров.
+    pub fn waves_preview(
+        &mut self,
+        ctx: &egui::Context,
+        size: [u32; 2],
+        settings: &theme::Settings,
+        palette: &theme::Palette,
+    ) -> Option<egui::TextureId> {
+        let key = format!(
+            "{}x{}:{}:{}:{}:{}:{}:{}:{}",
+            size[0],
+            size[1],
+            settings.waves_count,
+            settings.waves_thickness,
+            settings.waves_opacity,
+            settings.waves_strength,
+            settings.waves_smooth,
+            settings.waves_color,
+            settings.accent
+        );
+        if self.waves_preview_key != key {
+            let style = crate::decor::WaveStyle {
+                count: settings.waves_count,
+                thickness: settings.waves_thickness,
+                opacity: settings.waves_opacity,
+                phase: 0.0,
+                color: if settings.waves_color.trim().is_empty() {
+                    None
+                } else {
+                    Some(crate::theme::parse_hex(&settings.waves_color))
+                },
+            };
+            let image = crate::decor::waves_image(
+                size[0],
+                size[1],
+                palette.accent,
+                settings.waves_strength as f32 / 100.0,
+                settings.waves_smooth as u32,
+                &style,
+            );
+            self.waves_preview_texture = Some(ctx.load_texture(
+                "settings-waves-preview",
+                image,
+                egui::TextureOptions::LINEAR,
+            ));
+            self.waves_preview_key = key;
+        }
+        self.waves_preview_texture.as_ref().map(|texture| texture.id())
     }
 
     /// Главный цвет обложки играющего трека; считается один раз на трек.
@@ -2561,6 +2712,8 @@ impl App {
         }
         self.playlist_pin = self.resolve_playlist_pin(self.playing.unwrap_or(0));
         self.mark_dirty();
+        // Если этот трек сейчас играет — слышим настройки сразу.
+        self.restart_throttled();
         self.status = "эквалайзер и скорость сохранены".to_string();
     }
 
@@ -2587,6 +2740,7 @@ impl App {
         }
         self.playlist_pin = self.resolve_playlist_pin(self.playing.unwrap_or(0));
         self.mark_dirty();
+        self.restart_throttled();
         self.status = "настройки сняты".to_string();
     }
 
@@ -2785,6 +2939,7 @@ impl App {
             .map(|playlist| playlist.name)
             .unwrap_or_default();
         self.status = format!("добавлено в «{name}»");
+        self.refresh_lists();
     }
 
     pub fn remove_from_playlist(&mut self, playlist_id: i64, track_id: i64) {
@@ -2793,6 +2948,7 @@ impl App {
         };
         db.remove_from_playlist(playlist_id, track_id);
         self.status = "убрано из плейлиста".to_string();
+        self.refresh_lists();
     }
 
     pub fn rename_playlist(&mut self, id: i64, name: &str) {
@@ -2802,6 +2958,7 @@ impl App {
         if let Some(db) = self.db.as_ref() {
             db.rename_playlist(id, name.trim());
         }
+        self.refresh_lists();
         self.mark_dirty();
     }
 
@@ -2812,6 +2969,7 @@ impl App {
         if self.view == View::PlaylistDetail(id) {
             self.view = View::Playlists;
         }
+        self.refresh_lists();
     }
 
     /// Убирает папку из библиотеки. Сами файлы остаются на диске.

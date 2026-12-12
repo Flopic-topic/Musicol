@@ -15,9 +15,14 @@ const PARALLEL: usize = 4;
 /// Размер стороны текстуры: крупнее списку и карточке не нужно.
 const MAX_SIDE: u32 = 512;
 
+/// Сколько обложек держать в памяти: дальше вытесняем самые старые.
+const MAX_TEXTURES: usize = 400;
+
 pub struct ArtCache {
     dir: PathBuf,
     textures: HashMap<String, TextureHandle>,
+    /// Порядок появления текстур: по нему вытесняем старые.
+    order: std::collections::VecDeque<String>,
     missing: HashSet<String>,
     pending: HashSet<String>,
     sender: Sender<(String, Option<Vec<u8>>)>,
@@ -30,6 +35,7 @@ impl ArtCache {
         Self {
             dir,
             textures: HashMap::new(),
+            order: std::collections::VecDeque::new(),
             missing: HashSet::new(),
             pending: HashSet::new(),
             sender,
@@ -82,8 +88,16 @@ impl ArtCache {
             self.pending.remove(&key);
             match bytes.and_then(|data| decode(&data)) {
                 Some(image) => {
-                    let texture = ctx.load_texture(format!("art-{key}"), image, TextureOptions::LINEAR);
-                    self.textures.insert(key, texture);
+                    let texture =
+                        ctx.load_texture(format!("art-{key}"), image, TextureOptions::LINEAR);
+                    self.textures.insert(key.clone(), texture);
+                    self.order.push_back(key);
+                    // Старые обложки вытесняем, чтобы память не росла с библиотекой.
+                    while self.order.len() > MAX_TEXTURES {
+                        if let Some(oldest) = self.order.pop_front() {
+                            self.textures.remove(&oldest);
+                        }
+                    }
                     ctx.request_repaint();
                 }
                 None => {

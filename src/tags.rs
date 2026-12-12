@@ -189,16 +189,36 @@ mod tests {
     fn mp3_write_check() {
         let dir = crate::model::temp_sub("tests/mp3");
         std::fs::create_dir_all(&dir).unwrap();
-        let source = std::fs::read_dir("C:/Users/Ivan/Music")
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| {
-                p.extension()
-                    .map(|e| e.to_string_lossy().eq_ignore_ascii_case("mp3"))
+        // Ищем любой mp3 в Музыке (в том числе во вложенных папках); если его нет —
+        // проверка пропускается, а не падает.
+        fn find_mp3(dir: &std::path::Path, depth: usize) -> Option<std::path::PathBuf> {
+            if depth > 3 {
+                return None;
+            }
+            let entries = std::fs::read_dir(dir).ok()?;
+            let mut folders = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                if path
+                    .extension()
+                    .map(|extension| extension.to_string_lossy().eq_ignore_ascii_case("mp3"))
                     .unwrap_or(false)
-            })
-            .expect("mp3 в Music");
+                {
+                    return Some(path);
+                }
+            }
+            folders
+                .iter()
+                .find_map(|folder| find_mp3(folder, depth + 1))
+        }
+        let Some(source) = find_mp3(std::path::Path::new("C:/Users/Ivan/Music"), 0) else {
+            println!("mp3 в Музыке не найден — проверка пропущена");
+            return;
+        };
         let target = dir.join("probe.mp3");
         std::fs::copy(&source, &target).unwrap();
 

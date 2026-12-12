@@ -669,7 +669,7 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .strong()
                 .color(palette.text),
         );
-        let count = app.visible_tracks().len();
+        let count = app.visible_count();
         if count > 0 {
             // Счётчик — маленькая пилюля рядом с заголовком.
             let text = format!("{count}");
@@ -1976,39 +1976,26 @@ fn section_appearance(
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(64.0)), Sense::hover());
         ui.painter().rect_filled(rect, px(10.0), palette.bg);
         let scale = ui.ctx().pixels_per_point().max(1.0);
-        let style = decor::WaveStyle {
-            count: settings.waves_count,
-            thickness: settings.waves_thickness,
-            opacity: settings.waves_opacity,
-            phase: 0.0,
-            color: if settings.waves_color.trim().is_empty() {
-                None
-            } else {
-                Some(theme::parse_hex(&settings.waves_color))
-            },
-        };
-        let image = decor::waves_image(
-            (rect.width() * scale) as u32,
-            (rect.height() * scale) as u32,
-            palette.accent,
-            settings.waves_strength as f32 / 100.0,
-            settings.waves_smooth as u32,
-            &style,
+        let texture = app.waves_preview(
+            ui.ctx(),
+            [
+                (rect.width() * scale) as u32,
+                (rect.height() * scale) as u32,
+            ],
+            settings,
+            palette,
         );
-        let texture = ui.ctx().load_texture(
-            "settings-waves-preview",
-            image,
-            egui::TextureOptions::LINEAR,
-        );
-        let shape = egui::epaint::RectShape::new(
-            rect,
-            px(10.0),
-            Color32::WHITE,
-            egui::Stroke::NONE,
-            egui::StrokeKind::Inside,
-        )
-        .with_texture(texture.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
-        ui.painter().add(egui::Shape::Rect(shape));
+        if let Some(texture) = texture {
+            let shape = egui::epaint::RectShape::new(
+                rect,
+                px(10.0),
+                Color32::WHITE,
+                egui::Stroke::NONE,
+                egui::StrokeKind::Inside,
+            )
+            .with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+            ui.painter().add(egui::Shape::Rect(shape));
+        }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
