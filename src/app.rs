@@ -1818,6 +1818,7 @@ impl App {
             }
         }
         PlaybackConfig {
+            fade_ms: self.config.settings.fade_ms.min(5_000),
             eq,
             rg: self.config.rg_mode(),
             speed: self.config.playback_speed,

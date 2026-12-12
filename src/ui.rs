@@ -1383,6 +1383,14 @@ fn section_player(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        ui.label("Плавное начало и конец, мс");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.fade_ms, 0..=2000))
+            .changed();
+    });
+    caption(ui, "0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков", palette);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
         if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
             if let View::PlaylistDetail(id) = app.view {
                 app.pin_playlist_settings(id);

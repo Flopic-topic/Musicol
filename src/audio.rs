@@ -56,6 +56,8 @@ pub struct PlaybackConfig {
     pub speed: f32,
     /// Тон и скорость вместе: 1.0 — как записано.
     pub rate: f32,
+    /// Плавное начало и конец трека, мс: без щелчков на стыке.
+    pub fade_ms: u32,
 }
 
 impl Default for PlaybackConfig {
@@ -65,6 +67,7 @@ impl Default for PlaybackConfig {
             rg: RgMode::Off,
             speed: 1.0,
             rate: 1.0,
+            fade_ms: 220,
         }
     }
 }
@@ -240,6 +243,11 @@ pub struct TrackSource {
     limit_ms: Option<u64>,
     finished: bool,
     reported: bool,
+    /// Сколько кадров уже отдано наружу: по нему считается плавное начало.
+    produced: u64,
+    /// Кадров на плавное начало и на плавный конец.
+    fade_in_frames: u64,
+    fade_out_frames: u64,
 }
 
 impl TrackSource {
@@ -304,6 +312,7 @@ impl TrackSource {
             1.0
         };
         let src_per_out = src_rate as f64 / out_rate as f64 * rate as f64;
+        let fade_frames = (config.fade_ms.min(5_000) as u64 * out_rate as u64 / 1000).max(1);
         Some(Self {
             decoder,
             src_rate,
@@ -328,6 +337,9 @@ impl TrackSource {
             limit_ms,
             finished: false,
             reported: false,
+            produced: 0,
+            fade_in_frames: fade_frames,
+            fade_out_frames: fade_frames,
         })
     }
 
@@ -399,7 +411,9 @@ impl TrackSource {
 
         let span = BLOCK_FRAMES + CROSS_FRAMES;
         let mut chunk = vec![0.0f32; span * self.out_channels];
+        let block_start = self.produced;
         for frame in 0..span {
+            let factor = self.envelope(block_start + frame as u64);
             let source_position = self.position + frame as f64 * self.src_per_out;
             let first = source_position.floor().max(0.0) as u64;
             let fraction = (source_position - first as f64) as f32;
@@ -407,7 +421,7 @@ impl TrackSource {
                 let left = self.frame_sample(first, channel);
                 let right = self.frame_sample(first + 1, channel);
                 let value = left + (right - left) * fraction;
-                let value = self.eq.process_sample(channel, value) * self.gain;
+                let value = self.eq.process_sample(channel, value) * self.gain * factor;
                 chunk[frame * self.out_channels + channel] = value.clamp(-1.0, 1.0);
             }
         }
@@ -435,6 +449,7 @@ impl TrackSource {
             self.finished = true;
         }
 
+        self.produced += produce as u64;
         let played = self.frames.fetch_add(produce as u64, Ordering::SeqCst) + produce as u64;
         if let Some(limit) = self.limit_ms {
             if played * 1000 / self.out_rate as u64 >= limit {
@@ -442,6 +457,22 @@ impl TrackSource {
             }
         }
         true
+    }
+
+    /// Громкость огибающей: плавно поднимается в начале и опускается в конце.
+    fn envelope(&self, frame: u64) -> f32 {
+        let mut factor = 1.0f32;
+        if self.fade_in_frames > 0 && frame < self.fade_in_frames {
+            factor = frame as f32 / self.fade_in_frames as f32;
+        }
+        if self.decoder_done && self.fade_out_frames > 0 {
+            let total_out = (self.decoded_frames as f64 / self.src_per_out) as u64;
+            let left = total_out.saturating_sub(frame);
+            if left < self.fade_out_frames {
+                factor = factor.min(left as f32 / self.fade_out_frames as f32);
+            }
+        }
+        factor.clamp(0.0, 1.0)
     }
 
     fn report_end(&mut self) {
@@ -849,6 +880,32 @@ mod tests {
         let (count_48, _, _) = pull(&item, &PlaybackConfig::default(), 48_000, 1);
         let ratio = count_48 as f32 / count_44 as f32;
         assert!((1.06..=1.12).contains(&ratio), "соотношение {ratio}");
+    }
+
+    #[test]
+    fn плавное_начало_без_щелчка() {
+        let path = tone("fade.wav", 1.0);
+        let item = test_item(&path);
+        let config = PlaybackConfig {
+            fade_ms: 200,
+            ..PlaybackConfig::default()
+        };
+        let frames = Arc::new(AtomicU64::new(0));
+        let (tx, _rx) = channel();
+        let mut source = TrackSource::open(&item, 0, &config, 44_100, 1, frames, tx)
+            .expect("источник открывается");
+        let first = source.next().expect("первый сэмпл");
+        assert!(first.abs() < 0.02, "первый сэмпл {first}");
+        // К концу 200 мс громкость уже полная.
+        let mut peak = 0.0f32;
+        for index in 0..8_820 {
+            if let Some(sample) = source.next() {
+                if index > 6_000 {
+                    peak = peak.max(sample.abs());
+                }
+            }
+        }
+        assert!(peak > 0.2, "пик после разгона {peak}");
     }
 
     #[test]
