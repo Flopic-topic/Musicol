@@ -472,6 +472,7 @@ pub struct App {
     pub status: String,
     pub engine_error: Option<String>,
     pub show_eq: bool,
+    pub show_duplicates: bool,
     pub settings_tab: usize,
     pub show_search: bool,
     pub found: Option<SearchResults>,
@@ -539,6 +540,7 @@ impl App {
             status: String::new(),
             engine_error: None,
             show_eq: false,
+            show_duplicates: false,
             settings_tab: 0,
             show_search: false,
             found: None,
@@ -1135,6 +1137,24 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Группы дублей: по названию и исполнителю, с путями для показа.
+    pub fn duplicate_groups(&self) -> Vec<Vec<(String, String)>> {
+        find_duplicates(&self.tracks)
+            .into_iter()
+            .map(|ids| {
+                ids.into_iter()
+                    .filter_map(|id| self.track_index.get(&id))
+                    .map(|track| {
+                        (
+                            format!("{} — {}", track.artist_or_unknown(), track.title),
+                            track.path_display(),
+                        )
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     pub fn current_track(&self) -> Option<&Track> {

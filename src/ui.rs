@@ -78,6 +78,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     eq_window(app, ui, &palette);
     search_window(app, ui, &palette);
     download_window(app, ui, &palette);
+    duplicates_window(app, ui, &palette);
 }
 
 /// Компактный вид: обложка, название и транспорт — без панелей.
@@ -1053,7 +1054,38 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         settings.decor = decor;
                     });
                 }
-                5 => {
+                6 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        if ui.button("Показать дубликаты").clicked() {
+                            app.show_duplicates = true;
+                        }
+                        ui.label(
+                            egui::RichText::new("поиск одинаковых треков в разных папках")
+                                .size(px(11.0))
+                                .color(palette.muted),
+                        );
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.autostart, "Автозапуск с Windows")
+                            .changed();
+                    });
+                }
+                _5_removed => {
                     let mut new_binding: Option<(String, String)> = None;
                     for (action, label) in crate::keys::ACTIONS {
                         let value = app
@@ -1527,6 +1559,53 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         app.start_download();
     }
     app.show_download = open;
+}
+
+fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_duplicates {
+        return;
+    }
+    let mut open = app.show_duplicates;
+    let groups = app.duplicate_groups();
+    egui::Window::new("Дубликаты")
+        .open(&mut open)
+        .default_size(Vec2::new(px(620.0), px(380.0)))
+        .show(ui.ctx(), |ui| {
+            if groups.is_empty() {
+                ui.label(
+                    egui::RichText::new("Одинаковых треков не нашлось")
+                        .size(px(12.0))
+                        .color(palette.muted),
+                );
+                return;
+            }
+            ui.label(
+                egui::RichText::new(format!("групп: {}", groups.len()))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for group in &groups {
+                        ui.group(|ui| {
+                            ui.vertical(|ui| {
+                                for (label, path) in group {
+                                    ui.label(
+                                        egui::RichText::new(label).size(px(12.0)).color(palette.text),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(ellipsize(path, px(520.0), 10.0))
+                                            .size(px(10.0))
+                                            .color(palette.muted),
+                                    );
+                                }
+                            });
+                        });
+                    }
+                });
+        });
+    app.show_duplicates = open;
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
