@@ -14,6 +14,7 @@ use crate::db::Db;
 use crate::library::{ScanProgress, ScanRequest, ScanResult};
 use crate::model::{QueueItem, RepeatMode, Track};
 use crate::net::{CoverCandidate, LyricsCandidate, Sources};
+use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
 
@@ -481,6 +482,7 @@ pub struct App {
     pub download_target: String,
     pub download_status: String,
     pub downloading: bool,
+    pub key_watcher: Option<Watcher>,
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
@@ -547,9 +549,11 @@ impl App {
             download_target: String::new(),
             download_status: String::new(),
             downloading: false,
+            key_watcher: None,
             system: None,
             hidden_to_tray: false,
         };
+        app.start_key_watcher();
         app.reload();
         app.restore_queue();
         app.scan_library();
@@ -802,6 +806,63 @@ impl App {
                 Vec::new()
             }
         }
+    }
+
+    /// Сочетания из настроек: что не разобралось, заменяется значением по умолчанию.
+    pub fn hotkey_bindings(&self) -> std::collections::BTreeMap<String, Chord> {
+        let defaults = crate::keys::defaults();
+        let mut bindings = std::collections::BTreeMap::new();
+        for (action, fallback) in defaults {
+            let text = self
+                .config
+                .settings
+                .hotkeys_bg
+                .get(&action)
+                .cloned()
+                .unwrap_or(fallback);
+            if let Some(chord) = Chord::parse(&text) {
+                bindings.insert(action, chord);
+            }
+        }
+        bindings
+    }
+
+    pub fn start_key_watcher(&mut self) {
+        self.key_watcher = Some(Watcher::start(self.hotkey_bindings()));
+    }
+
+    /// Сохраняет новое сочетание и перезапускает фоновый опрос.
+    pub fn set_hotkey(&mut self, action: &str, text: &str) {
+        let text = text.trim();
+        if Chord::parse(text).is_none() {
+            self.status = format!("не понимаю сочетание «{text}»");
+            return;
+        }
+        self.config
+            .settings
+            .hotkeys_bg
+            .insert(action.to_string(), text.to_string());
+        self.mark_dirty();
+        self.start_key_watcher();
+    }
+
+    fn run_key_action(&mut self, action: &str, ctx: &egui::Context) {
+        match action {
+            "play_pause" => self.toggle_pause(),
+            "next" => self.next_track(),
+            "prev" => self.prev_track(),
+            "volume_up" => self.set_volume(self.volume + 0.05),
+            "volume_down" => self.set_volume(self.volume - 0.05),
+            "mute" => self.toggle_mute(),
+            "shuffle" => self.toggle_shuffle(),
+            "repeat" => self.cycle_repeat(),
+            "show" => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            _ => {}
+        }
+        ctx.request_repaint();
     }
 
     /// Ищет обложку и текст для играющего трека.
@@ -1401,6 +1462,11 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.ensure_system(frame);
         self.poll_system(ctx);
+        if let Some(watcher) = self.key_watcher.as_ref() {
+            for action in watcher.poll() {
+                self.run_key_action(&action, ctx);
+            }
+        }
         self.update_system();
         self.poll_scan();
         self.poll_engine();

@@ -29,6 +29,8 @@ enum Glyph {
     Settings,
     Download,
     Equalizer,
+    Mini,
+    Expand,
     Note,
 }
 
@@ -77,6 +79,90 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     download_window(app, ui, &palette);
 }
 
+/// Компактный вид: обложка, название и транспорт — без панелей.
+fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, px(10.0), palette.card);
+    ui.add_space(px(10.0));
+
+    let track = app.current_track().cloned();
+    let key = track.as_ref().map(|track| crate::art::track_key(track.id));
+    if let (Some(track), Some(key)) = (track.as_ref(), key.as_ref()) {
+        if track.has_art {
+            app.art.ensure(key, Some(&track.path));
+        }
+    }
+
+    let side = px(64.0);
+    ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        let (cover_area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+        ui.painter().rect_filled(cover_area, px(8.0), palette.bg);
+        if let Some(texture) = key.as_ref().and_then(|key| app.art.get(key)) {
+            ui.painter().image(
+                texture.id(),
+                cover_area,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+
+        ui.add_space(px(10.0));
+        ui.vertical(|ui| {
+            let title = track
+                .as_ref()
+                .map(|track| track.title.clone())
+                .unwrap_or_else(|| "Ничего не играет".to_string());
+            let artist = track
+                .as_ref()
+                .map(|track| track.artist_or_unknown().to_string())
+                .unwrap_or_default();
+            ui.label(
+                egui::RichText::new(ellipsize(&title, px(150.0), 13.0))
+                    .size(px(13.0))
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.label(
+                egui::RichText::new(ellipsize(&artist, px(150.0), 11.0))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            ui.horizontal(|ui| {
+                if icon_button(ui, Glyph::Prev, px(14.0), false, palette).clicked() {
+                    app.prev_track();
+                }
+                let playing = app.is_playing();
+                let glyph = if playing { Glyph::Pause } else { Glyph::Play };
+                if icon_button(ui, glyph, px(18.0), playing, palette).clicked() {
+                    app.toggle_pause();
+                }
+                if icon_button(ui, Glyph::Next, px(14.0), false, palette).clicked() {
+                    app.next_track();
+                }
+            });
+        });
+
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            ui.add_space(px(8.0));
+            if icon_button(ui, Glyph::Expand, px(14.0), false, palette).clicked() {
+                app.config.mode = "Normal".to_string();
+                app.mark_dirty();
+            }
+        });
+    });
+
+    let mut position = app.position_ms as f32 / 1000.0;
+    let duration = (app.duration_ms as f32 / 1000.0).max(0.1);
+    let slider = ui.add_sized(
+        Vec2::new(ui.available_width() - px(24.0), px(16.0)),
+        egui::Slider::new(&mut position, 0.0..=duration).show_value(false),
+    );
+    if slider.changed() {
+        app.seek((position * 1000.0) as u64);
+    }
+}
+
 fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(10.0));
     ui.horizontal(|ui| {
@@ -115,6 +201,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             if icon_button(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette).clicked() {
                 app.show_eq = !app.show_eq;
+            }
+            if icon_button(ui, Glyph::Mini, px(18.0), false, palette).clicked() {
+                app.config.mode = "Mini".to_string();
+                app.mark_dirty();
             }
             if icon_button(ui, Glyph::Download, px(18.0), app.show_download, palette).clicked() {
                 app.show_download = !app.show_download;
@@ -695,7 +785,9 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        for (index, name) in ["Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Система"]
+        for (index, name) in [
+            "Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Ключи", "Система",
+        ]
             .iter()
             .enumerate()
         {
@@ -911,6 +1003,37 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             });
                         settings.decor = decor;
                     });
+                }
+                5 => {
+                    let mut new_binding: Option<(String, String)> = None;
+                    for (action, label) in crate::keys::ACTIONS {
+                        let value = app
+                            .config
+                            .settings
+                            .hotkeys_bg
+                            .get(action)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                crate::keys::defaults()
+                                    .get(action)
+                                    .cloned()
+                                    .unwrap_or_default()
+                            });
+                        let mut text = value;
+                        ui.horizontal(|ui| {
+                            ui.add_space(px(16.0));
+                            ui.add_sized([px(170.0), px(20.0)], egui::Label::new(label));
+                            if ui
+                                .add(egui::TextEdit::singleline(&mut text).desired_width(px(160.0)))
+                                .lost_focus()
+                            {
+                                new_binding = Some((action.to_string(), text.clone()));
+                            }
+                        });
+                    }
+                    if let Some((action, text)) = new_binding {
+                        app.set_hotkey(&action, &text);
+                    }
                 }
                 _ => {
                     ui.horizontal(|ui| {
@@ -1599,6 +1722,29 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::Mini => {
+            painter.rect_stroke(
+                Rect::from_center_size(center, Vec2::new(size, size * 0.7)),
+                2.0,
+                stroke,
+                StrokeKind::Inside,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x - half * 0.2, center.y + half * 0.35),
+                    Pos2::new(center.x - half * 0.2, center.y - half * 0.35),
+                ],
+                stroke,
+            );
+        }
+        Glyph::Expand => {
+            painter.rect_stroke(
+                Rect::from_center_size(center, Vec2::splat(size * 0.75)),
+                2.0,
+                stroke,
+                StrokeKind::Inside,
+            );
         }
         Glyph::Download => {
             painter.line_segment(

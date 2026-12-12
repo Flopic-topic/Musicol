@@ -12,6 +12,7 @@ mod db;
 mod eq;
 mod library;
 mod logo;
+mod keys;
 mod lyrics;
 mod mini;
 mod net;
