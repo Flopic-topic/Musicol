@@ -165,9 +165,19 @@ fn web(painter: &Painter, rect: Rect, time: f64) {
 /// треугольников, что и раньше. Шейдер wgpu здесь недоступен: проект
 /// собирается только с рендерером glow, wgpu из него выпилен.
 pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, _bands: usize) {
+    vertical_gradient_dir(painter, rect, top, bottom, false);
+}
+
+/// Тот же градиент, но с выбором направления: сверху вниз или по диагонали.
+pub fn vertical_gradient_dir(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, diagonal: bool) {
     let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
+    if diagonal {
+        mesh.colored_vertex(rect.left_top(), top);
+        mesh.colored_vertex(rect.right_top(), bottom.gamma_multiply(0.85));
+    } else {
+        mesh.colored_vertex(rect.left_top(), top);
+        mesh.colored_vertex(rect.right_top(), top);
+    }
     mesh.colored_vertex(rect.right_bottom(), bottom);
     mesh.colored_vertex(rect.left_bottom(), bottom);
     mesh.add_triangle(0, 1, 2);

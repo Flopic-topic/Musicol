@@ -46,7 +46,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         draw_background_image(app, ui, &settings, &palette);
     } else if settings.gradient_enabled {
         let top = theme::parse_hex(&settings.gradient_color);
-        decor::vertical_gradient(ui.painter(), area, palette.bg, top, 28);
+        decor::vertical_gradient_dir(ui.painter(), area, palette.bg, top, settings.gradient_diagonal);
     } else {
         ui.painter().rect_filled(area, 0.0, palette.bg);
     }
@@ -1180,6 +1180,19 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.label("Длина, px");
                         changed |= ui
                             .add(egui::Slider::new(&mut settings.gradient_length, 80.0..=900.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.gradient_diagonal, "По диагонали")
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Масштаб текста");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.text_scale, 0.85..=1.35))
                             .changed();
                     });
                     ui.horizontal(|ui| {

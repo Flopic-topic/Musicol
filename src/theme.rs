@@ -37,6 +37,10 @@ pub struct Settings {
     pub gradient_hue: f32,
     pub gradient_contrast: f32,
     pub gradient_targets: Vec<String>,
+    /// Градиент по диагонали, а не только сверху вниз.
+    pub gradient_diagonal: bool,
+    /// Общий масштаб текста поверх масштаба интерфейса.
+    pub text_scale: f32,
     pub click_plays: bool,
     pub bg_fps_limit: u32,
     pub fps_limit: u32,
@@ -112,6 +116,8 @@ impl Default for Settings {
             gradient_hue: 0.0,
             gradient_contrast: 1.0,
             gradient_targets: Vec::new(),
+            gradient_diagonal: false,
+            text_scale: 1.0,
             click_plays: default_true(),
             bg_fps_limit: 15,
             fps_limit: 0,
@@ -173,7 +179,7 @@ pub fn zoom() -> f32 {
 }
 
 pub fn px(value: f32) -> f32 {
-    value * zoom()
+    value * zoom() * crate::sync::read(state()).text_scale.clamp(0.85, 1.35)
 }
 
 pub fn palette() -> Palette {
