@@ -168,32 +168,36 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
     vertical_gradient_dir(painter, rect, top, bottom, false);
 }
 
-/// Плавные волны на фоне: несколько полос акцента с прозрачностью к краям.
+/// Плавные волны на фоне: несколько полос акцента, переходящих друг в друга.
 pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
     let bands = [
-        (0.62, 0.045, 0.9, 0.5, 26u8),
-        (0.74, 0.06, 1.3, 1.4, 20),
-        (0.86, 0.05, 0.7, 2.6, 26),
-        (0.95, 0.035, 1.6, 0.8, 34),
+        (0.30, 0.10, 0.55, 0.2, 22u8),
+        (0.40, 0.13, 0.85, 1.1, 26),
+        (0.50, 0.09, 0.45, 2.3, 30),
+        (0.58, 0.14, 1.05, 3.4, 28),
+        (0.67, 0.11, 0.65, 4.6, 34),
+        (0.76, 0.15, 0.90, 5.7, 32),
+        (0.86, 0.10, 0.50, 0.9, 40),
+        (0.95, 0.12, 1.20, 2.1, 38),
     ];
     for (level, amplitude, frequency, phase, alpha) in bands {
         let base_y = rect.top() + rect.height() * level;
-        let amp = rect.height() * amplitude;
-        let shift = (time as f32 * 0.06 + phase).sin() * amp * 0.35;
-        let steps = 48usize;
+        let amp = rect.height() * amplitude * 0.55;
+        let shift = (time as f32 * 0.04 + phase).sin() * amp * 0.25;
+        let steps = 64usize;
         let mut mesh = egui::Mesh::default();
+        let thin = rect.height() * 0.055;
         for step in 0..=steps {
-            let t = step as f32 / steps as f32;
-            let x = rect.left() + rect.width() * t;
+            let position = step as f32 / steps as f32;
+            let x = rect.left() + rect.width() * position;
             let y = base_y
                 + shift
-                + (t * std::f32::consts::TAU * frequency + phase).sin() * amp;
-            // К центру полоса заметнее, к краям растворяется.
-            let edge = (1.0 - (t - 0.5).abs() * 2.0).clamp(0.0, 1.0);
-            let color = accent.gamma_multiply(1.0).linear_multiply(alpha as f32 / 255.0 * edge);
-            let thin = egui::vec2(0.0, rect.height() * 0.06);
-            mesh.colored_vertex(egui::pos2(x, y - thin.y), color);
-            mesh.colored_vertex(egui::pos2(x, y + thin.y), color.gamma_multiply(0.2));
+                + (position * std::f32::consts::TAU * frequency + phase).sin() * amp;
+            // К центру полоса заметнее, к краям растворяется в фоне.
+            let edge = (1.0 - (position - 0.5).abs() * 1.6).clamp(0.0, 1.0);
+            let color = accent.linear_multiply(alpha as f32 / 255.0 * edge);
+            mesh.colored_vertex(egui::pos2(x, y - thin), color);
+            mesh.colored_vertex(egui::pos2(x, y + thin), color.gamma_multiply(0.15));
         }
         for step in 0..steps {
             let index = step as u32 * 2;
@@ -201,6 +205,26 @@ pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
             mesh.add_triangle(index + 1, index + 2, index + 3);
         }
         painter.add(egui::Shape::mesh(mesh));
+    }
+    glow_bottom(painter, rect, accent);
+}
+
+/// Мягкое изумрудное свечение у нижнего края окна.
+pub fn glow_bottom(painter: &Painter, rect: Rect, accent: Color32) {
+    for step in 0..7 {
+        let grow = rect.height() * 0.05 * step as f32;
+        let alpha = 30u8.saturating_sub(step as u8 * 4);
+        let band = Rect::from_min_max(
+            egui::pos2(
+                rect.left() + rect.width() * 0.06,
+                rect.bottom() - rect.height() * 0.22 - grow,
+            ),
+            egui::pos2(
+                rect.right() - rect.width() * 0.06,
+                rect.bottom() + grow * 0.5,
+            ),
+        );
+        painter.rect_filled(band, rect.height(), accent.linear_multiply(alpha as f32 / 255.0));
     }
 }
 
