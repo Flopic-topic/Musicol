@@ -150,6 +150,18 @@ impl System {
         self.media.is_some()
     }
 
+    /// Убирает значок из трея и отцепляет медиа-клавиши при выходе.
+    /// Если процесс убить принудительно, Windows оставляет «призрак» до наведения курсора.
+    pub fn shutdown(&mut self) {
+        if let Some(tray) = self._tray.take() {
+            let _ = tray.set_visible(false);
+            drop(tray);
+        }
+        if let Some(mut controls) = self.media.take() {
+            let _ = controls.detach();
+        }
+    }
+
     pub fn tray_available(&self) -> bool {
         self._tray.is_some()
     }

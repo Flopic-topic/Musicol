@@ -2972,6 +2972,7 @@ impl App {
 }
 
 impl eframe::App for App {
+
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.ensure_system(frame);
         self.poll_system(ctx);
