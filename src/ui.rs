@@ -93,7 +93,11 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                 settings.gradient_diagonal,
             );
             if settings.waves_enabled {
-                let size = [area.width().max(1.0) as u32, area.height().max(1.0) as u32];
+                let scale = ui.ctx().pixels_per_point().max(1.0);
+                let size = [
+                    (area.width().max(1.0) * scale) as u32,
+                    (area.height().max(1.0) * scale) as u32,
+                ];
                 let texture = app.waves_texture(ui.ctx(), size, &settings, &palette);
                 if let Some(texture) = texture {
                     ui.painter().image(

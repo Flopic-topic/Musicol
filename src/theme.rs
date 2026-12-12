@@ -345,6 +345,12 @@ pub fn design_visuals(palette: &Palette) -> egui::Visuals {
     visuals.widgets.open.weak_bg_fill = translucent(255, 255, 255, 18);
     visuals.widgets.open.bg_fill = translucent(255, 255, 255, 18);
     visuals.widgets.open.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    // Ползунки и числовые поля: тёмная дорожка, зелёное заполнение, светлый бегунок.
+    visuals.extreme_bg_color = translucent(255, 255, 255, 10);
+    visuals.widgets.inactive.fg_stroke.color = palette.text;
+    visuals.widgets.hovered.fg_stroke.color = palette.accent;
+    visuals.widgets.active.fg_stroke.color = palette.accent;
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
     visuals
 }
 

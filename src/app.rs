@@ -589,6 +589,8 @@ pub struct App {
     pub hidden_to_tray: bool,
     /// Настройки, закреплённые за плейлистом играющего трека.
     playlist_pin: Option<(f32, Option<[f32; 10]>)>,
+    /// Какая палитра уже применена к виджетам.
+    visuals_key: String,
     /// Какой шрифт уже стоит в egui.
     font_applied: String,
     /// Какой режим окна уже применён: обычный или мини-плеер.
@@ -602,6 +604,8 @@ impl App {
         let config = load_config();
         theme::apply(&config.settings);
         let palette = theme::palette();
+        // Тема всегда тёмная: иначе система подсовывает светлые виджеты.
+        cc.egui_ctx.set_theme(egui::ThemePreference::Dark);
         cc.egui_ctx.set_visuals(crate::theme::design_visuals(&palette));
         cc.egui_ctx.all_styles_mut(|style| {
             style.spacing.item_spacing =
@@ -699,6 +703,14 @@ impl App {
             system: None,
             hidden_to_tray: false,
             playlist_pin: None,
+            visuals_key: format!(
+                "{}|{}|{}|{}|{}",
+                palette.accent.to_array().iter().sum::<u8>(),
+                palette.bg.to_array().iter().sum::<u8>(),
+                palette.card.to_array().iter().sum::<u8>(),
+                palette.text.to_array().iter().sum::<u8>(),
+                palette.muted.to_array().iter().sum::<u8>(),
+            ),
             font_applied: String::new(),
             mode_applied: None,
             full_size: None,
@@ -1392,6 +1404,25 @@ impl App {
         }
         self.status = format!("текст сохранён ({})", candidate.source);
         self.show_search = false;
+    }
+
+    /// Перекрашивает виджеты, когда меняется палитра в настройках.
+    fn apply_visuals(&mut self, ctx: &egui::Context) {
+        let palette = crate::theme::palette();
+        let key = format!(
+            "{}|{}|{}|{}|{}",
+            palette.accent.to_array().iter().sum::<u8>(),
+            palette.bg.to_array().iter().sum::<u8>(),
+            palette.card.to_array().iter().sum::<u8>(),
+            palette.text.to_array().iter().sum::<u8>(),
+            palette.muted.to_array().iter().sum::<u8>(),
+        );
+        if self.visuals_key == key {
+            return;
+        }
+        self.visuals_key = key;
+        ctx.set_theme(egui::ThemePreference::Dark);
+        ctx.set_visuals(crate::theme::design_visuals(&palette));
     }
 
     /// Ставит выбранный в настройках шрифт, если он сменился.
@@ -2757,6 +2788,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.apply_visuals(&ctx);
         self.apply_font(&ctx);
         self.apply_mode(&ctx);
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
