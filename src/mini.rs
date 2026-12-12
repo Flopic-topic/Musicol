@@ -1,1 +1,158 @@
-//! Модуль восстанавливается после потери исходника 06.12.2026.
+//! Мини-плеер: узкое окно с обложкой, названием и управлением воспроизведением.
+
+use egui::{Align, Color32, Layout, Pos2, Rect, Sense, Ui, Vec2};
+
+use crate::app::{App, View};
+use crate::model::{format_duration, Track};
+use crate::theme::{px, Palette};
+use crate::ui::{ellipsize, icon_button, Glyph};
+
+/// Размер окна в режиме мини-плеера.
+pub const SIZE: [f32; 2] = [430.0, 176.0];
+
+/// Возвращает окно к обычному виду.
+fn expand(app: &mut App) {
+    app.config.mode = "Normal".to_string();
+    app.view = View::Songs;
+    app.mark_dirty();
+}
+
+pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let Some(track) = app.current_track().cloned() else {
+        ui.vertical_centered(|ui| {
+            ui.add_space(px(50.0));
+            ui.label(
+                egui::RichText::new("Трек не выбран")
+                    .size(px(12.0))
+                    .color(palette.muted),
+            );
+            ui.add_space(px(8.0));
+            if ui.button("Развернуть").clicked() {
+                expand(app);
+            }
+        });
+        return;
+    };
+
+    ui.add_space(px(10.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        cover(app, ui, &track, palette);
+        ui.add_space(px(10.0));
+        ui.vertical(|ui| {
+            ui.set_max_width(ui.available_width() - px(30.0));
+            ui.label(
+                egui::RichText::new(ellipsize(&track.title, px(220.0), 13.0))
+                    .size(px(13.0))
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.label(
+                egui::RichText::new(ellipsize(track.artist_or_unknown(), px(220.0), 11.0))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            if icon_button(ui, Glyph::Expand, px(13.0), false, palette).clicked() {
+                expand(app);
+            }
+        });
+    });
+
+    ui.add_space(px(8.0));
+    progress(app, ui, palette);
+    ui.add_space(px(4.0));
+    transport(app, ui, palette);
+}
+
+fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
+    let key = crate::art::track_key(track.id);
+    if track.has_art {
+        app.art.ensure(&key, Some(&track.path));
+    }
+    let side = px(72.0);
+    let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+    ui.painter().rect_filled(area, px(8.0), palette.card);
+    if let Some(texture) = app.art.get(&key) {
+        ui.painter().image(
+            texture.id(),
+            area,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    } else {
+        ui.painter()
+            .circle_filled(area.center(), px(14.0), palette.muted.gamma_multiply(0.3));
+    }
+}
+
+fn progress(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        let width = ui.available_width() - px(12.0);
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, px(14.0)), Sense::click_and_drag());
+        let line = Rect::from_center_size(rect.center(), Vec2::new(width, px(4.0)));
+        ui.painter()
+            .rect_filled(line, px(2.0), palette.muted.gamma_multiply(0.25));
+        let total = app.duration_ms.max(1) as f32;
+        let played = (app.position_ms as f32 / total).clamp(0.0, 1.0);
+        if played > 0.0 {
+            let filled = Rect::from_min_size(
+                line.min,
+                Vec2::new(line.width() * played, line.height()),
+            );
+            ui.painter().rect_filled(filled, px(2.0), palette.accent);
+        }
+        if response.clicked() || response.dragged() {
+            if let Some(position) = response.interact_pointer_pos() {
+                let fraction = ((position.x - line.left()) / line.width()).clamp(0.0, 1.0);
+                app.seek((fraction * total) as u64);
+            }
+        }
+    });
+    let time = format!(
+        "{} / {}",
+        format_duration(app.position_ms),
+        format_duration(app.duration_ms)
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        ui.label(
+            egui::RichText::new(time)
+                .size(px(10.0))
+                .color(palette.muted),
+        );
+    });
+}
+
+fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        if icon_button(ui, Glyph::Prev, px(15.0), false, palette).clicked() {
+            app.prev_track();
+        }
+        let playing = app.is_playing();
+        let glyph = if playing { Glyph::Pause } else { Glyph::Play };
+        if icon_button(ui, glyph, px(19.0), playing, palette).clicked() {
+            app.toggle_pause();
+        }
+        if icon_button(ui, Glyph::Next, px(15.0), false, palette).clicked() {
+            app.next_track();
+        }
+        ui.add_space(px(8.0));
+        ui.label(
+            egui::RichText::new("громкость")
+                .size(px(10.0))
+                .color(palette.muted),
+        );
+        let mut volume = app.volume;
+        if ui
+            .add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false))
+            .changed()
+        {
+            app.set_volume(volume);
+        }
+    });
+}

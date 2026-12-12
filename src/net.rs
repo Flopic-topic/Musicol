@@ -162,6 +162,8 @@ pub struct TrackCandidate {
     pub title: String,
     pub album: String,
     pub duration_ms: u64,
+    /// Страница трека на площадке, если она есть.
+    pub url: String,
 }
 
 /// Найденный текст песни.
@@ -527,6 +529,109 @@ pub fn best_lyrics(candidates: &[LyricsCandidate]) -> Option<LyricsCandidate> {
         .cloned()
 }
 
+/// Похожие треки: тот же исполнитель на площадках, кроме самого трека.
+pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) -> Vec<TrackCandidate> {
+    if query.artist.trim().is_empty() {
+        return Vec::new();
+    }
+    let artist_query = Query::new(&query.artist, "");
+    let found = metadata_options_for(&artist_query, sources, budget);
+    let wanted = crate::names::clean_text(&query.title).to_lowercase();
+    let wanted_artist = crate::names::clean_text(&query.artist).to_lowercase();
+    let mut result: Vec<TrackCandidate> = Vec::new();
+    for candidate in found {
+        let title = crate::names::clean_text(&candidate.title).to_lowercase();
+        if !wanted.is_empty() && title == wanted {
+            continue;
+        }
+        // Другой исполнитель — это уже не «похожий трек» этого.
+        if !artist_matches(&candidate.artist, &wanted_artist) {
+            continue;
+        }
+        if result.iter().any(|existing: &TrackCandidate| {
+            existing.title.eq_ignore_ascii_case(&candidate.title)
+                && existing.artist.eq_ignore_ascii_case(&candidate.artist)
+        }) {
+            continue;
+        }
+        result.push(candidate);
+        if result.len() >= 20 {
+            break;
+        }
+    }
+    result
+}
+
+/// Совпадает ли имя исполнителя с искомым (одно входит в другое).
+fn artist_matches(found: &str, wanted: &str) -> bool {
+    let found = crate::names::clean_text(found).to_lowercase();
+    let wanted = crate::names::clean_text(wanted).to_lowercase();
+    if found.is_empty() || wanted.is_empty() {
+        return false;
+    }
+    found.contains(&wanted) || wanted.contains(&found)
+}
+
+/// Треки из Яндекс.Музыки: нужен OAuth-токен аккаунта.
+fn yandex_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    let Some(token) = crate::cookies::load_token("yandex") else {
+        return Vec::new();
+    };
+    let text = format!("{} {}", query.artist, query.title);
+    let url = format!(
+        "https://api.music.yandex.net/search?text={}&type=track&page=0",
+        escape(text.trim())
+    );
+    let Ok(body) = browser_get(&url, Some(&format!("OAuth {}", token.trim()))) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&body) else {
+        return Vec::new();
+    };
+    yandex_tracks_json(&json, limit)
+}
+
+pub fn yandex_tracks_json(json: &Value, limit: usize) -> Vec<TrackCandidate> {
+    let Some(items) = json
+        .get("result")
+        .and_then(|result| result.get("tracks"))
+        .and_then(|tracks| tracks.get("results"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .take(limit.max(1))
+        .filter_map(|item| {
+            let title = item.get("title").and_then(Value::as_str)?;
+            let artist = item
+                .get("artists")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|artist| artist.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let album = item
+                .get("albums")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|album| album.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+            Some(TrackCandidate {
+                source: "Яндекс",
+                artist: artist.to_string(),
+                title: title.to_string(),
+                album: album.to_string(),
+                duration_ms: item.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
+                url: format!("https://music.yandex.ru/track/{id}"),
+            })
+        })
+        .collect()
+}
+
 /// Сведения о треке: Deezer, iTunes и MusicBrainz параллельно, с общим бюджетом.
 pub fn metadata_options_for(
     query: &Query,
@@ -553,6 +658,11 @@ pub fn metadata_options_for(
     if sources.musicbrainz {
         let query = query.clone();
         spawn(&sender, "MusicBrainz", move || musicbrainz_tracks(&query, 10));
+        running += 1;
+    }
+    if crate::cookies::has_token("yandex") {
+        let query = query.clone();
+        spawn(&sender, "Яндекс", move || yandex_tracks(&query, 10));
         running += 1;
     }
     if running == 0 {
@@ -631,6 +741,11 @@ pub fn deezer_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                     .and_then(Value::as_u64)
                     .unwrap_or(0)
                     * 1000,
+                url: item
+                    .get("link")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect()
@@ -674,6 +789,11 @@ pub fn itunes_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                     .get("trackTimeMillis")
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
+                url: item
+                    .get("trackViewUrl")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
             })
         })
         .collect()
@@ -720,6 +840,7 @@ pub fn musicbrainz_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                 title: title.to_string(),
                 album: album.to_string(),
                 duration_ms: item.get("length").and_then(Value::as_u64).unwrap_or(0),
+                url: String::new(),
             })
         })
         .collect()
@@ -951,14 +1072,143 @@ fn ffmpeg_available() -> bool {
 
 /// Скачивает трек и проверяет, что длительность совпала с оригиналом.
 /// Расхождение больше допуска означает, что пришёл перезалив, — файл не принимается.
-pub fn download_audio(target: &str, dir: &std::path::Path, tolerance_s: u32) -> Result<std::path::PathBuf, String> {
+/// Площадка, с которой качаем музыку.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Youtube,
+    Soundcloud,
+}
+
+impl Platform {
+    pub fn name(self) -> &'static str {
+        match self {
+            Platform::Youtube => "YouTube",
+            Platform::Soundcloud => "SoundCloud",
+        }
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        if index == 1 {
+            Platform::Soundcloud
+        } else {
+            Platform::Youtube
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Platform::Youtube => "ytsearch",
+            Platform::Soundcloud => "scsearch",
+        }
+    }
+}
+
+/// Вариант скачивания, найденный на площадке.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DownloadOption {
+    pub platform: Platform,
+    pub url: String,
+    pub title: String,
+    pub uploader: String,
+    pub duration_s: f64,
+}
+
+/// Ищет варианты на площадке через yt-dlp: один вызов, без скачивания.
+pub fn search_platform(query: &str, platform: Platform, limit: usize) -> Vec<DownloadOption> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let Ok(ytdlp) = ensure_ytdlp() else {
+        return Vec::new();
+    };
+    let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
+    let output = hidden(&ytdlp)
+        .args([
+            "--dump-single-json",
+            "--flat-playlist",
+            "--no-playlist",
+            "--no-warnings",
+            "--socket-timeout",
+            "10",
+            &target,
+        ])
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        crate::app::log_line(&format!(
+            "поиск на {}: {}",
+            platform.name(),
+            error.lines().last().unwrap_or("ошибка")
+        ));
+        return Vec::new();
+    }
+    let found = serde_json::from_slice::<Value>(&output.stdout)
+        .map(|json| parse_platform_json(&json, platform))
+        .unwrap_or_default();
+    crate::app::log_line(&format!(
+        "поиск на {}: вариантов {}",
+        platform.name(),
+        found.len()
+    ));
+    found
+}
+
+/// Разбирает ответ yt-dlp: в плоском списке есть адрес, название и длина.
+pub fn parse_platform_json(json: &Value, platform: Platform) -> Vec<DownloadOption> {
+    let entries = json
+        .get("entries")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let title = entry.get("title").and_then(Value::as_str)?.to_string();
+            let raw = entry
+                .get("webpage_url")
+                .and_then(Value::as_str)
+                .or_else(|| entry.get("url").and_then(Value::as_str))?;
+            let url = if is_link(raw) {
+                raw.to_string()
+            } else {
+                format!("https://www.youtube.com/watch?v={raw}")
+            };
+            Some(DownloadOption {
+                platform,
+                url,
+                title,
+                uploader: entry
+                    .get("uploader")
+                    .and_then(Value::as_str)
+                    .or_else(|| entry.get("channel").and_then(Value::as_str))
+                    .unwrap_or_default()
+                    .to_string(),
+                duration_s: entry
+                    .get("duration")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0),
+            })
+        })
+        .collect()
+}
+
+pub fn download_audio(
+    target: &str,
+    dir: &std::path::Path,
+    tolerance_s: u32,
+    platform: Platform,
+) -> Result<std::path::PathBuf, String> {
     let ytdlp = ensure_ytdlp()?;
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
 
     let source = if is_link(target) {
         target.trim().to_string()
     } else {
-        format!("ytsearch1:{}", target.trim())
+        format!("{}1:{}", platform.prefix(), target.trim())
     };
     let expected = source_duration(&ytdlp, &source);
     crate::app::log_line(&format!(
@@ -1167,6 +1417,70 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn live_similar_search() {
+        let query = Query::new("Ivan Dorn", "Стыцамен");
+        let started = Instant::now();
+        let found =
+            similar_options_for(&query, Sources::from_settings(&Settings::default()), SEARCH_BUDGET);
+        println!("похожих: {} за {:?}", found.len(), started.elapsed());
+        for candidate in found.iter().take(6) {
+            println!("{} · {} — {}", candidate.source, candidate.artist, candidate.title);
+        }
+        assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn similar_keeps_only_the_same_artist() {
+        assert!(artist_matches("Ivan Dorn", "ivan dorn"));
+        assert!(artist_matches("Ivan Dorn feat. Kazka", "Ivan Dorn"));
+        assert!(!artist_matches("Ivan Cornejo", "Ivan Dorn"));
+        assert!(!artist_matches("", "Ivan Dorn"));
+    }
+
+    #[test]
+    fn yandex_search_is_parsed() {
+        let json: Value = serde_json::from_str(
+            r#"{"result":{"tracks":{"results":[{"id":"123","title":"Пыль","durationMs":215000,
+                "artists":[{"name":"Кошка"}],"albums":[{"title":"Пыль"}]}]}}}"#,
+        )
+        .expect("json");
+        let list = yandex_tracks_json(&json, 5);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].artist, "Кошка");
+        assert_eq!(list[0].duration_ms, 215_000);
+        assert_eq!(list[0].url, "https://music.yandex.ru/track/123");
+    }
+
+    #[test]
+    fn platform_search_is_parsed() {
+        let json: Value = serde_json::from_str(
+            r#"{"entries":[{"title":"Кошка — Пыль","url":"dQw4","duration":215.0,
+                "uploader":"Кошка"},{"title":"Перезалив","webpage_url":"https://soundcloud.com/x/y",
+                "duration":230.0}]}"#,
+        )
+        .expect("json");
+        let found = parse_platform_json(&json, Platform::Youtube);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].url, "https://www.youtube.com/watch?v=dQw4");
+        assert_eq!(found[0].duration_s, 215.0);
+        assert_eq!(found[1].url, "https://soundcloud.com/x/y");
+        assert_eq!(found[0].platform.name(), "YouTube");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_platform_search() {
+        let started = Instant::now();
+        let found = search_platform("Кошка Пыль", Platform::Youtube, 5);
+        println!("YouTube: вариантов {} за {:?}", found.len(), started.elapsed());
+        for option in &found {
+            println!("{} — {} ({:.0} с)", option.title, option.uploader, option.duration_s);
+        }
+        assert!(!found.is_empty());
+    }
+
+    #[test]
     fn metadata_parses_musicbrainz() {
         let json: Value = serde_json::from_str(
             r#"{"recordings":[{"title":"Пыль","length":215000,
@@ -1254,7 +1568,7 @@ mod tests {
     #[ignore]
     fn live_downloads_short_audio() {
         let dir = crate::model::temp_sub("tests/download");
-        let path = download_audio("Radiohead Creep", &dir, 10).expect("скачивание");
+        let path = download_audio("Radiohead Creep", &dir, 10, Platform::Youtube).expect("скачивание");
         let duration = crate::audio::probe_ms(&path).expect("файл читается") / 1000;
         println!("скачано: {} ({duration} с)", path.display());
         assert!((200..=320).contains(&duration), "длительность {duration} с");

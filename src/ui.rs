@@ -13,7 +13,7 @@ use crate::theme::{self, px, Palette};
 
 /// Значки транспорта и панелей. Рисуются кодом, без картинок.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Glyph {
+pub(crate) enum Glyph {
     Play,
     Pause,
     Prev,
@@ -53,6 +53,11 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     let time = ui.ctx().input(|input| input.time);
     let (month, day) = theme::today_month_day();
     decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
+
+    if app.config.mode == "Mini" {
+        crate::mini::draw(app, ui, &palette);
+        return;
+    }
 
     egui::Panel::top("musicol-top")
         .frame(egui::Frame::NONE)
@@ -106,6 +111,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     eq_window(app, ui, &palette);
     search_window(app, ui, &palette);
+    similar_window(app, ui, &palette);
     download_window(app, ui, &palette);
     duplicates_window(app, ui, &palette);
 }
@@ -1768,6 +1774,9 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button("Найти трек").clicked() {
             app.search_for_current();
         }
+        if ui.button("Похожие").clicked() {
+            app.search_similar();
+        }
     });
 
     ui.add_space(px(8.0));
@@ -2154,19 +2163,113 @@ fn hint(ui: &mut Ui, text: &str, palette: &Palette) {
     );
 }
 
+fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_similar {
+        return;
+    }
+    let mut open = app.show_similar;
+    let mut download_at: Option<usize> = None;
+    egui::Window::new("Похожие треки")
+        .open(&mut open)
+        .resizable(true)
+        .default_size(Vec2::new(px(560.0), px(420.0)))
+        .show(ui.ctx(), |ui| {
+            if !app.similar_done {
+                hint(ui, "ищу…", palette);
+            } else if app.similar.is_empty() {
+                hint(
+                    ui,
+                    "не нашлось — проверьте исполнителя и вход в аккаунты",
+                    palette,
+                );
+            }
+            egui::ScrollArea::vertical()
+                .id_salt("similar-list")
+                .max_height(px(360.0))
+                .show(ui, |ui| {
+                    for (index, candidate) in app.similar.iter().enumerate() {
+                        ui.group(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{} · {}",
+                                            candidate.source, candidate.artist
+                                        ))
+                                        .size(px(11.0))
+                                        .color(palette.muted),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&candidate.title)
+                                            .size(px(12.0))
+                                            .color(palette.text),
+                                    );
+                                    let details = if candidate.album.is_empty() {
+                                        format_duration(candidate.duration_ms)
+                                    } else {
+                                        format!(
+                                            "{} · {}",
+                                            candidate.album,
+                                            format_duration(candidate.duration_ms)
+                                        )
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(ellipsize(&details, px(330.0), 10.0))
+                                            .size(px(10.0))
+                                            .color(palette.muted),
+                                    );
+                                });
+                                if ui.button("Скачать").clicked() {
+                                    download_at = Some(index);
+                                }
+                            });
+                        });
+                        ui.add_space(px(4.0));
+                    }
+                });
+        });
+    if let Some(index) = download_at {
+        if let Some(candidate) = app.similar.get(index) {
+            app.download_target = format!("{} {}", candidate.artist, candidate.title);
+            app.download_options.clear();
+            app.show_download = true;
+            app.search_download_options();
+        }
+    }
+    app.show_similar = open;
+}
+
 fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if !app.show_download {
         return;
     }
     let mut open = app.show_download;
     let mut start = false;
+    let mut search = false;
+    let mut pick: Option<usize> = None;
     egui::Window::new("Скачать трек")
         .open(&mut open)
-        .resizable(false)
-        .default_width(px(460.0))
+        .resizable(true)
+        .default_size(Vec2::new(px(520.0), px(420.0)))
         .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(px(4.0));
+                for (index, name) in ["YouTube", "SoundCloud"].iter().enumerate() {
+                    let selected = app.download_platform == index;
+                    let text = egui::RichText::new(*name).color(if selected {
+                        palette.accent
+                    } else {
+                        palette.muted
+                    });
+                    if ui.selectable_label(selected, text).clicked() {
+                        app.download_platform = index;
+                        app.download_options.clear();
+                    }
+                }
+            });
+            ui.add_space(px(4.0));
             ui.label(
-                egui::RichText::new("Ссылка на YouTube или SoundCloud, либо «исполнитель — название»")
+                egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся на выбранной площадке")
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -2177,8 +2280,15 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             );
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
+                let busy = app.downloading || app.download_searching;
                 if ui
-                    .add_enabled(!app.downloading, egui::Button::new("Скачать"))
+                    .add_enabled(!busy, egui::Button::new("Найти"))
+                    .clicked()
+                {
+                    search = true;
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Скачать по ссылке"))
                     .clicked()
                 {
                     start = true;
@@ -2197,7 +2307,65 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .color(palette.muted),
                 );
             }
+            if app.download_options.is_empty() {
+                return;
+            }
+            ui.add_space(px(8.0));
+            egui::ScrollArea::vertical()
+                .id_salt("download-options")
+                .max_height(px(300.0))
+                .show(ui, |ui| {
+                    for (index, option) in app.download_options.iter().enumerate() {
+                        ui.group(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(ellipsize(
+                                            &option.title,
+                                            px(330.0),
+                                            12.0,
+                                        ))
+                                        .size(px(12.0))
+                                        .color(palette.text),
+                                    );
+                                    let details = if option.uploader.is_empty() {
+                                        format!(
+                                            "{} · {}",
+                                            option.platform.name(),
+                                            format_duration((option.duration_s * 1000.0) as u64)
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} · {} · {}",
+                                            option.platform.name(),
+                                            option.uploader,
+                                            format_duration((option.duration_s * 1000.0) as u64)
+                                        )
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(ellipsize(&details, px(330.0), 10.0))
+                                            .size(px(10.0))
+                                            .color(palette.muted),
+                                    );
+                                });
+                                if ui
+                                    .add_enabled(!app.downloading, egui::Button::new("Скачать"))
+                                    .clicked()
+                                {
+                                    pick = Some(index);
+                                }
+                            });
+                        });
+                        ui.add_space(px(4.0));
+                    }
+                });
         });
+    if search {
+        app.search_download_options();
+    }
+    if let Some(index) = pick {
+        app.download_option(index);
+    }
     if start {
         app.start_download();
     }
@@ -2361,7 +2529,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 }
 
-fn icon_button(ui: &mut Ui, glyph: Glyph, size: f32, active: bool, palette: &Palette) -> Response {
+pub(crate) fn icon_button(ui: &mut Ui, glyph: Glyph, size: f32, active: bool, palette: &Palette) -> Response {
     let side = px(30.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(side, side), Sense::click());
     if response.hovered() {
@@ -2641,7 +2809,7 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
 }
 
 /// Обрезает текст, чтобы он не наезжал на соседнюю колонку.
-fn ellipsize(text: &str, width: f32, size: f32) -> String {
+pub(crate) fn ellipsize(text: &str, width: f32, size: f32) -> String {
     let limit = (width / (size * 0.55)).max(3.0) as usize;
     if text.chars().count() <= limit {
         return text.to_string();

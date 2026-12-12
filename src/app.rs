@@ -13,7 +13,7 @@ use crate::audio::{AudioEvent, Engine, PlaybackConfig, RgMode};
 use crate::db::Db;
 use crate::library::{ScanProgress, ScanRequest, ScanResult};
 use crate::model::{QueueItem, RepeatMode, Track};
-use crate::net::{CoverCandidate, LyricsCandidate, Sources, TrackCandidate};
+use crate::net::{CoverCandidate, DownloadOption, LyricsCandidate, Platform, Sources, TrackCandidate};
 use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
@@ -451,6 +451,10 @@ enum NetEvent {
     Tracks(i64, Vec<TrackCandidate>),
     /// Теги записаны в файл.
     MetadataApplied(i64, Result<(), String>),
+    /// Варианты для скачивания с площадки.
+    DownloadOptions(Vec<DownloadOption>),
+    /// Похожие треки для указанного трека.
+    Similar(i64, Vec<TrackCandidate>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -501,6 +505,14 @@ pub struct App {
     pub download_target: String,
     pub download_status: String,
     pub downloading: bool,
+    /// Площадка для поиска: 0 — YouTube, 1 — SoundCloud.
+    pub download_platform: usize,
+    pub download_options: Vec<DownloadOption>,
+    pub download_searching: bool,
+    pub show_similar: bool,
+    pub similar: Vec<TrackCandidate>,
+    pub similar_done: bool,
+    similar_id: Option<i64>,
     login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
     background_path: Option<String>,
@@ -508,6 +520,10 @@ pub struct App {
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
+    /// Какой режим окна уже применён: обычный или мини-плеер.
+    mode_applied: Option<bool>,
+    /// Размер окна до перехода в мини-плеер.
+    full_size: Option<egui::Vec2>,
 }
 
 impl App {
@@ -577,12 +593,21 @@ impl App {
             download_target: String::new(),
             download_status: String::new(),
             downloading: false,
+            download_platform: 0,
+            download_options: Vec::new(),
+            download_searching: false,
+            show_similar: false,
+            similar: Vec::new(),
+            similar_done: false,
+            similar_id: None,
             login_child: None,
             key_watcher: None,
             background_path: None,
             background_texture: None,
             system: None,
             hidden_to_tray: false,
+            mode_applied: None,
+            full_size: None,
         };
         app.start_key_watcher();
         app.reload();
@@ -1163,6 +1188,28 @@ impl App {
         self.show_search = false;
     }
 
+    /// Подгоняет окно под режим: мини-плеер узкий, обычный — прежнего размера.
+    fn apply_mode(&mut self, ctx: &egui::Context) {
+        let mini = self.config.mode == "Mini";
+        if self.mode_applied == Some(mini) {
+            return;
+        }
+        if mini {
+            self.full_size = ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()));
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(320.0, 120.0)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                crate::mini::SIZE[0],
+                crate::mini::SIZE[1],
+            )));
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(560.0, 400.0)));
+            if let Some(size) = self.full_size.take() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            }
+        }
+        self.mode_applied = Some(mini);
+    }
+
     /// Создаёт связь с системой при первом кадре: нужен хэндл окна.
     fn ensure_system(&mut self, frame: &eframe::Frame) {
         if self.system.is_some() {
@@ -1258,6 +1305,69 @@ impl App {
             .unwrap_or_else(|| data_dir().join("downloads"))
     }
 
+    /// Ищет похожие треки: другие записи того же исполнителя на площадках
+    /// и в аккаунте Яндекс.Музыки.
+    pub fn search_similar(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            self.status = "включите трек — похожие ищутся по нему".to_string();
+            return;
+        };
+        let query = crate::net::make_query(&track);
+        if query.artist.trim().is_empty() {
+            self.status = "у трека нет исполнителя — похожие не ищутся".to_string();
+            return;
+        }
+        let id = track.id;
+        self.similar.clear();
+        self.similar_done = false;
+        self.similar_id = Some(id);
+        self.show_similar = true;
+        let sources = Sources::from_settings(&self.config.settings);
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-similar".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let found = crate::net::similar_options_for(&query, sources, crate::net::SEARCH_BUDGET);
+                let _ = sender.send(NetEvent::Similar(id, found));
+            })
+            .ok();
+    }
+
+    /// Ищет варианты трека на выбранной площадке, ничего не скачивая.
+    pub fn search_download_options(&mut self) {
+        let query = self.download_target.trim().to_string();
+        if query.is_empty() {
+            self.download_status = "вставьте ссылку или название".to_string();
+            return;
+        }
+        if self.download_searching || self.downloading {
+            return;
+        }
+        self.download_searching = true;
+        self.download_options.clear();
+        self.download_status = "ищу варианты…".to_string();
+        let platform = Platform::from_index(self.download_platform);
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-download-search".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let found = crate::net::search_platform(&query, platform, 6);
+                let _ = sender.send(NetEvent::DownloadOptions(found));
+            })
+            .ok();
+    }
+
+    /// Скачивает вариант из списка найденного.
+    pub fn download_option(&mut self, index: usize) {
+        let Some(option) = self.download_options.get(index).cloned() else {
+            return;
+        };
+        self.download_target = option.url;
+        self.start_download();
+    }
+
     /// Скачивает трек по ссылке или запросу и добавляет его в библиотеку.
     pub fn start_download(&mut self) {
         let target = self.download_target.trim().to_string();
@@ -1272,12 +1382,13 @@ impl App {
         self.download_status = "скачиваю…".to_string();
         let dir = self.download_dir();
         let tolerance = self.config.settings.duration_tolerance_s;
+        let platform = Platform::from_index(self.download_platform);
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-download".into())
             .spawn(move || {
                 crate::app::mark_background_thread();
-                let result = crate::net::download_audio(&target, &dir, tolerance);
+                let result = crate::net::download_audio(&target, &dir, tolerance, platform);
                 let _ = sender.send(NetEvent::Downloaded(result));
             })
             .ok();
@@ -1363,6 +1474,22 @@ impl App {
                         log_line(&format!("вход: {engine} не подключён: {error}"));
                     }
                 },
+                NetEvent::Similar(id, tracks) => {
+                    if self.similar_id == Some(id) {
+                        self.similar = tracks;
+                        self.similar_done = true;
+                    }
+                }
+                NetEvent::DownloadOptions(options) => {
+                    self.download_searching = false;
+                    self.download_options = options;
+                    if self.download_options.is_empty() {
+                        self.download_status = "на площадке ничего не нашлось".to_string();
+                    } else {
+                        self.download_status =
+                            format!("нашлось вариантов: {}", self.download_options.len());
+                    }
+                }
                 NetEvent::Downloaded(result) => {
                     self.downloading = false;
                     match result {
@@ -1926,6 +2053,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.apply_mode(&ctx);
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
             // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
