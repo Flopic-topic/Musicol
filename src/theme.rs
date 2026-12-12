@@ -49,6 +49,8 @@ pub struct Settings {
     pub auto_lyrics: bool,
     /// Когда очередь кончилась, продолжать похожими из библиотеки.
     pub smart_queue: bool,
+    /// Кроссфейд между треками, мс: 0 — выключен.
+    pub crossfade_ms: u32,
     pub click_plays: bool,
     pub bg_fps_limit: u32,
     pub fps_limit: u32,
@@ -130,6 +132,7 @@ impl Default for Settings {
             text_scale: 1.0,
             auto_lyrics: default_true(),
             smart_queue: false,
+            crossfade_ms: 0,
             click_plays: default_true(),
             bg_fps_limit: 15,
             fps_limit: 0,

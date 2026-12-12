@@ -541,6 +541,8 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    /// До какого момента идёт кроссфейд: в это время новый трек не трогаем.
+    crossfade_until: Option<Instant>,
     /// Сколько треков уже прошло дооформление и сколько всего намечено.
     pub repair_done: usize,
     pub repair_total: usize,
@@ -651,6 +653,7 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            crossfade_until: None,
             repair_done: 0,
             repair_total: 0,
             repairing: false,
@@ -2400,6 +2403,52 @@ impl App {
         }
     }
 
+    /// Плавная смена трека за несколько секунд до конца, если она включена.
+    fn maybe_crossfade(&mut self) {
+        let fade_ms = self.config.settings.crossfade_ms;
+        if fade_ms == 0 || self.duration_ms == 0 || !self.is_playing() {
+            return;
+        }
+        if self.crossfade_until.is_some_and(|until| Instant::now() < until) {
+            return;
+        }
+        let remaining = self.duration_ms.saturating_sub(self.position_ms);
+        if remaining > fade_ms as u64 || remaining < 300 {
+            return;
+        }
+        let Some(next) = self.queue.advance(self.config.repeat) else {
+            return;
+        };
+        let _ = next;
+        let Some(item) = self.queue.current().cloned() else {
+            return;
+        };
+        if self.track_index.get(&item.track_id).is_none() {
+            return;
+        }
+        self.playlist_pin = self.resolve_playlist_pin(item.track_id);
+        let config = self.play_config();
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        if !engine.crossfade(&item, &config, fade_ms) {
+            return;
+        }
+        self.crossfade_until = Some(Instant::now() + Duration::from_millis(fade_ms as u64));
+        self.playing = Some(item.track_id);
+        self.duration_ms = item.duration_ms;
+        self.position_ms = 0;
+        self.karaoke_line = None;
+        if let Some(db) = self.db.as_ref() {
+            db.mark_played(item.track_id);
+        }
+        log_line(&format!(
+            "кроссфейд {} мс на «{}»",
+            fade_ms, item.title
+        ));
+        self.ensure_lyrics(item.track_id);
+    }
+
     fn poll_engine(&mut self) {
         let Some(engine) = self.engine.as_mut() else {
             return;
@@ -2425,6 +2474,7 @@ impl App {
         }
         if has_source {
             self.position_ms = position.min(self.duration_ms.max(1));
+            self.maybe_crossfade();
         }
         if let Some(message) = failure {
             self.status = message;

@@ -658,6 +658,57 @@ impl Engine {
         true
     }
 
+    /// Мягко меняет трек: новый входит со своей огибающей, старый гаснет и
+    /// останавливается. Оба звучат одновременно, поэтому стык не слышно.
+    pub fn crossfade(
+        &mut self,
+        item: &QueueItem,
+        config: &PlaybackConfig,
+        fade_ms: u32,
+    ) -> bool {
+        let fade_ms = fade_ms.clamp(100, 15_000);
+        let mut fade_config = config.clone();
+        fade_config.fade_ms = fade_ms;
+        let frames = Arc::new(AtomicU64::new(0));
+        let Some(source) = TrackSource::open(
+            item,
+            0,
+            &fade_config,
+            self.rate,
+            self.channels as usize,
+            frames.clone(),
+            self.sender.clone(),
+        ) else {
+            return false;
+        };
+        let next = Player::connect_new(self.sink.mixer());
+        next.append(source);
+        next.set_volume(self.effective_volume());
+        next.play();
+
+        self.overlay.clear();
+        let old = std::mem::replace(&mut self.player, next);
+        let level = self.effective_volume();
+        let fade = Duration::from_millis(fade_ms as u64);
+        std::thread::Builder::new()
+            .name("musicol-crossfade".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let steps = 24u32;
+                for step in 1..=steps {
+                    old.set_volume(level * (1.0 - step as f32 / steps as f32));
+                    std::thread::sleep(fade / steps);
+                }
+                old.stop();
+            })
+            .ok();
+
+        self.frames = frames;
+        self.start_ms = 0;
+        self.current = Some(item.track_id);
+        true
+    }
+
     /// Отрывок для окна поиска: играет в основном плеере и гаснет сам.
     pub fn play_preview(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig) -> bool {
         self.frames = Arc::new(AtomicU64::new(0));
@@ -912,6 +963,32 @@ pub(crate) mod tests {
             }
         }
         assert!(peak > 0.2, "пик после разгона {peak}");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_crossfade_switches_track() {
+        let first = tone("cross_a.wav", 2.0);
+        let second = tone("cross_b.wav", 2.0);
+        let mut engine = Engine::start(120).expect("устройство вывода");
+        let mut item_a = test_item(&first);
+        item_a.track_id = 1;
+        let mut item_b = test_item(&second);
+        item_b.track_id = 2;
+        let config = PlaybackConfig {
+            fade_ms: 300,
+            ..PlaybackConfig::default()
+        };
+        assert!(engine.play(&item_a, 0, &config), "первый трек стартует");
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(engine.current(), Some(1));
+        assert!(engine.crossfade(&item_b, &config, 600), "кроссфейд запускается");
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(engine.current(), Some(2));
+        let position = engine.position_ms();
+        println!("позиция нового трека после кроссфейда: {position} мс");
+        assert!(position > 200, "новый трек реально звучит");
+        assert!(engine.has_source());
     }
 
     #[test]

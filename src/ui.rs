@@ -1454,6 +1454,18 @@ fn section_player(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        ui.label("Кроссфейд между треками, мс");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.crossfade_ms, 0..=8000))
+            .changed();
+    });
+    caption(
+        ui,
+        "0 — обычная смена, 3000–6000 — следующий трек входит до конца предыдущего",
+        palette,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
         if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
             if let View::PlaylistDetail(id) = app.view {
                 app.pin_playlist_settings(id);
