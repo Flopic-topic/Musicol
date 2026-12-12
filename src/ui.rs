@@ -2138,11 +2138,16 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
         ui.add_space(px(8.0));
         let mut volume = app.volume;
+        // Полоса громкости крупнее: клик по любому месту сразу ставит уровень,
+        // и тянуть курсором можно, не целясь в тонкую линию.
+        ui.style_mut().spacing.slider_width = px(120.0);
         let slider = ui.add_sized(
-            Vec2::new(px(90.0), px(20.0)),
-            egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false),
+            Vec2::new(px(128.0), px(28.0)),
+            egui::Slider::new(&mut volume, 0.0..=1.0)
+                .show_value(false)
+                .trailing_fill(true),
         );
-        if slider.changed() {
+        if slider.changed() || slider.drag_stopped() || slider.clicked() {
             app.set_volume(volume);
         }
         let _ = settings;
