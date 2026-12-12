@@ -33,6 +33,8 @@ enum Glyph {
     Expand,
     Disc,
     Mic,
+    List,
+    User,
     Note,
 }
 
@@ -291,12 +293,12 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn sidebar(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(8.0));
     let items: [(View, Glyph, &str); 7] = [
-        (View::Queue, Glyph::Note, "Очередь"),
+        (View::Queue, Glyph::List, "Очередь"),
         (View::Songs, Glyph::Note, "Все треки"),
         (View::Favorites, Glyph::Heart, "Избранное"),
         (View::Folders, Glyph::Folder, "Папки"),
-        (View::Albums, Glyph::Note, "Альбомы"),
-        (View::Artists, Glyph::Note, "Исполнители"),
+        (View::Albums, Glyph::Disc, "Альбомы"),
+        (View::Artists, Glyph::User, "Исполнители"),
         (View::Playlists, Glyph::Plus, "Плейлисты"),
     ];
     for (view, glyph, label) in items {
@@ -360,7 +362,7 @@ fn page_header(app: &App, ui: &mut Ui, palette: &Palette) {
         ui.add_space(px(16.0));
         ui.label(
             egui::RichText::new(app.view.title())
-                .size(px(22.0))
+                .size(px(23.0))
                 .strong()
                 .color(palette.text),
         );
@@ -1019,6 +1021,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
                             .changed();
                     });
+                    caption(ui, "меньше — отзывчивее, больше — устойчивее при нагрузке", palette);
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));
                         ui.label("ReplayGain");
@@ -1142,6 +1145,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .add(egui::Slider::new(&mut settings.duration_tolerance_s, 1..=30))
                             .changed();
                     });
+                    caption(ui, "если скачанный трек длиннее или короче — он отклоняется", palette);
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));
                         ui.label("Папка загрузок");
@@ -1507,7 +1511,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.set_max_width(ui.available_width() - px(30.0));
             ui.label(
                 egui::RichText::new(&track.title)
-                    .size(px(16.0))
+                    .size(px(18.0))
                     .strong()
                     .color(palette.text),
             );
@@ -1581,6 +1585,17 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
 }
 
+fn caption(ui: &mut Ui, text: &str, palette: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new(text)
+                .size(px(10.5))
+                .color(palette.muted.gamma_multiply(0.9)),
+        );
+    });
+}
+
 fn settings_card(ui: &mut Ui, palette: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
     ui.add_space(px(10.0));
     egui::Frame::NONE
@@ -1597,6 +1612,24 @@ fn settings_card(ui: &mut Ui, palette: &Palette, title: &str, body: impl FnOnce(
             ui.add_space(px(6.0));
             body(ui);
         });
+}
+
+/// Тонкая шкала прогресса под информацией о треке.
+fn progress_line(app: &App, ui: &mut Ui, palette: &Palette) {
+    let width = ui.available_width() - px(32.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(10.0)), Sense::hover());
+    let track_rect = Rect::from_center_size(rect.center(), Vec2::new(width, px(3.0)));
+    ui.painter()
+        .rect_filled(track_rect, px(2.0), palette.muted.gamma_multiply(0.25));
+    let total = app.duration_ms.max(1) as f32;
+    let played = (app.position_ms as f32 / total).clamp(0.0, 1.0);
+    if played > 0.0 {
+        let filled = Rect::from_min_size(
+            track_rect.min,
+            Vec2::new(track_rect.width() * played, track_rect.height()),
+        );
+        ui.painter().rect_filled(filled, px(2.0), palette.accent);
+    }
 }
 
 fn rounded_divider(ui: &mut Ui, palette: &Palette) {
@@ -2185,6 +2218,35 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::List => {
+            for index in 0..3 {
+                let y = center.y - half * 0.6 + index as f32 * half * 0.6;
+                painter.circle_filled(Pos2::new(center.x - half * 0.75, y), size * 0.09, color);
+                painter.line_segment(
+                    [
+                        Pos2::new(center.x - half * 0.45, y),
+                        Pos2::new(center.x + half * 0.85, y),
+                    ],
+                    Stroke::new(stroke.width * 0.8, color),
+                );
+            }
+        }
+        Glyph::User => {
+            painter.circle_stroke(
+                Pos2::new(center.x, center.y - half * 0.35),
+                half * 0.42,
+                stroke,
+            );
+            painter.add(egui::Shape::line(
+                vec![
+                    Pos2::new(center.x - half * 0.75, center.y + half * 0.85),
+                    Pos2::new(center.x - half * 0.35, center.y + half * 0.2),
+                    Pos2::new(center.x + half * 0.35, center.y + half * 0.2),
+                    Pos2::new(center.x + half * 0.75, center.y + half * 0.85),
+                ],
+                stroke,
+            ));
         }
         Glyph::Mic => {
             painter.circle_stroke(
