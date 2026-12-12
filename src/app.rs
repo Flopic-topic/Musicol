@@ -1565,13 +1565,12 @@ impl App {
         self.download_searching = true;
         self.download_options.clear();
         self.download_status = "ищу варианты…".to_string();
-        let platform = Platform::from_index(self.download_platform);
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-download-search".into())
             .spawn(move || {
                 crate::app::mark_background_thread();
-                let found = crate::net::search_platform(&query, platform, 6);
+                let found = crate::net::search_platform_all(&query, 6, Duration::from_secs(20));
                 let _ = sender.send(NetEvent::DownloadOptions(found));
             })
             .ok();

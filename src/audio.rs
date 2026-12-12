@@ -796,9 +796,15 @@ pub(crate) fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::R
 }
 
 #[cfg(test)]
-mod tests {
+#[cfg(test)]
+pub(crate) mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Синус в WAV для проверок сети: тот же файл, что пишут тесты звука.
+    pub(crate) fn write_sine(path: &Path, seconds: f32) {
+        write_sine_wav(path, seconds, 44_100).expect("wav пишется");
+    }
 
     fn test_item(path: &Path) -> QueueItem {
         QueueItem {

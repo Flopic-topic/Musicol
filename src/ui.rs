@@ -628,9 +628,10 @@ fn track_row(
     let font = egui::FontId::proportional(px(13.0));
 
     if let Some(left) = layout.left_of("cover") {
-        let side = (row_height * 0.62).clamp(px(16.0), px(38.0));
+        let side = (row_height * 0.66).clamp(px(18.0), px(40.0));
+        let column = layout.width_of("cover").unwrap_or(side);
         let cover_rect = Rect::from_center_size(
-            Pos2::new(rect.left() + left + side * 0.5 + px(2.0), rect.center().y),
+            Pos2::new(rect.left() + left + column * 0.5, rect.center().y),
             Vec2::splat(side),
         );
         match cover {
@@ -2087,37 +2088,35 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     ui.add_space(px(8.0));
     rounded_divider(ui, palette);
-    ui.add_space(px(6.0));
-
-    let raw = track.lyrics.clone().unwrap_or_default();
-    if raw.trim().is_empty() {
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        let has_lyrics = track
+            .lyrics
+            .as_deref()
+            .map(|text| !text.trim().is_empty())
+            .unwrap_or(false);
+        let label = if app.karaoke {
+            "Скрыть текст"
+        } else {
+            "Текст песни"
+        };
+        if ui.button(label).clicked() {
+            app.karaoke = !app.karaoke;
+        }
+        if !has_lyrics {
             ui.label(
-                egui::RichText::new("Текста пока нет")
-                    .size(px(12.0))
+                egui::RichText::new("текста пока нет")
+                    .size(px(11.0))
                     .color(palette.muted),
             );
-        });
-        return;
-    }
-    let doc = crate::lyrics::LyricsDoc::parse(&raw);
-    let current = doc.line_at(app.position_ms);
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.add_space(px(4.0));
-            if doc.is_synced() {
-                for (index, (_, text)) in doc.synced.iter().enumerate() {
-                    let active = current == Some(index);
-                    lyric_line(ui, text, active, palette);
-                }
-            } else {
-                for text in doc.plain.lines() {
-                    lyric_line(ui, text, false, palette);
-                }
-            }
-        });
+        }
+    });
+    caption(
+        ui,
+        "текст открывается на центральном экране, с подсветкой по ходу песни",
+        palette,
+    );
 }
 
 fn caption(ui: &mut Ui, text: &str, palette: &Palette) {
@@ -2585,24 +2584,8 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .resizable(true)
         .default_size(Vec2::new(px(520.0), px(420.0)))
         .show(ui.ctx(), |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(px(4.0));
-                for (index, name) in ["YouTube", "SoundCloud"].iter().enumerate() {
-                    let selected = app.download_platform == index;
-                    let text = egui::RichText::new(*name).color(if selected {
-                        palette.accent
-                    } else {
-                        palette.muted
-                    });
-                    if ui.selectable_label(selected, text).clicked() {
-                        app.download_platform = index;
-                        app.download_options.clear();
-                    }
-                }
-            });
-            ui.add_space(px(4.0));
             ui.label(
-                egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся на выбранной площадке")
+                egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
                     .size(px(11.0))
                     .color(palette.muted),
             );

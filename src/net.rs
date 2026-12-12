@@ -31,6 +31,8 @@ const BROWSER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 pub struct Query {
     pub artist: String,
     pub title: String,
+    /// Длительность трека: по ней отсеиваются чужие варианты текста.
+    pub duration_ms: u64,
 }
 
 impl Query {
@@ -38,6 +40,14 @@ impl Query {
         Self {
             artist: crate::names::clean_text(artist),
             title: tidy_title(title),
+            duration_ms: 0,
+        }
+    }
+
+    pub fn with_duration(artist: &str, title: &str, duration_ms: u64) -> Self {
+        Self {
+            duration_ms,
+            ..Self::new(artist, title)
         }
     }
 
@@ -74,7 +84,7 @@ pub fn make_query(track: &Track) -> Query {
             title = parts.title;
         }
     }
-    Query::new(&artist, &title)
+    Query::with_duration(&artist, &title, track.duration_ms)
 }
 
 /// Убирает из названия всё, что мешает поиску.
@@ -973,6 +983,23 @@ pub fn musicbrainz_tracks_json(json: &Value) -> Vec<TrackCandidate> {
 }
 
 pub fn lrclib_lyrics(query: &Query) -> Option<String> {
+    if query.artist.trim().is_empty() || query.title.trim().is_empty() {
+        return None;
+    }
+    // Точное совпадение по длительности — самый надёжный путь.
+    if query.duration_ms > 0 {
+        let url = format!(
+            "https://lrclib.net/api/get?artist_name={}&track_name={}&duration={}",
+            escape(&query.artist),
+            escape(&query.title),
+            query.duration_ms / 1000
+        );
+        if let Some(json) = fetch_json(&url) {
+            if let Some(text) = lrclib_pick(&[json], query, 15.0) {
+                return Some(text);
+            }
+        }
+    }
     let url = format!(
         "https://lrclib.net/api/search?track_name={}&artist_name={}",
         escape(&query.title),
@@ -980,10 +1007,76 @@ pub fn lrclib_lyrics(query: &Query) -> Option<String> {
     );
     let json = fetch_json(&url)?;
     let items = json.as_array()?;
-    let first = items.first()?;
-    let synced = first.get("syncedLyrics").and_then(Value::as_str);
-    let plain = first.get("plainLyrics").and_then(Value::as_str);
-    synced.or(plain).map(|text| text.to_string())
+    lrclib_pick(items, query, 12.0)
+}
+
+/// Выбирает текст, который действительно относится к треку: автор и название
+/// должны совпасть, а длительность — не расходиться больше допуска.
+pub fn lrclib_pick(items: &[Value], query: &Query, tolerance_s: f64) -> Option<String> {
+    let mut best: Option<(u8, bool, f64, String)> = None;
+    for item in items.iter().take(10) {
+        let artist = item
+            .get("artistName")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let title = item.get("trackName").and_then(Value::as_str).unwrap_or_default();
+        let duration = item.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+        if !title_matches(title, &query.title) {
+            continue;
+        }
+        let artist_ok = query.artist.trim().is_empty() || artist_matches(artist, &query.artist);
+        let known = query.duration_ms > 0 && duration > 0.0;
+        let diff = if known {
+            (duration - query.duration_ms as f64 / 1000.0).abs()
+        } else {
+            f64::MAX
+        };
+        // Совпал автор и длина — это точно он. Совпала только длина до двух секунд —
+        // значит, скорее всего, тот же трек, просто автор записан иначе.
+        // Длительность неизвестна — доверяем автору и названию.
+        let strong = artist_ok && (!known || diff <= tolerance_s);
+        let same_length = known && diff <= 2.0;
+        if !strong && !same_length {
+            continue;
+        }
+        let rank = u8::from(strong) * 2 + u8::from(artist_ok);
+        let text = item
+            .get("syncedLyrics")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .or_else(|| {
+                item.get("plainLyrics")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.trim().is_empty())
+            });
+        let Some(text) = text else {
+            continue;
+        };
+        let synced = text.lines().any(|line| line.trim_start().starts_with('['));
+        let better = match &best {
+            None => true,
+            Some((best_rank, best_synced, best_diff, _)) => {
+                rank > *best_rank
+                    || (rank == *best_rank
+                        && ((synced && !*best_synced)
+                            || (synced == *best_synced && diff < *best_diff)))
+            }
+        };
+        if better {
+            best = Some((rank, synced, diff, text.to_string()));
+        }
+    }
+    best.map(|(_, _, _, text)| text)
+}
+
+/// Совпадают ли названия с точностью до очистки.
+fn title_matches(found: &str, wanted: &str) -> bool {
+    let found = crate::names::clean_text(found).to_lowercase();
+    let wanted = crate::names::clean_text(wanted).to_lowercase();
+    if found.is_empty() || wanted.is_empty() {
+        return false;
+    }
+    found == wanted || found.contains(&wanted) || wanted.contains(&found)
 }
 
 pub fn ovh_lyrics(query: &Query) -> Option<String> {
@@ -1239,6 +1332,195 @@ pub struct DownloadOption {
     pub duration_s: f64,
 }
 
+/// Почему-то найденный трек так назван: убираем канал и служебные хвосты.
+pub fn clean_channel(value: &str) -> String {
+    let mut text = value.trim().to_string();
+    for suffix in [" - Topic", " Topic", "VEVO", " Official", " Official Audio"] {
+        if let Some(stripped) = text.strip_suffix(suffix) {
+            text = stripped.trim().to_string();
+        }
+    }
+    text
+}
+
+/// Что известно о выбранном ролике на площадке.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaInfo {
+    pub title: String,
+    pub artist: String,
+    pub thumbnail: Option<String>,
+}
+
+pub fn media_info_json(json: &Value) -> Option<MediaInfo> {
+    let item = match json.get("entries").and_then(Value::as_array) {
+        Some(entries) => entries.first()?,
+        None => json,
+    };
+    let title = item.get("title").and_then(Value::as_str)?.to_string();
+    let artist = item
+        .get("uploader")
+        .and_then(Value::as_str)
+        .or_else(|| item.get("channel").and_then(Value::as_str))
+        .or_else(|| item.get("artists").and_then(Value::as_array).and_then(|list| list.first()).and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_string();
+    let thumbnail = item
+        .get("thumbnails")
+        .and_then(Value::as_array)
+        .and_then(|list| {
+            let mut best: Option<(bool, u64, String)> = None;
+            for entry in list {
+                let Some(url) = entry.get("url").and_then(Value::as_str) else {
+                    continue;
+                };
+                // Контейнеры тегов дружат с jpg и png, webp лучше не писать.
+                let common = url.ends_with(".jpg") || url.ends_with(".jpeg") || url.ends_with(".png");
+                let width = entry.get("width").and_then(Value::as_u64).unwrap_or(0);
+                let better = match &best {
+                    None => true,
+                    Some((best_common, best_width, _)) => {
+                        (common && !best_common) || (common == *best_common && width > *best_width)
+                    }
+                };
+                if better {
+                    best = Some((common, width, url.to_string()));
+                }
+            }
+            best.map(|(_, _, url)| url)
+        })
+        .or_else(|| {
+            item.get("thumbnail")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    Some(MediaInfo {
+        title,
+        artist: clean_channel(&artist),
+        thumbnail,
+    })
+}
+
+/// Сведения о ролике через yt-dlp: название, канал и адрес превью.
+pub fn media_info(source: &str) -> Option<MediaInfo> {
+    let ytdlp = ensure_ytdlp().ok()?;
+    let output = hidden(&ytdlp)
+        .args([
+            "--dump-single-json",
+            "--no-warnings",
+            "--no-playlist",
+            "--socket-timeout",
+            "10",
+            source,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let json = serde_json::from_slice::<Value>(&output.stdout).ok()?;
+    media_info_json(&json)
+}
+
+/// Записывает в скачанный файл название, автора и обложку с площадки.
+pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
+    let Some(info) = media_info(source) else {
+        crate::app::log_line("скачивание: сведения о ролике не получены");
+        return;
+    };
+    let parts = crate::names::parse(&info.title);
+    let title = if parts.title.trim().is_empty() {
+        info.title.clone()
+    } else {
+        parts.title.trim().to_string()
+    };
+    let artist = if parts.artist.trim().is_empty() {
+        info.artist.clone()
+    } else {
+        parts.artist.trim().to_string()
+    };
+    let cover = info
+        .thumbnail
+        .as_deref()
+        .and_then(download_bytes)
+        .filter(|bytes| bytes.len() > 1024);
+    let edit = crate::tags::TagEdit {
+        title: Some(title.clone()),
+        artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
+        cover: cover.clone(),
+        ..Default::default()
+    };
+    match crate::tags::write_tags(path, &edit) {
+        Ok(report) => crate::app::log_line(&format!(
+            "скачивание: теги записаны («{artist} — {title}», обложка {})",
+            if report.cover_saved { "есть" } else { "нет" }
+        )),
+        Err(error) => crate::app::log_line(&format!("скачивание: теги не записались: {error}")),
+    }
+}
+
+/// Ищет варианты сразу на YouTube и SoundCloud: площадки не мешают друг другу.
+pub fn search_platform_all(query: &str, limit: usize, budget: Duration) -> Vec<DownloadOption> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let (sender, receiver) = channel();
+    let started = Instant::now();
+    let mut running = 0;
+    for platform in [Platform::Youtube, Platform::Soundcloud] {
+        let sender = sender.clone();
+        let query = query.to_string();
+        std::thread::Builder::new()
+            .name(match platform {
+                Platform::Youtube => "musicol-search-yt".to_string(),
+                Platform::Soundcloud => "musicol-search-sc".to_string(),
+            })
+            .spawn(move || {
+                let found = search_platform(&query, platform, limit);
+                let _ = sender.send(found);
+            })
+            .ok();
+        running += 1;
+    }
+    let mut youtube: Vec<DownloadOption> = Vec::new();
+    let mut soundcloud: Vec<DownloadOption> = Vec::new();
+    while running > 0 {
+        let left = budget.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(left.min(Duration::from_millis(200))) {
+            Ok(list) => {
+                running -= 1;
+                for option in list {
+                    match option.platform {
+                        Platform::Youtube => {
+                            if !youtube.iter().any(|existing| existing.url == option.url) {
+                                youtube.push(option);
+                            }
+                        }
+                        Platform::Soundcloud => {
+                            if !soundcloud.iter().any(|existing| existing.url == option.url) {
+                                soundcloud.push(option);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    crate::app::log_line(&format!(
+        "поиск скачивания: YouTube {}, SoundCloud {} за {} мс",
+        youtube.len(),
+        soundcloud.len(),
+        started.elapsed().as_millis()
+    ));
+    youtube.extend(soundcloud);
+    youtube
+}
+
 /// Треки чужого плейлиста по ссылке: SoundCloud set или плейлист YouTube.
 pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     let url = url.trim();
@@ -1437,6 +1719,7 @@ pub fn download_audio(
             ));
         }
     }
+    embed_download_metadata(&path, &source);
     crate::app::log_line(&format!(
         "скачивание: готово {} ({actual:.0} с)",
         path.display()
@@ -1659,6 +1942,60 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].title, "Второй");
         assert_eq!(found[0].platform.name(), "SoundCloud");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_media_info_and_embed() {
+        let info = media_info("ytsearch1:envel кошка").expect("сведения о ролике");
+        println!("ролик: «{}» / {}", info.title, info.artist);
+        println!("превью: {:?}", info.thumbnail);
+        assert!(!info.title.trim().is_empty());
+        assert!(info.thumbnail.is_some());
+
+        let dir = crate::model::temp_sub("tests/embed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("check.wav");
+        let _ = std::fs::remove_file(&path);
+        crate::audio::tests::write_sine(&path, 1.0);
+        embed_download_metadata(&path, "ytsearch1:envel кошка");
+        let track = crate::library::read_meta(&path).expect("метаданные читаются");
+        println!("после записи: «{}» / {}, обложка {}", track.title, track.artist, track.has_art);
+        assert!(!track.title.trim().is_empty());
+        assert!(track.has_art, "обложка должна записаться");
+    }
+
+    #[test]
+    fn текст_берётся_только_для_своего_трека() {
+        let items: Vec<Value> = serde_json::from_str(
+            r#"[{"trackName":"Кошка","artistName":"Собака","duration":215.0,"plainLyrics":"чужой"},
+                {"trackName":"Кошка","artistName":"envel","duration":400.0,"plainLyrics":"длинный"},
+                {"trackName":"Кошка","artistName":"envel","duration":212.0,"plainLyrics":"свой"},
+                {"trackName":"Кошка","artistName":"envel","duration":213.0,"syncedLyrics":"[00:10.00]синхрон"}]"#,
+        )
+        .expect("json");
+        let query = Query::with_duration("envel", "Кошка", 215_000);
+        let picked = lrclib_pick(&items, &query, 12.0).expect("текст");
+        assert_eq!(picked, "[00:10.00]синхрон");
+        // Другая длина и другой автор — чужой текст, не берём.
+        let other = Query::with_duration("Некто", "Кошка", 300_000);
+        assert!(lrclib_pick(&items, &other, 12.0).is_none());
+        // Автор записан иначе, но длина та же — это тот же трек.
+        let same = Query::with_duration("Собака", "Кошка", 215_000);
+        assert_eq!(lrclib_pick(&items, &same, 12.0).as_deref(), Some("чужой"));
+    }
+
+    #[test]
+    fn сведения_о_ролике_берут_лучшее_превью() {
+        let json: Value = serde_json::from_str(
+            r#"{"title":"envel — кошка","uploader":"envel - Topic",
+                "thumbnails":[{"url":"small.jpg","width":120},{"url":"big.jpg","width":1280}]}"#,
+        )
+        .expect("json");
+        let info = media_info_json(&json).expect("сведения");
+        assert_eq!(info.artist, "envel");
+        assert_eq!(info.thumbnail.as_deref(), Some("big.jpg"));
+        assert_eq!(clean_channel("Кошка Music VEVO"), "Кошка Music");
     }
 
     #[test]
