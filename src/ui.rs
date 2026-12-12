@@ -162,18 +162,6 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .default_size(px(settings.transport_height.clamp(108.0, 120.0)))
         .size_range(px(104.0)..=px(200.0))
         .show(ui, |ui| transport(app, ui, &palette));
-    // Если под панелью осталась щель до края окна, закрашиваем её тем же цветом.
-    let panel_bottom = bottom.response.rect.bottom();
-    if area.bottom() - panel_bottom > 0.5 {
-        ui.painter().rect_filled(
-            Rect::from_min_max(
-                Pos2::new(area.left(), panel_bottom),
-                Pos2::new(area.right(), area.bottom()),
-            ),
-            0.0,
-            theme::translucent(10, 18, 16, 246),
-        );
-    }
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
         app.config.settings.transport_height = transport_height;
@@ -586,7 +574,7 @@ fn sidebar(app: &mut App, ui: &mut Ui, palette: &Palette) {
     child.painter().rect_filled(
         rect,
         radius,
-        theme::translucent(10, 18, 16, 235),
+        theme::translucent(10, 18, 16, 150),
     );
     child.add_space(px(6.0));
     egui::ScrollArea::vertical()
@@ -638,7 +626,7 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
     if active {
         // Тонкая зелёная линия по левому краю активного пункта.
         let line = Rect::from_min_size(
-            Pos2::new(pill.left() + px(12.0), pill.top() + px(9.0)),
+            Pos2::new(pill.left() + px(11.0), pill.top() + px(9.0)),
             Vec2::new(px(3.0), pill.height() - px(18.0)),
         );
         ui.painter().rect_filled(line, px(2.0), palette.accent);
@@ -723,11 +711,7 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     let mut chosen = current;
                     egui::ComboBox::from_id_salt("sort-key")
                         .selected_text(
-                            egui::RichText::new(format!(
-                                "{} {}",
-                                current.name(),
-                                if descending { "↓" } else { "↑" }
-                            ))
+                            egui::RichText::new(current.name())
                             .size(px(11.5))
                             .color(palette.text),
                         )
@@ -4065,15 +4049,9 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
-    // Подложка на всю панель: у самого низа окна не остаётся полоски фона.
-    ui.painter().rect_filled(
-        ui.max_rect(),
-        0.0,
-        theme::translucent(10, 18, 16, 246),
-    );
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), 0.0, px(10.0), true, 246, 26, |ui| {
+    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), true, 208, 26, |ui| {
         transport_body(app, ui, palette)
     });
 }
