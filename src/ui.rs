@@ -998,6 +998,11 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(px(4.0));
+            let titles = [
+                "Оформление", "Плеер", "Интерфейс", "Источники", "Фон", "Клавиши", "Аккаунты", "Система",
+            ];
+            let title = titles.get(app.settings_tab).copied().unwrap_or("Настройки");
+            settings_card(ui, palette, title, |ui| {
             match app.settings_tab {
                 0 => {
                     color_row(ui, "Акцент", &mut settings.accent, &mut changed);
@@ -1429,6 +1434,8 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     });
                 }
             }
+            ui.add_space(px(4.0));
+            });
             ui.add_space(px(16.0));
         });
 
@@ -1571,6 +1578,24 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     lyric_line(ui, text, false, palette);
                 }
             }
+        });
+}
+
+fn settings_card(ui: &mut Ui, palette: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {
+    ui.add_space(px(10.0));
+    egui::Frame::NONE
+        .fill(palette.card.gamma_multiply(0.85))
+        .corner_radius(px(theme::settings().radius as f32 + 2.0))
+        .inner_margin(egui::Margin::symmetric(px(14.0) as i8, px(10.0) as i8))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(title)
+                    .size(px(11.0))
+                    .strong()
+                    .color(palette.muted),
+            );
+            ui.add_space(px(6.0));
+            body(ui);
         });
 }
 
