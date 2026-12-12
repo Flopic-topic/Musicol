@@ -1495,7 +1495,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             };
             settings_card(ui, palette, &title, |ui| {
                 match app.settings_tab {
-                    0 => section_appearance(ui, palette, page, &mut settings, &mut changed),
+                    0 => section_appearance(app, ui, palette, page, &mut settings, &mut changed),
                     1 => section_player(app, ui, palette, &mut settings, &mut changed),
                     2 => section_interface(ui, palette, &mut settings, &mut changed),
                     3 => section_library(app, ui, palette, &mut settings, &mut changed),
@@ -1515,6 +1515,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
 /// Оформление: «Цвета» — готовые стили и палитра, «Фон» — градиент, картинка и украшения.
 fn section_appearance(
+    app: &mut App,
     ui: &mut Ui,
     palette: &Palette,
     page: usize,
@@ -1639,22 +1640,47 @@ fn section_appearance(
         settings.gradient_colors = colors;
     }
 
-    // Предпросмотр прямо здесь: видно, что получится на фоне.
+    // Предпросмотр прямо здесь: картинка со скруглением, как будет на фоне.
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         let width = (ui.available_width() - px(24.0)).max(px(120.0));
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(56.0)), Sense::hover());
         ui.painter().rect_filled(rect, px(10.0), palette.bg);
-        let stops = gradient_stops(settings);
-        let painter = ui.painter().with_clip_rect(rect);
-        decor::paint_gradient(
-            &painter,
-            rect,
+        let stops: Vec<(Color32, f32)> = gradient_stops(settings)
+            .into_iter()
+            .map(|(color, position)| {
+                (
+                    palette
+                        .bg
+                        .lerp_to_gamma(color, settings.gradient_strength.max(0.35)),
+                    position,
+                )
+            })
+            .collect();
+        let scale = ui.ctx().pixels_per_point().max(1.0);
+        let size = [
+            (rect.width() * scale) as u32,
+            (rect.height() * scale) as u32,
+        ];
+        let texture = app.gradient_preview(
+            ui.ctx(),
+            size,
             &stops,
             settings.gradient_angle,
             settings.gradient_kind == "Радиальный",
-            settings.gradient_strength.max(0.35),
+            settings.gradient_strength,
         );
+        if let Some(texture) = texture {
+            let shape = egui::epaint::RectShape::new(
+                rect,
+                px(10.0),
+                Color32::WHITE,
+                egui::Stroke::NONE,
+                egui::StrokeKind::Inside,
+            )
+            .with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+            ui.painter().add(egui::Shape::Rect(shape));
+        }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));

@@ -274,6 +274,43 @@ pub fn paint_gradient(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// Градиент как картинка — нужен там, где его надо нарисовать со скруглением.
+pub fn gradient_image(
+    width: u32,
+    height: u32,
+    stops: &[(Color32, f32)],
+    angle_deg: f32,
+    radial: bool,
+) -> egui::ColorImage {
+    let w = width.clamp(8, 2000);
+    let h = height.clamp(8, 2000);
+    let mut pixels = Vec::with_capacity((w * h) as usize);
+    let angle = angle_deg.to_radians();
+    let direction = egui::vec2(angle.sin(), angle.cos());
+    let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
+    let along = (w as f32 * direction.x.abs() + h as f32 * direction.y.abs()).max(1.0);
+    let radius = ((w as f32 * 0.5).powi(2) + (h as f32 * 0.5).powi(2)).sqrt();
+    for y in 0..h {
+        for x in 0..w {
+            let t = if radial {
+                let dx = x as f32 + 0.5 - cx;
+                let dy = y as f32 + 0.5 - cy;
+                ((dx * dx + dy * dy).sqrt() / radius).clamp(0.0, 1.0)
+            } else {
+                let dx = x as f32 + 0.5 - cx;
+                let dy = y as f32 + 0.5 - cy;
+                ((dx * direction.x + dy * direction.y) / along + 0.5).clamp(0.0, 1.0)
+            };
+            pixels.push(sample_stops(stops, t));
+        }
+    }
+    egui::ColorImage {
+        size: [w as usize, h as usize],
+        pixels,
+        source_size: egui::vec2(w as f32, h as f32),
+    }
+}
+
 /// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана./// Поле волн: тонкие ленты с гладким краем считаются сразу в пикселях экрана.
 /// Размытия нет вовсе — профиль ленты гауссов, поэтому ступенек не бывает.
 pub fn waves_image(

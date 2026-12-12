@@ -578,6 +578,8 @@ pub struct App {
     similar_id: Option<i64>,
     login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
+    preview_key: String,
+    preview_texture: Option<egui::TextureHandle>,
     waves_key: String,
     waves_texture: Option<egui::TextureHandle>,
     background_path: Option<String>,
@@ -695,6 +697,8 @@ impl App {
             similar_id: None,
             login_child: None,
             key_watcher: None,
+            preview_key: String::new(),
+            preview_texture: None,
             waves_key: String::new(),
             waves_texture: None,
             background_path: None,
@@ -1982,6 +1986,37 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Картинка предпросмотра градиента: пересобирается при смене настроек.
+    pub fn gradient_preview(
+        &mut self,
+        ctx: &egui::Context,
+        size: [u32; 2],
+        stops: &[(egui::Color32, f32)],
+        angle: f32,
+        radial: bool,
+        strength: f32,
+    ) -> Option<egui::TextureId> {
+        let key = format!(
+            "{}x{}:{:.1}:{}:{:.2}:{:?}",
+            size[0],
+            size[1],
+            angle,
+            radial,
+            strength,
+            stops.iter().map(|(color, _)| color.to_array()).collect::<Vec<_>>()
+        );
+        if self.preview_key != key {
+            let image = crate::decor::gradient_image(size[0], size[1], stops, angle, radial);
+            self.preview_texture = Some(ctx.load_texture(
+                "musicol-preview",
+                image,
+                egui::TextureOptions::LINEAR,
+            ));
+            self.preview_key = key;
+        }
+        self.preview_texture.as_ref().map(|texture| texture.id())
     }
 
     /// Текстура волн: пересобирается только при смене размера или настроек.
