@@ -270,6 +270,26 @@ pub fn install_fonts(ctx: &egui::Context, font: &str) {
     ctx.set_fonts(definitions);
 }
 
+/// Закреплённые за плейлистом настройки: скорость и, если есть, эквалайзер.
+pub fn playlist_pin(settings: &Settings, playlists: &[i64]) -> Option<(f32, Option<[f32; 10]>)> {
+    for playlist in playlists {
+        let speed = settings
+            .playlist_speed
+            .iter()
+            .find(|(id, _)| id == playlist)
+            .map(|(_, speed)| *speed);
+        let eq = settings
+            .playlist_eq
+            .iter()
+            .find(|(id, _)| id == playlist)
+            .map(|(_, bands)| *bands);
+        if speed.is_some() || eq.is_some() {
+            return speed.map(|speed| (speed, eq)).or(Some((1.0, eq)));
+        }
+    }
+    None
+}
+
 pub fn apply(settings: &Settings) {
     *crate::sync::write(state()) = settings.clone();
 }
@@ -359,6 +379,18 @@ pub fn gradient_length() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn закрепление_плейлиста_берётся_по_первому_совпадению() {
+        let mut settings = Settings::default();
+        settings.playlist_speed.push((7, 1.25));
+        settings.playlist_eq.push((7, [0.5; 10]));
+        let pin = playlist_pin(&settings, &[3, 7]).expect("закрепление есть");
+        assert_eq!(pin.0, 1.25);
+        assert_eq!(pin.1, Some([0.5; 10]));
+        assert!(playlist_pin(&settings, &[3]).is_none());
+        assert!(playlist_pin(&Settings::default(), &[7]).is_none());
+    }
 
     #[test]
     fn font_names_map_to_system_files() {

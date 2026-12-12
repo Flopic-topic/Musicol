@@ -1398,7 +1398,17 @@ fn section_player(
                 app.status = "откройте плейлист — настройки привязываются к нему".to_string();
             }
         }
+        if let View::PlaylistDetail(id) = app.view {
+            if app.playlist_is_pinned(id) && ui.button("Снять закрепление").clicked() {
+                app.unpin_playlist_settings(id);
+            }
+        }
     });
+    caption(
+        ui,
+        "закреплённая скорость и эквалайзер применяются к любому треку из этого плейлиста",
+        palette,
+    );
 }
 
 /// Интерфейс: строки списка, панели и масштаб.

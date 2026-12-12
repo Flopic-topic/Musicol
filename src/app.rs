@@ -530,6 +530,8 @@ pub struct App {
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
+    /// Настройки, закреплённые за плейлистом играющего трека.
+    playlist_pin: Option<(f32, Option<[f32; 10]>)>,
     /// Какой шрифт уже стоит в egui.
     font_applied: String,
     /// Какой режим окна уже применён: обычный или мини-плеер.
@@ -625,6 +627,7 @@ impl App {
             background_texture: None,
             system: None,
             hidden_to_tray: false,
+            playlist_pin: None,
             font_applied: String::new(),
             mode_applied: None,
             full_size: None,
@@ -1786,8 +1789,15 @@ impl App {
     }
 
     pub fn play_config(&self) -> PlaybackConfig {
-        // Пресет, закреплённый за треком, важнее общего эквалайзера.
+        // Закрепление за плейлистом важнее общего, пресет за треком — важнее всего.
         let mut eq = self.config.eq.clone();
+        let mut speed = self.config.playback_speed;
+        if let Some((pinned_speed, pinned_eq)) = self.playlist_pin {
+            speed = pinned_speed;
+            if let Some(bands) = pinned_eq {
+                eq.bands = bands;
+            }
+        }
         if let Some(id) = self.playing {
             if let Some(preset) = self
                 .config
@@ -1799,31 +1809,54 @@ impl App {
                 eq.bands = preset.bands;
             }
         }
-        if let View::PlaylistDetail(playlist) = self.view {
-            if self.playing.is_some_and(|id| {
-                self.db
-                    .as_ref()
-                    .map(|db| db.playlist_tracks(playlist).contains(&id))
-                    .unwrap_or(false)
-            }) {
-                if let Some((_, preset)) = self
-                    .config
-                    .settings
-                    .playlist_eq
-                    .iter()
-                    .find(|(id, _)| *id == playlist)
-                {
-                    eq.bands = *preset;
-                }
-            }
-        }
         PlaybackConfig {
             fade_ms: self.config.settings.fade_ms.min(5_000),
             eq,
             rg: self.config.rg_mode(),
-            speed: self.config.playback_speed,
+            speed,
             rate: 1.0,
         }
+    }
+
+    /// Что закреплено за плейлистами, в которых лежит трек.
+    fn resolve_playlist_pin(&self, track_id: i64) -> Option<(f32, Option<[f32; 10]>)> {
+        let db = self.db.as_ref()?;
+        let playlists: Vec<i64> = db
+            .playlists()
+            .into_iter()
+            .map(|playlist| playlist.id)
+            .filter(|id| db.playlist_tracks(*id).contains(&track_id))
+            .collect();
+        theme::playlist_pin(&self.config.settings, &playlists)
+    }
+
+    /// Снимает закрепление скорости и эквалайзера с плейлиста.
+    pub fn unpin_playlist_settings(&mut self, playlist_id: i64) {
+        self.config
+            .settings
+            .playlist_speed
+            .retain(|(id, _)| *id != playlist_id);
+        self.config
+            .settings
+            .playlist_eq
+            .retain(|(id, _)| *id != playlist_id);
+        self.playlist_pin = None;
+        self.mark_dirty();
+        self.status = "закрепление снято".to_string();
+    }
+
+    pub fn playlist_is_pinned(&self, playlist_id: i64) -> bool {
+        self.config
+            .settings
+            .playlist_speed
+            .iter()
+            .any(|(id, _)| *id == playlist_id)
+            || self
+                .config
+                .settings
+                .playlist_eq
+                .iter()
+                .any(|(id, _)| *id == playlist_id)
     }
 
     /// Играет трек и ставит на него очередь из переданного списка.
@@ -1863,6 +1896,8 @@ impl App {
                 log_line("аудио: устройство не открылось");
             }
         }
+        // Закрепление плейлиста ищем до старта: его скорость нужна сразу.
+        self.playlist_pin = self.resolve_playlist_pin(item.track_id);
         let config = self.play_config();
         let Some(engine) = self.engine.as_mut() else {
             return;
