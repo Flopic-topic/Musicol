@@ -252,15 +252,17 @@ pub fn paint_gradient(
     let angle = angle_deg.to_radians();
     let direction = egui::vec2(angle.sin(), angle.cos());
     let across = egui::vec2(-direction.y, direction.x);
-    let reach = rect.width() * direction.x.abs() + rect.height() * direction.y.abs() + 4.0;
+    // Полная длина вдоль направления и поперёк него: меш всегда накрывает весь прямоугольник.
+    let along = rect.width() * direction.x.abs() + rect.height() * direction.y.abs() + 4.0;
+    let across_span = rect.width() * across.x.abs() + rect.height() * across.y.abs() + 8.0;
     let center = rect.center();
     let steps = 32;
     for step in 0..=steps {
         let t = step as f32 / steps as f32;
         let color = sample_stops(stops, t).gamma_multiply(strength);
-        let offset = (t - 0.5) * reach;
-        let start = center + direction * offset - across * (reach * 0.8);
-        let finish = center + direction * offset + across * (reach * 0.8);
+        let offset = (t - 0.5) * along;
+        let start = center + direction * offset - across * (across_span * 0.5);
+        let finish = center + direction * offset + across * (across_span * 0.5);
         mesh.colored_vertex(start, color);
         mesh.colored_vertex(finish, color);
     }
