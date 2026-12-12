@@ -3152,21 +3152,20 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut position = app.position_ms as f32 / 1000.0;
     let duration = (app.duration_ms as f32 / 1000.0).max(0.1);
 
+    let cover = px(56.0);
+    let text_width = px(228.0);
     let full = ui.available_width();
-    let left = px(288.0);
-    let right = px(288.0);
-    let center = (full - left - right - px(32.0)).max(px(220.0));
 
-    ui.add_space(px(6.0));
+    ui.add_space(px(8.0));
+
+    // Верхний ряд: обложка и подписи слева, кнопки по центру, значки справа.
     ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-
-        // Слева: обложка, под ней в две строки название и автор.
+        ui.add_space(px(14.0));
         transport_cover(app, ui, &item, &palette);
-        ui.add_space(px(12.0));
-        ui.allocate_ui(Vec2::new(left - px(90.0), px(62.0)), |ui| {
+        ui.add_space(px(10.0));
+        ui.allocate_ui(Vec2::new(text_width, cover), |ui| {
             ui.vertical(|ui| {
-                ui.add_space(px(10.0));
+                ui.add_space(px(7.0));
                 let title = item
                     .as_ref()
                     .map(|item| item.title.clone())
@@ -3176,7 +3175,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .map(|item| item.artist.clone())
                     .unwrap_or_default();
                 ui.label(
-                    egui::RichText::new(ellipsize(&title, left - px(104.0), 13.0))
+                    egui::RichText::new(ellipsize(&title, text_width - px(8.0), 13.0))
                         .size(px(13.0))
                         .strong()
                         .color(if item.is_some() {
@@ -3186,183 +3185,169 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         }),
                 );
                 ui.label(
-                    egui::RichText::new(ellipsize(&artist, left - px(104.0), 11.0))
+                    egui::RichText::new(ellipsize(&artist, text_width - px(8.0), 11.0))
                         .size(px(11.0))
                         .color(palette.text.gamma_multiply(0.7)),
                 );
             });
         });
 
-        // По центру: кнопки воспроизведения и полоса времени под ними.
-        ui.allocate_ui(Vec2::new(center, px(62.0)), |ui| {
-            ui.vertical(|ui| {
-                ui.add_space(px(2.0));
-                ui.horizontal(|ui| {
-                    ui.add_space(((ui.available_width() - px(104.0)) * 0.5).max(0.0));
-                    if icon_tip(
-                        ui,
-                        Glyph::Prev,
-                        px(16.0),
-                        false,
-                        &palette,
-                        "Предыдущий трек (стрелка вверх)",
-                    )
-                    .clicked()
-                    {
-                        app.prev_track();
-                    }
-                    let playing = app.is_playing();
-                    let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-                    if icon_tip(
-                        ui,
-                        glyph,
-                        px(22.0),
-                        playing,
-                        &palette,
-                        if playing {
-                            "Пауза (пробел)"
-                        } else {
-                            "Играть (пробел)"
-                        },
-                    )
-                    .clicked()
-                    {
-                        app.toggle_pause();
-                    }
-                    if icon_tip(
-                        ui,
-                        Glyph::Next,
-                        px(16.0),
-                        false,
-                        &palette,
-                        "Следующий трек (стрелка вниз)",
-                    )
-                    .clicked()
-                    {
-                        app.next_track();
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format_duration(app.position_ms))
-                            .size(px(10.5))
-                            .color(palette.text.gamma_multiply(0.75)),
-                    );
-                    let width = (ui.available_width() - px(86.0)).max(px(80.0));
-                    let seek = ui.add_sized(
-                        Vec2::new(width, px(18.0)),
-                        egui::Slider::new(&mut position, 0.0..=duration)
-                            .show_value(false)
-                            .trailing_fill(true),
-                    );
-                    if seek.changed() {
-                        app.seek((position * 1000.0) as u64);
-                    }
-                    ui.label(
-                        egui::RichText::new(format_duration(app.duration_ms))
-                            .size(px(10.5))
-                            .color(palette.text.gamma_multiply(0.75)),
-                    );
-                });
+        // Кнопки воспроизведения — по центру оставшегося места.
+        let icons_area = px(210.0);
+        let center = (full - cover - text_width - icons_area - px(60.0)).max(px(150.0));
+        ui.allocate_ui(Vec2::new(center, cover), |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(((ui.available_width() - px(104.0)) * 0.5).max(0.0));
+                if icon_tip(
+                    ui,
+                    Glyph::Prev,
+                    px(16.0),
+                    false,
+                    &palette,
+                    "Предыдущий трек (стрелка вверх)",
+                )
+                .clicked()
+                {
+                    app.prev_track();
+                }
+                let playing = app.is_playing();
+                let glyph = if playing { Glyph::Pause } else { Glyph::Play };
+                if icon_tip(
+                    ui,
+                    glyph,
+                    px(22.0),
+                    playing,
+                    &palette,
+                    if playing {
+                        "Пауза (пробел)"
+                    } else {
+                        "Играть (пробел)"
+                    },
+                )
+                .clicked()
+                {
+                    app.toggle_pause();
+                }
+                if icon_tip(
+                    ui,
+                    Glyph::Next,
+                    px(16.0),
+                    false,
+                    &palette,
+                    "Следующий трек (стрелка вниз)",
+                )
+                .clicked()
+                {
+                    app.next_track();
+                }
             });
         });
 
-        // Справа: дополнительные значки и громкость с процентами.
-        ui.allocate_ui(Vec2::new(right, px(62.0)), |ui| {
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_tip(
-                            ui,
-                            Glyph::Equalizer,
-                            px(15.0),
-                            app.show_eq,
-                            &palette,
-                            "Эквалайзер",
-                        )
-                        .clicked()
-                        {
-                            app.show_eq = !app.show_eq;
+        // Дополнительные значки: сколько влезет по ширине окна, остальное в «…».
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(px(10.0));
+            let mut free = ui.available_width();
+            let step = px(28.0);
+            let actions: [(Glyph, bool, &str); 5] = [
+                (Glyph::Equalizer, app.show_eq, "Эквалайзер"),
+                (Glyph::Mic, app.karaoke, "Текст песни на весь экран"),
+                (Glyph::Download, app.show_download, "Скачать трек"),
+                (
+                    if app.config.repeat == crate::model::RepeatMode::One {
+                        Glyph::RepeatOne
+                    } else {
+                        Glyph::Repeat
+                    },
+                    app.config.repeat != crate::model::RepeatMode::Off,
+                    "Повтор",
+                ),
+                (Glyph::Shuffle, app.queue.shuffle, "Перемешать"),
+            ];
+            let mut hidden: Vec<(Glyph, &str)> = Vec::new();
+            for (glyph, active, tip) in actions {
+                if free > step {
+                    free -= step;
+                    let clicked = icon_tip(ui, glyph, px(15.0), active, &palette, tip).clicked();
+                    if clicked {
+                        match tip {
+                            "Эквалайзер" => app.show_eq = !app.show_eq,
+                            "Текст песни на весь экран" => app.karaoke = !app.karaoke,
+                            "Скачать трек" => app.show_download = !app.show_download,
+                            "Повтор" => app.cycle_repeat(),
+                            _ => app.toggle_shuffle(),
                         }
-                        if icon_tip(
-                            ui,
-                            Glyph::Mic,
-                            px(15.0),
-                            app.karaoke,
-                            &palette,
-                            "Текст песни на весь экран",
-                        )
-                        .clicked()
+                    }
+                } else {
+                    hidden.push((glyph, tip));
+                }
+            }
+            if !hidden.is_empty() {
+                ui.menu_button("⋯", |ui| {
+                    for (glyph, tip) in hidden {
+                        if ui
+                            .button(egui::RichText::new(tip).size(px(12.0)))
+                            .clicked()
                         {
-                            app.karaoke = !app.karaoke;
+                            match tip {
+                                "Эквалайзер" => app.show_eq = !app.show_eq,
+                                "Текст песни на весь экран" => app.karaoke = !app.karaoke,
+                                "Скачать трек" => app.show_download = !app.show_download,
+                                "Повтор" => app.cycle_repeat(),
+                                _ => app.toggle_shuffle(),
+                            }
+                            ui.close();
                         }
-                        if icon_tip(
-                            ui,
-                            Glyph::Download,
-                            px(15.0),
-                            app.show_download,
-                            &palette,
-                            "Скачать трек",
-                        )
-                        .clicked()
-                        {
-                            app.show_download = !app.show_download;
-                        }
-                        let repeat_glyph = if app.config.repeat == crate::model::RepeatMode::One {
-                            Glyph::RepeatOne
-                        } else {
-                            Glyph::Repeat
-                        };
-                        if icon_tip(
-                            ui,
-                            repeat_glyph,
-                            px(15.0),
-                            app.config.repeat != crate::model::RepeatMode::Off,
-                            &palette,
-                            "Повтор",
-                        )
-                        .clicked()
-                        {
-                            app.cycle_repeat();
-                        }
-                        if icon_tip(
-                            ui,
-                            Glyph::Shuffle,
-                            px(15.0),
-                            app.queue.shuffle,
-                            &palette,
-                            "Перемешать",
-                        )
-                        .clicked()
-                        {
-                            app.toggle_shuffle();
-                        }
-                    });
+                        let _ = glyph;
+                    }
                 });
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{}%",
-                                (app.volume * 100.0).round() as i32
-                            ))
-                            .size(px(10.5))
-                            .color(palette.text.gamma_multiply(0.75)),
-                        );
-                        ui.style_mut().spacing.slider_width = px(120.0);
-                        let mut volume = app.volume;
-                        let slider = ui.add_sized(
-                            Vec2::new(px(126.0), px(22.0)),
-                            egui::Slider::new(&mut volume, 0.0..=1.0)
-                                .show_value(false)
-                                .trailing_fill(true),
-                        );
-                        if slider.changed() || slider.drag_stopped() || slider.clicked() {
-                            app.set_volume(volume);
-                        }
-                    });
-                });
-            });
+            }
+        });
+    });
+
+    // Нижний ряд: таймлайн под подписями и громкость с процентами справа.
+    ui.horizontal(|ui| {
+        ui.add_space(px(80.0));
+        ui.label(
+            egui::RichText::new(format_duration(app.position_ms))
+                .size(px(10.5))
+                .color(palette.text.gamma_multiply(0.75)),
+        );
+        // Полоса занимает всё место, что осталось до блока громкости.
+        let width = (ui.available_width() - px(300.0)).max(px(120.0));
+        ui.style_mut().spacing.slider_width = width;
+        let seek = ui.add_sized(
+            Vec2::new(width, px(18.0)),
+            egui::Slider::new(&mut position, 0.0..=duration)
+                .show_value(false)
+                .trailing_fill(true),
+        );
+        if seek.changed() {
+            app.seek((position * 1000.0) as u64);
+        }
+        ui.label(
+            egui::RichText::new(format_duration(app.duration_ms))
+                .size(px(10.5))
+                .color(palette.text.gamma_multiply(0.75)),
+        );
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(px(12.0));
+            ui.label(
+                egui::RichText::new(format!("{}%", (app.volume * 100.0).round() as i32))
+                    .size(px(10.5))
+                    .color(palette.text.gamma_multiply(0.75)),
+            );
+            ui.style_mut().spacing.slider_width = px(118.0);
+            let mut volume = app.volume;
+            let slider = ui.add_sized(
+                Vec2::new(px(124.0), px(20.0)),
+                egui::Slider::new(&mut volume, 0.0..=1.0)
+                    .show_value(false)
+                    .trailing_fill(true),
+            );
+            if slider.changed() || slider.drag_stopped() || slider.clicked() {
+                app.set_volume(volume);
+            }
         });
     });
 }
