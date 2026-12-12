@@ -18,8 +18,8 @@ use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
 
-pub const VERSION: &str = "0.2-1.0";
-pub const TITLE: &str = "Musicol v0.2-1.0";
+pub const VERSION: &str = "0.1r-1.1";
+pub const TITLE: &str = "Musicol v0.1r-1.1";
 
 /// Всё, что Musicol помнит между запусками.
 #[derive(Clone, Debug, Serialize, Deserialize)]

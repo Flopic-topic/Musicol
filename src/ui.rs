@@ -57,24 +57,45 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .exact_size(px(56.0))
         .show(ui, |ui| top_bar(app, ui, &palette));
 
-    egui::Panel::bottom("musicol-bottom")
+    let bottom = egui::Panel::bottom("musicol-bottom")
         .frame(egui::Frame::NONE)
-        .exact_size(px(76.0))
+        .resizable(true)
+        .default_size(px(settings.transport_height))
+        .size_range(px(56.0)..=px(220.0))
         .show(ui, |ui| transport(app, ui, &palette));
-
-    if app.view != View::Settings {
-        egui::Panel::right("musicol-right")
-            .frame(egui::Frame::NONE)
-            .exact_size(px(theme::settings().right_width.max(240.0)))
-            .resizable(false)
-            .show(ui, |ui| right_panel(app, ui, &palette));
+    let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
+    if (transport_height - settings.transport_height).abs() > 1.0 {
+        app.config.settings.transport_height = transport_height;
+        app.mark_dirty();
     }
 
-    egui::Panel::left("musicol-nav")
+    if app.view != View::Settings {
+        let right = egui::Panel::right("musicol-right")
+            .frame(egui::Frame::NONE)
+            .resizable(true)
+            .show_separator_line(false)
+            .default_size(px(settings.right_width.max(220.0)))
+            .size_range(px(200.0)..=px(520.0))
+            .show(ui, |ui| right_panel(app, ui, &palette));
+        let right_width = right.response.rect.width() / theme::zoom().max(0.1);
+        if (right_width - settings.right_width).abs() > 1.0 {
+            app.config.settings.right_width = right_width;
+            app.mark_dirty();
+        }
+    }
+
+    let left = egui::Panel::left("musicol-nav")
         .frame(egui::Frame::NONE)
-        .exact_size(px(theme::settings().sidebar_width))
-        .resizable(false)
+        .resizable(true)
+        .show_separator_line(false)
+        .default_size(px(settings.sidebar_width))
+        .size_range(px(150.0)..=px(360.0))
         .show(ui, |ui| sidebar(app, ui, &palette));
+    let sidebar_width = left.response.rect.width() / theme::zoom().max(0.1);
+    if (sidebar_width - settings.sidebar_width).abs() > 1.0 {
+        app.config.settings.sidebar_width = sidebar_width;
+        app.mark_dirty();
+    }
 
     egui::CentralPanel::no_frame().show(ui, |ui| content(app, ui, &palette));
 
@@ -1483,7 +1504,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 
     ui.add_space(px(8.0));
-    ui.separator();
+    rounded_divider(ui, palette);
     ui.add_space(px(6.0));
 
     let raw = track.lyrics.clone().unwrap_or_default();
@@ -1515,6 +1536,14 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
             }
         });
+}
+
+fn rounded_divider(ui: &mut Ui, palette: &Palette) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(6.0)), Sense::hover());
+    let line = Rect::from_center_size(rect.center(), Vec2::new(width - px(8.0), px(2.0)));
+    ui.painter()
+        .rect_filled(line, px(1.0), palette.muted.gamma_multiply(0.25));
 }
 
 fn lyric_line(ui: &mut Ui, text: &str, active: bool, palette: &Palette) {
