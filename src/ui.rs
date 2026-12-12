@@ -144,6 +144,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     eq_window(app, ui, &palette);
     search_window(app, ui, &palette);
     similar_window(app, ui, &palette);
+    playlist_matches_window(app, ui, &palette);
     download_window(app, ui, &palette);
     duplicates_window(app, ui, &palette);
 }
@@ -2079,6 +2080,9 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button("Похожие").clicked() {
             app.search_similar();
         }
+        if ui.button("В каких плейлистах").clicked() {
+            app.find_in_playlists();
+        }
     });
 
     ui.add_space(px(8.0));
@@ -2459,6 +2463,35 @@ fn hint(ui: &mut Ui, text: &str, palette: &Palette) {
             .size(px(11.0))
             .color(palette.muted),
     );
+}
+
+fn playlist_matches_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_playlist_matches {
+        return;
+    }
+    let mut open = app.show_playlist_matches;
+    egui::Window::new("В каких плейлистах")
+        .open(&mut open)
+        .resizable(true)
+        .default_size(Vec2::new(px(420.0), px(300.0)))
+        .show(ui.ctx(), |ui| {
+            if !app.playlist_matches_done {
+                hint(ui, "смотрю плейлисты аккаунта…", palette);
+                return;
+            }
+            if app.playlist_matches.is_empty() {
+                hint(ui, "трек не нашёлся ни в одном плейлисте", palette);
+                return;
+            }
+            for name in &app.playlist_matches {
+                ui.label(
+                    egui::RichText::new(name)
+                        .size(px(12.0))
+                        .color(palette.text),
+                );
+            }
+        });
+    app.show_playlist_matches = open;
 }
 
 fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {

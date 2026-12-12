@@ -481,6 +481,8 @@ enum NetEvent {
     Similar(i64, Vec<TrackCandidate>),
     /// Треки чужого плейлиста.
     Playlist(Vec<DownloadOption>),
+    /// Плейлисты аккаунта, в которых лежит трек.
+    PlaylistMatches(i64, Vec<String>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -535,6 +537,11 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    /// Результат поиска по плейлистам аккаунта.
+    pub playlist_matches: Vec<String>,
+    pub playlist_matches_done: bool,
+    playlist_matches_for: Option<i64>,
+    pub show_playlist_matches: bool,
     pub playlist_url: String,
     pub playlist_options: Vec<DownloadOption>,
     pub playlist_selected: Vec<bool>,
@@ -634,6 +641,10 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            playlist_matches: Vec::new(),
+            playlist_matches_done: false,
+            playlist_matches_for: None,
+            show_playlist_matches: false,
             playlist_url: String::new(),
             playlist_options: Vec::new(),
             playlist_selected: Vec::new(),
@@ -1480,6 +1491,38 @@ impl App {
             .unwrap_or_else(|| data_dir().join("downloads"))
     }
 
+    /// Ищет, в каких плейлистах аккаунта лежит играющий трек.
+    pub fn find_in_playlists(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            self.status = "включите трек — плейлисты ищутся по нему".to_string();
+            return;
+        };
+        let Some(token) = crate::cookies::load_token("yandex") else {
+            self.status = "для поиска по плейлистам войдите в Яндекс.Музыку".to_string();
+            return;
+        };
+        let query = crate::net::make_query(&track);
+        let id = track.id;
+        self.playlist_matches.clear();
+        self.playlist_matches_done = false;
+        self.playlist_matches_for = Some(id);
+        self.show_playlist_matches = true;
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-playlist-matches".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let found = crate::net::yandex_playlists_with(
+                    &token,
+                    &query.artist,
+                    &query.title,
+                    Duration::from_secs(40),
+                );
+                let _ = sender.send(NetEvent::PlaylistMatches(id, found));
+            })
+            .ok();
+    }
+
     /// Ищет похожие треки: другие записи того же исполнителя на площадках
     /// и в аккаунте Яндекс.Музыки.
     pub fn search_similar(&mut self) {
@@ -1718,6 +1761,12 @@ impl App {
                         log_line(&format!("вход: {engine} не подключён: {error}"));
                     }
                 },
+                NetEvent::PlaylistMatches(id, playlists) => {
+                    if self.playlist_matches_for == Some(id) {
+                        self.playlist_matches = playlists;
+                        self.playlist_matches_done = true;
+                    }
+                }
                 NetEvent::Similar(id, tracks) => {
                     if self.similar_id == Some(id) {
                         self.similar = tracks;

@@ -529,6 +529,132 @@ pub fn best_lyrics(candidates: &[LyricsCandidate]) -> Option<LyricsCandidate> {
         .cloned()
 }
 
+/// Плейлист аккаунта Яндекс.Музыки.
+#[derive(Clone, Debug, PartialEq)]
+pub struct YandexPlaylist {
+    pub kind: String,
+    pub title: String,
+    pub count: usize,
+}
+
+/// Номер аккаунта из ответа `account/status`.
+pub fn yandex_uid_json(json: &Value) -> Option<String> {
+    let account = json.get("result")?.get("account")?;
+    match account.get("uid") {
+        Some(Value::Number(number)) => Some(number.to_string()),
+        Some(Value::String(text)) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+pub fn yandex_playlists_json(json: &Value) -> Vec<YandexPlaylist> {
+    let Some(items) = json.get("result").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let kind = match item.get("kind") {
+                Some(Value::Number(number)) => number.to_string(),
+                Some(Value::String(text)) => text.clone(),
+                _ => return None,
+            };
+            let title = item
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("Плейлист")
+                .to_string();
+            let count = item.get("trackCount").and_then(Value::as_u64).unwrap_or(0) as usize;
+            Some(YandexPlaylist { kind, title, count })
+        })
+        .collect()
+}
+
+/// Пары «исполнитель — название» из ответа с содержимым плейлиста.
+pub fn yandex_playlist_tracks_json(json: &Value) -> Vec<(String, String)> {
+    let Some(tracks) = json
+        .get("result")
+        .and_then(|result| result.get("tracks"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    tracks
+        .iter()
+        .filter_map(|track| {
+            let title = track.get("title").and_then(Value::as_str)?;
+            let artist = track
+                .get("artists")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|artist| artist.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Some((artist.to_string(), title.to_string()))
+        })
+        .collect()
+}
+
+/// В каких плейлистах аккаунта лежит этот трек. Ищет по всем плейлистам
+/// с общим сроком: чужие и очень большие аккаунты не держат поиск минутами.
+pub fn yandex_playlists_with(token: &str, artist: &str, title: &str, budget: Duration) -> Vec<String> {
+    let started = Instant::now();
+    let auth = format!("OAuth {}", token.trim());
+    let Ok(status) = browser_get("https://api.music.yandex.net/account/status", Some(&auth)) else {
+        return Vec::new();
+    };
+    let Some(uid) = serde_json::from_str::<Value>(&status)
+        .ok()
+        .as_ref()
+        .and_then(yandex_uid_json)
+    else {
+        return Vec::new();
+    };
+    let Ok(list) = browser_get(
+        &format!("https://api.music.yandex.net/users/{uid}/playlists/list"),
+        Some(&auth),
+    ) else {
+        return Vec::new();
+    };
+    let Some(list) = serde_json::from_str::<Value>(&list).ok() else {
+        return Vec::new();
+    };
+    let playlists = yandex_playlists_json(&list);
+    let wanted_artist = crate::names::clean_text(artist).to_lowercase();
+    let wanted_title = crate::names::clean_text(title).to_lowercase();
+    let mut found = Vec::new();
+    for playlist in playlists.iter().take(60) {
+        if started.elapsed() >= budget {
+            crate::app::log_line("плейлисты аккаунта: срок вышел, часть не проверена");
+            break;
+        }
+        let url = format!(
+            "https://api.music.yandex.net/users/{uid}/playlists/{}",
+            playlist.kind
+        );
+        let Ok(body) = browser_get(&url, Some(&auth)) else {
+            continue;
+        };
+        let Ok(json) = serde_json::from_str::<Value>(&body) else {
+            continue;
+        };
+        let contains = yandex_playlist_tracks_json(&json).into_iter().any(|(found_artist, found_title)| {
+            crate::names::clean_text(&found_artist).to_lowercase() == wanted_artist
+                && crate::names::clean_text(&found_title).to_lowercase() == wanted_title
+        });
+        if contains {
+            found.push(playlist.title.clone());
+        }
+    }
+    crate::app::log_line(&format!(
+        "плейлисты аккаунта: проверено {}, совпадений {}, {} мс",
+        playlists.len().min(60),
+        found.len(),
+        started.elapsed().as_millis()
+    ));
+    found
+}
+
 /// Похожие треки: тот же исполнитель на площадках, кроме самого трека.
 pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) -> Vec<TrackCandidate> {
     if query.artist.trim().is_empty() {
@@ -1480,6 +1606,32 @@ mod tests {
         assert!(artist_matches("Ivan Dorn feat. Kazka", "Ivan Dorn"));
         assert!(!artist_matches("Ivan Cornejo", "Ivan Dorn"));
         assert!(!artist_matches("", "Ivan Dorn"));
+    }
+
+    #[test]
+    fn плейлисты_яндекса_разбираются() {
+        let status: Value = serde_json::from_str(r#"{"result":{"account":{"uid":123456}}}"#).unwrap();
+        assert_eq!(yandex_uid_json(&status), Some("123456".to_string()));
+
+        let list: Value = serde_json::from_str(
+            r#"{"result":[{"kind":3,"title":"Любимое","trackCount":12},
+                {"kind":"deja-vu","title":"Дежавю"}]}"#,
+        )
+        .unwrap();
+        let playlists = yandex_playlists_json(&list);
+        assert_eq!(playlists.len(), 2);
+        assert_eq!(playlists[0].kind, "3");
+        assert_eq!(playlists[0].count, 12);
+        assert_eq!(playlists[1].title, "Дежавю");
+
+        let body: Value = serde_json::from_str(
+            r#"{"result":{"tracks":[{"title":"Пыль","artists":[{"name":"Кошка"}]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            yandex_playlist_tracks_json(&body),
+            vec![("Кошка".to_string(), "Пыль".to_string())]
+        );
     }
 
     #[test]
