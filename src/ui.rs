@@ -357,9 +357,22 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     app.add_folder(folder);
                 }
             }
+            let busy = app
+                .scan_percent()
+                .map(|percent| ("сканирование", percent))
+                .or_else(|| app.download_percent().map(|percent| ("скачивание", percent)))
+                .or_else(|| app.repair_percent().map(|percent| ("дооформление", percent)));
+            if let Some((what, percent)) = busy {
+                ui.add(egui::Spinner::new().size(px(12.0)));
+                ui.label(
+                    egui::RichText::new(format!("{what} {percent}%"))
+                        .size(px(11.0))
+                        .color(palette.text),
+                );
+            }
             if !app.status.is_empty() {
                 ui.label(
-                    egui::RichText::new(&app.status)
+                    egui::RichText::new(ellipsize(&app.status, px(260.0), 11.0))
                         .size(px(11.0))
                         .color(palette.muted),
                 );
@@ -1815,11 +1828,24 @@ fn section_library(
         palette,
     );
     if app.repairing || app.repair_done > 0 {
-        caption(
-            ui,
-            &format!("дооформлено {} из {}", app.repair_done, app.repair_total),
-            palette,
-        );
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            let done = if app.repair_total == 0 {
+                0.0
+            } else {
+                app.repair_done as f32 / app.repair_total as f32
+            };
+            ui.add(
+                egui::ProgressBar::new(done)
+                    .show_percentage()
+                    .desired_width(px(260.0)),
+            );
+            ui.label(
+                egui::RichText::new(format!("{} из {}", app.repair_done, app.repair_total))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+        });
     }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -2839,6 +2865,24 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .color(palette.muted),
                 );
             });
+            if let Some(percent) = app.download_percent() {
+                ui.add_space(px(6.0));
+                ui.add(
+                    egui::ProgressBar::new(percent as f32 / 100.0)
+                        .show_percentage()
+                        .desired_width(px(300.0)),
+                );
+            } else if app.download_searching || app.playlist_loading {
+                ui.add_space(px(6.0));
+                ui.horizontal(|ui| {
+                    ui.add(egui::Spinner::new().size(px(12.0)));
+                    ui.label(
+                        egui::RichText::new("ищу…")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                });
+            }
             if !app.download_status.is_empty() {
                 ui.add_space(px(4.0));
                 ui.label(

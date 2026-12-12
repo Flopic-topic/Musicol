@@ -2115,6 +2115,34 @@ impl App {
         theme::playlist_pin(&self.config.settings, &playlists)
     }
 
+    /// Сколько процентов у текущей загрузки; `None` — ничего не качается.
+    pub fn download_percent(&self) -> Option<u8> {
+        if !self.downloading {
+            return None;
+        }
+        Some(crate::net::download_progress())
+    }
+
+    /// Готовность сканирования библиотеки.
+    pub fn scan_percent(&self) -> Option<u8> {
+        if self.scan_rx.is_none() {
+            return None;
+        }
+        let progress = crate::sync::lock(&self.scan);
+        if progress.found == 0 {
+            return Some(0);
+        }
+        Some((progress.scanned * 100 / progress.found).min(100) as u8)
+    }
+
+    /// Готовность дооформления треков.
+    pub fn repair_percent(&self) -> Option<u8> {
+        if !self.repairing || self.repair_total == 0 {
+            return None;
+        }
+        Some((self.repair_done * 100 / self.repair_total).min(100) as u8)
+    }
+
     /// Спрашивает подтверждение перед удалением файла с диска.
     pub fn ask_delete(&mut self, track_id: i64) {
         if self.playing == Some(track_id) {

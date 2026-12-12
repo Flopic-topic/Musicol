@@ -828,6 +828,13 @@ pub fn metadata_options_for(
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
+    found.sort_by_key(|candidate| {
+        -relevance(
+            &format!("{} {}", query.artist, query.title),
+            &candidate.title,
+            &candidate.artist,
+        )
+    });
     crate::app::log_line(&format!(
         "поиск трека: вариантов {} за {} мс",
         found.len(),
@@ -1291,6 +1298,50 @@ fn ffmpeg_available() -> bool {
 
 /// Скачивает трек и проверяет, что длительность совпала с оригиналом.
 /// Расхождение больше допуска означает, что пришёл перезалив, — файл не принимается.
+/// Сколько процентов скачано у текущей загрузки.
+static DOWNLOAD_PROGRESS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn download_progress() -> u8 {
+    DOWNLOAD_PROGRESS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Достаёт процент из строки прогресса yt-dlp: `[download]  42.3% of 3.1MiB`.
+pub fn parse_progress_line(line: &str) -> Option<u8> {
+    let percent = line.find('%')?;
+    let before = &line[..percent];
+    let token = before.split_whitespace().last()?;
+    let value: f32 = token.parse().ok()?;
+    Some(value.clamp(0.0, 100.0) as u8)
+}
+
+/// Насколько найденный вариант похож на запрос: слова в канале важнее, чем в названии.
+pub fn relevance(query: &str, title: &str, author: &str) -> i32 {
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| word.chars().count() > 1)
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        return 0;
+    }
+    let title = title.to_lowercase();
+    let author = author.to_lowercase();
+    let mut score = 0;
+    for word in &words {
+        if author.contains(word.as_str()) {
+            score += 3;
+        }
+        if title.contains(word.as_str()) {
+            score += 2;
+        }
+    }
+    if words.iter().all(|word| title.contains(word.as_str())) {
+        score += 5;
+    }
+    score
+}
+
 /// Площадка, с которой качаем музыку.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -1564,6 +1615,8 @@ pub fn search_platform_all(query: &str, limit: usize, budget: Duration) -> Vec<D
         started.elapsed().as_millis()
     ));
     youtube.extend(soundcloud);
+    // Первыми идут варианты, где слова запроса есть в названии и канале.
+    youtube.sort_by_key(|option| -relevance(query, &option.title, &option.uploader));
     youtube
 }
 
@@ -1722,6 +1775,7 @@ pub fn download_audio(
         "--no-warnings".into(),
         "--print".into(),
         "after_move:filepath".into(),
+        "--newline".into(),
         "-o".into(),
         template,
     ];
@@ -1730,16 +1784,51 @@ pub fn download_audio(
     }
     args.push(source.clone());
 
-    let output = hidden(&ytdlp)
+    DOWNLOAD_PROGRESS.store(0, std::sync::atomic::Ordering::SeqCst);
+    let mut child = hidden(&ytdlp)
         .args(&args)
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .map_err(|error| error.to_string())?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("yt-dlp: {}", error.lines().last().unwrap_or("ошибка")));
+    // Ошибки читаем отдельным потоком, чтобы не забить буфер и не зависнуть.
+    let stderr = child.stderr.take();
+    let error_reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut stream) = stderr {
+            let _ = std::io::Read::read_to_string(&mut stream, &mut text);
+        }
+        text
+    });
+    let mut printed = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            // Прогресс приходит с возвратом каретки, поэтому режем строку ещё и по нему.
+            for part in line.split('\r') {
+                match parse_progress_line(part) {
+                    Some(percent) => {
+                        DOWNLOAD_PROGRESS.store(percent, std::sync::atomic::Ordering::SeqCst)
+                    }
+                    None => {
+                        if !part.trim().is_empty() {
+                            printed.push_str(part.trim());
+                            printed.push('\n');
+                        }
+                    }
+                }
+            }
+        }
     }
-
-    let printed = String::from_utf8_lossy(&output.stdout);
+    let status = child.wait().map_err(|error| error.to_string())?;
+    DOWNLOAD_PROGRESS.store(100, std::sync::atomic::Ordering::SeqCst);
+    if !status.success() {
+        let error = error_reader.join().unwrap_or_default();
+        return Err(format!(
+            "yt-dlp: {}",
+            error.lines().last().unwrap_or("ошибка")
+        ));
+    }
     let reported = printed
         .lines()
         .map(str::trim)
@@ -1992,6 +2081,28 @@ mod tests {
 
     #[test]
     #[ignore]
+    fn live_download_with_progress() {
+        let dir = crate::model::temp_sub("tests/download");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = download_audio("radiohead creep", &dir, 20, Platform::Youtube)
+            .expect("скачивание прошло");
+        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        println!(
+            "файл: {} ({size} байт), прогресс {}",
+            path.display(),
+            download_progress()
+        );
+        assert_eq!(download_progress(), 100);
+        let meta = crate::library::read_meta(&path).expect("метаданные читаются");
+        println!(
+            "теги: «{}» / {}, обложка {}",
+            meta.title, meta.artist, meta.has_art
+        );
+        assert!(meta.has_art, "обложка должна быть в файле");
+    }
+
+    #[test]
+    #[ignore]
     fn live_repair_file() {
         let dir = crate::model::temp_sub("tests/repair");
         std::fs::create_dir_all(&dir).unwrap();
@@ -2048,6 +2159,47 @@ mod tests {
         // Автор записан иначе, но длина та же — это тот же трек.
         let same = Query::with_duration("Собака", "Кошка", 215_000);
         assert_eq!(lrclib_pick(&items, &same, 12.0).as_deref(), Some("чужой"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_search_relevance() {
+        let started = Instant::now();
+        let found = search_platform_all("envel кошка", 5, Duration::from_secs(20));
+        println!("вариантов {} за {:?}", found.len(), started.elapsed());
+        for option in found.iter().take(5) {
+            println!(
+                "{} · {} — {} ({:.0} с)",
+                option.platform.name(),
+                option.uploader,
+                option.title,
+                option.duration_s
+            );
+        }
+        assert!(!found.is_empty());
+    }
+
+    #[test]
+    fn похожие_варианты_идут_первыми() {
+        let option = |title: &str, uploader: &str| DownloadOption {
+            platform: Platform::Youtube,
+            url: String::new(),
+            title: title.to_string(),
+            uploader: uploader.to_string(),
+            duration_s: 0.0,
+        };
+        let right = option("envel — кошка", "envel");
+        let wrong = option("кошка", "face2face");
+        assert!(relevance("envel кошка", &right.title, &right.uploader) > relevance("envel кошка", &wrong.title, &wrong.uploader));
+        assert_eq!(relevance("", &right.title, &right.uploader), 0);
+    }
+
+    #[test]
+    fn прогресс_загрузки_читается() {
+        assert_eq!(parse_progress_line("[download]  42.3% of 3.12MiB at 1.2MiB/s"), Some(42));
+        assert_eq!(parse_progress_line("[download] 100% of 3.12MiB"), Some(100));
+        assert_eq!(parse_progress_line("music/track.mp3"), None);
+        assert_eq!(parse_progress_line("[download]   0.0%"), Some(0));
     }
 
     #[test]
