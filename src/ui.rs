@@ -947,7 +947,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    page_header(app, ui, palette);
+    ui.add_space(px(10.0));
     let mut settings = theme::settings();
     let mut changed = false;
 
@@ -1007,6 +1007,8 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             settings_card(ui, palette, title, |ui| {
             match app.settings_tab {
                 0 => {
+                    style_picker(ui, &mut settings, &mut changed, palette);
+                    ui.add_space(px(6.0));
                     color_row(ui, "Акцент", &mut settings.accent, &mut changed);
                     color_row(ui, "Фон", &mut settings.bg, &mut changed);
                     color_row(ui, "Карточки", &mut settings.card, &mut changed);
@@ -1453,13 +1455,58 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn color_row(ui: &mut Ui, label: &str, value: &mut String, changed: &mut bool) {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.add_sized([px(110.0), px(20.0)], egui::Label::new(label));
-        *changed |= ui
-            .add(egui::TextEdit::singleline(value).desired_width(px(110.0)))
-            .changed();
-        let color = theme::parse_hex(value);
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(px(20.0)), Sense::hover());
-        ui.painter().rect_filled(rect, px(4.0), color);
+        ui.add_sized([px(120.0), px(22.0)], egui::Label::new(label));
+        let mut rgb = theme::parse_hex(value);
+        if ui.color_edit_button_srgb(&mut [0, 0, 0]).changed() {
+            let _ = &mut rgb;
+        }
+        let mut channels = [rgb.r(), rgb.g(), rgb.b()];
+        if ui.color_edit_button_srgb(&mut channels).changed() {
+            *value = theme::to_hex(egui::Color32::from_rgb(channels[0], channels[1], channels[2]));
+            *changed = true;
+        }
+        ui.label(
+            egui::RichText::new(value.clone())
+                .size(px(10.0))
+                .color(egui::Color32::from_gray(120)),
+        );
+    });
+}
+
+/// Готовые оформления: одна кнопка меняет всю палитру.
+const STYLES: [(&str, &str, &str, &str, &str, &str); 6] = [
+    ("Amethyst", "#8B5CF6", "#0F1014", "#191B22", "#EDEFF5", "#98A0B0"),
+    ("Изумруд", "#1ED760", "#0D0D0D", "#161616", "#FFFFFF", "#9E9E9E"),
+    ("Полночь", "#4F8CFF", "#0A1020", "#141C2E", "#E8EEFA", "#8FA0BE"),
+    ("Графит", "#B9C0CC", "#111214", "#1C1E22", "#F1F3F6", "#9AA0A8"),
+    ("Вишня", "#FF5C7A", "#170F13", "#241A20", "#FBEDF0", "#B595A0"),
+    ("Песок", "#D9A441", "#141210", "#221F1B", "#F6F0E6", "#A99C86"),
+];
+
+fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool, palette: &Palette) {
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(px(16.0));
+        for (name, accent, bg, card, text, muted) in STYLES {
+            let selected = settings.accent.eq_ignore_ascii_case(accent);
+            let text_color = if selected { palette.accent } else { palette.text };
+            let button = egui::Button::new(
+                egui::RichText::new(name).size(px(11.5)).color(text_color),
+            )
+            .fill(if selected { palette.card } else { Color32::TRANSPARENT })
+            .corner_radius(px(9.0));
+            if ui.add(button).clicked() {
+                settings.accent = accent.to_string();
+                settings.bg = bg.to_string();
+                settings.card = card.to_string();
+                settings.text = text.to_string();
+                settings.muted = muted.to_string();
+                settings.gradient_color = accent.to_string();
+                *changed = true;
+            }
+            let (swatch, _) = ui.allocate_exact_size(Vec2::splat(px(10.0)), Sense::hover());
+            ui.painter()
+                .circle_filled(swatch.center(), px(4.0), theme::parse_hex(accent));
+        }
     });
 }
 
