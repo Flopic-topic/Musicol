@@ -32,6 +32,7 @@ enum Glyph {
     Mini,
     Expand,
     Disc,
+    Mic,
     Note,
 }
 
@@ -237,6 +238,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             if icon_button(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette).clicked() {
                 app.show_eq = !app.show_eq;
             }
+            if icon_button(ui, Glyph::Mic, px(18.0), app.karaoke, palette).clicked() {
+                app.karaoke = !app.karaoke;
+            }
             if icon_button(ui, Glyph::Mini, px(18.0), false, palette).clicked() {
                 app.config.mode = "Mini".to_string();
                 app.mark_dirty();
@@ -312,6 +316,10 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
 }
 
 fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if app.karaoke {
+        karaoke_view(app, ui, palette);
+        return;
+    }
     match app.view.clone() {
         View::Folders => folders_view(app, ui, palette),
         View::Albums => albums_view(app, ui, palette),
@@ -555,6 +563,51 @@ fn track_row(
         return Some(TrackAction::Play);
     }
     None
+}
+
+/// Крупный текст песни на весь экран с подсветкой текущей строки.
+fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let raw = app
+        .current_track()
+        .and_then(|track| track.lyrics.clone())
+        .unwrap_or_default();
+    if raw.trim().is_empty() {
+        ui.vertical_centered(|ui| {
+            ui.add_space(px(80.0));
+            ui.label(
+                egui::RichText::new("Текста нет — откройте карточку трека и нажмите «Найти текст»")
+                    .size(px(14.0))
+                    .color(palette.muted),
+            );
+        });
+        return;
+    }
+    let doc = crate::lyrics::LyricsDoc::parse(&raw);
+    let current = doc.line_at(app.position_ms);
+    let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(px(40.0));
+            ui.vertical_centered(|ui| {
+                if doc.is_synced() {
+                    for (index, (_, text)) in doc.synced.iter().enumerate() {
+                        let active = current == Some(index);
+                        ui.label(
+                            egui::RichText::new(text)
+                                .size(if active { size * 1.15 } else { size })
+                                .color(if active { palette.accent } else { palette.muted }),
+                        );
+                        ui.add_space(px(6.0));
+                    }
+                } else {
+                    for line in doc.plain.lines() {
+                        ui.label(egui::RichText::new(line).size(size).color(palette.text));
+                        ui.add_space(px(6.0));
+                    }
+                }
+            });
+        });
 }
 
 fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
@@ -1906,6 +1959,27 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::Mic => {
+            painter.circle_stroke(
+                Pos2::new(center.x, center.y - half * 0.25),
+                half * 0.55,
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y + half * 0.3),
+                    Pos2::new(center.x, center.y + half * 0.85),
+                ],
+                stroke,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(center.x - half * 0.45, center.y + half * 0.85),
+                    Pos2::new(center.x + half * 0.45, center.y + half * 0.85),
+                ],
+                stroke,
+            );
         }
         Glyph::Disc => {
             painter.circle_stroke(center, half * 0.95, stroke);
