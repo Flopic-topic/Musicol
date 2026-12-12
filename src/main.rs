@@ -11,6 +11,7 @@ mod audio;
 mod db;
 mod eq;
 mod library;
+mod m3u;
 mod logo;
 mod keys;
 mod lyrics;

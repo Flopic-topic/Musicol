@@ -199,6 +199,27 @@ impl Queue {
         }
     }
 
+    /// Добавляет треки в конец очереди: текущий трек и порядок не сбиваются.
+    pub fn append(&mut self, items: Vec<QueueItem>) {
+        if items.is_empty() {
+            return;
+        }
+        let start = self.items.len();
+        let count = items.len();
+        self.items.extend(items);
+        self.order.extend(start..start + count);
+        if self.shuffle && count > 1 {
+            // Перемешиваем только новый хвост, чтобы не дёргать уже сыгранное.
+            for position in (1..count).rev() {
+                self.seed = self.next_seed();
+                let swap = (self.seed % (position as u64 + 1)) as usize;
+                let left = self.order.len() - count + position;
+                let right = self.order.len() - count + swap;
+                self.order.swap(left, right);
+            }
+        }
+    }
+
     /// Перемешивает хвост от текущего трека: сыгранное вперёд не попадает.
     pub fn reshuffle(&mut self) {
         let len = self.items.len();
@@ -800,6 +821,98 @@ impl App {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// Открывает плейлист из файла .m3u/.m3u8 и заводит его в базе.
+    pub fn import_playlist_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("плейлист", &["m3u", "m3u8"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.import_playlist(&path);
+    }
+
+    pub fn import_playlist(&mut self, path: &std::path::Path) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            self.status = "файл плейлиста не читается".to_string();
+            return;
+        };
+        let base = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        let entries = crate::m3u::parse(&text, &base);
+        if entries.is_empty() {
+            self.status = "в плейлисте нет треков".to_string();
+            return;
+        }
+        let name = path
+            .file_stem()
+            .map(|value| value.to_string_lossy().to_string())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "Импорт".to_string());
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let playlist = db.create_playlist(&name);
+        let mut added = 0usize;
+        for file in &entries {
+            let found = self
+                .tracks
+                .iter()
+                .find(|track| crate::m3u::same_path(&track.path, file))
+                .map(|track| track.id);
+            if let Some(track_id) = found {
+                db.add_to_playlist(playlist, track_id);
+                added += 1;
+            }
+        }
+        self.view = View::PlaylistDetail(playlist);
+        self.status = format!("импортировано {added} из {}", entries.len());
+        log_line(&format!(
+            "плейлист «{name}»: импортировано {added} из {}",
+            entries.len()
+        ));
+    }
+
+    /// Сохраняет плейлист в файл .m3u.
+    pub fn export_playlist_file(&mut self, playlist_id: i64) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let name = db
+            .playlists()
+            .into_iter()
+            .find(|playlist| playlist.id == playlist_id)
+            .map(|playlist| playlist.name)
+            .unwrap_or_else(|| "Плейлист".to_string());
+        let tracks: Vec<Track> = db
+            .playlist_tracks(playlist_id)
+            .into_iter()
+            .filter_map(|id| self.track_index.get(&id).cloned())
+            .collect();
+        if tracks.is_empty() {
+            self.status = "плейлист пуст — экспортировать нечего".to_string();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("плейлист", &["m3u"])
+            .set_file_name(format!("{name}.m3u"))
+            .save_file()
+        else {
+            return;
+        };
+        let text = crate::m3u::build(
+            tracks
+                .iter()
+                .map(|track| (track.artist.as_str(), track.title.as_str(), track.duration_ms, track.path.as_path())),
+        );
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.status = format!("плейлист сохранён: {}", path.display());
+                log_line(&format!("плейлист «{name}»: сохранён в {}", path.display()));
+            }
+            Err(error) => self.status = format!("не записалось: {error}"),
+        }
     }
 
     pub fn create_playlist(&mut self, name: &str) {
@@ -1967,11 +2080,45 @@ impl App {
         match self.queue.advance(self.config.repeat) {
             Some(_) => self.start_current(0),
             None => {
+                if self.config.settings.smart_queue && self.extend_queue() {
+                    if self.queue.advance(self.config.repeat).is_some() {
+                        self.start_current(0);
+                        return;
+                    }
+                }
                 if let Some(engine) = self.engine.as_mut() {
                     engine.pause();
                 }
             }
         }
+    }
+
+    /// Дополняет очередь похожими треками из библиотеки; `true`, если что-то добавилось.
+    fn extend_queue(&mut self) -> bool {
+        let Some(current_id) = self.playing else {
+            return false;
+        };
+        let Some(current) = self.track_index.get(&current_id).cloned() else {
+            return false;
+        };
+        let taken: HashSet<i64> = self.queue.items.iter().map(|item| item.track_id).collect();
+        let ids = crate::model::similar_tracks(&self.tracks, &current, &taken, 10);
+        if ids.is_empty() {
+            return false;
+        }
+        let items: Vec<QueueItem> = ids
+            .iter()
+            .filter_map(|id| self.track_index.get(id))
+            .map(QueueItem::from_track)
+            .collect();
+        if items.is_empty() {
+            return false;
+        }
+        let added = items.len();
+        self.queue.append(items);
+        self.status = format!("продолжаю похожими: {added}");
+        log_line(&format!("очередь: добавлено похожих {added}"));
+        true
     }
 
     pub fn prev_track(&mut self) {

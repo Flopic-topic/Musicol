@@ -31,6 +31,37 @@ pub struct Track {
     pub lyrics: Option<String>,
 }
 
+/// Похожие треки из библиотеки: сначала тот же альбом, потом тот же исполнитель,
+/// уже стоящие в очереди не предлагаются.
+pub fn similar_tracks(
+    candidates: &[Track],
+    current: &Track,
+    taken: &std::collections::HashSet<i64>,
+    limit: usize,
+) -> Vec<i64> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let album = current.album_key();
+    let artist = current.artist_or_unknown().to_lowercase();
+    let mut scored: Vec<(u8, u32, i64)> = Vec::new();
+    for track in candidates {
+        if track.id == current.id || taken.contains(&track.id) {
+            continue;
+        }
+        let rank = if track.album_key() == album {
+            0
+        } else if track.artist_or_unknown().to_lowercase() == artist {
+            1
+        } else {
+            continue;
+        };
+        scored.push((rank, u32::MAX - track.play_count.min(u32::MAX - 1), track.id));
+    }
+    scored.sort();
+    scored.into_iter().take(limit).map(|(_, _, id)| id).collect()
+}
+
 /// По чему сортируется список треков.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortKey {
@@ -331,5 +362,65 @@ mod sort_tests {
         assert_eq!(SortKey::from_id("нечто"), SortKey::Album);
         assert_eq!(SortKey::Title.id(), "Title");
         assert_eq!(SortKey::Title.name(), "Название");
+    }
+}
+
+#[cfg(test)]
+mod similar_tests {
+    use super::*;
+
+    fn sample(id: i64, title: &str, artist: &str, album: &str, plays: u32) -> Track {
+        Track {
+            id,
+            path: std::path::PathBuf::from(format!("C:\\music\\{id}.mp3")),
+            folder_id: 1,
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: album.to_string(),
+            album_artist: String::new(),
+            track_no: None,
+            disc_no: None,
+            year: None,
+            genre: String::new(),
+            duration_ms: 1000,
+            bitrate: None,
+            sample_rate: None,
+            channels: None,
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+            has_art: false,
+            play_count: plays,
+            added_at: 0,
+            favorite: false,
+            lyrics: None,
+        }
+    }
+
+    #[test]
+    fn похожие_начинаются_с_альбома_и_чужого_не_берут() {
+        let current = sample(1, "Пыль", "Кошка", "Пыль", 0);
+        let library = vec![
+            sample(2, "Вторая", "Кошка", "Пыль", 1),
+            sample(3, "Другое", "Кошка", "Другой", 9),
+            sample(4, "Чужое", "Собака", "Лужа", 50),
+            sample(1, "Пыль", "Кошка", "Пыль", 0),
+        ];
+        let taken = std::collections::HashSet::new();
+        let ids = similar_tracks(&library, &current, &taken, 10);
+        assert_eq!(ids, vec![2, 3]);
+    }
+
+    #[test]
+    fn уже_взятые_в_очередь_пропускаются() {
+        let current = sample(1, "Пыль", "Кошка", "Пыль", 0);
+        let library = vec![
+            sample(2, "Вторая", "Кошка", "Пыль", 1),
+            sample(3, "Другое", "Кошка", "Другой", 9),
+        ];
+        let taken = std::collections::HashSet::from([2]);
+        assert_eq!(similar_tracks(&library, &current, &taken, 10), vec![3]);
+        assert!(similar_tracks(&library, &current, &taken, 0).is_empty());
     }
 }

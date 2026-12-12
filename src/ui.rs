@@ -1015,6 +1015,9 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button("Новый плейлист").clicked() {
             app.create_playlist("Новый плейлист");
         }
+        if ui.button("Импорт .m3u").clicked() {
+            app.import_playlist_file();
+        }
     });
     ui.add_space(px(6.0));
 
@@ -1085,6 +1088,10 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             if ui.button("Переименовать").clicked() {
                 app.playlist_rename = Some((id, name.clone()));
+                ui.close();
+            }
+            if ui.button("Экспорт в .m3u").clicked() {
+                app.export_playlist_file(id);
                 ui.close();
             }
             if ui.button("Удалить плейлист").clicked() {
@@ -1434,6 +1441,15 @@ fn section_player(
             .changed();
     });
     caption(ui, "0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков", palette);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(
+                &mut settings.smart_queue,
+                "Когда очередь кончилась — продолжать похожими из библиотеки",
+            )
+            .changed();
+    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
