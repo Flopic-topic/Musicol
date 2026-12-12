@@ -37,30 +37,31 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     egui::Panel::top("musicol-top")
         .frame(egui::Frame::NONE)
         .exact_size(px(56.0))
-        .show_inside(ui, |ui| top_bar(app, ui, &palette));
+        .show(ui, |ui| top_bar(app, ui, &palette));
 
     egui::Panel::bottom("musicol-bottom")
         .frame(egui::Frame::NONE)
         .exact_size(px(76.0))
-        .show_inside(ui, |ui| transport(app, ui, &palette));
+        .show(ui, |ui| transport(app, ui, &palette));
 
     if app.view != View::Settings {
         egui::Panel::right("musicol-right")
             .frame(egui::Frame::NONE)
             .exact_size(px(theme::settings().right_width.max(240.0)))
             .resizable(false)
-            .show_inside(ui, |ui| right_panel(app, ui, &palette));
+            .show(ui, |ui| right_panel(app, ui, &palette));
     }
 
     egui::Panel::left("musicol-nav")
         .frame(egui::Frame::NONE)
         .exact_size(px(theme::settings().sidebar_width))
         .resizable(false)
-        .show_inside(ui, |ui| sidebar(app, ui, &palette));
+        .show(ui, |ui| sidebar(app, ui, &palette));
 
-    egui::CentralPanel::no_frame().show_inside(ui, |ui| content(app, ui, &palette));
+    egui::CentralPanel::no_frame().show(ui, |ui| content(app, ui, &palette));
 
     eq_window(app, ui, &palette);
+    search_window(app, ui, &palette);
 }
 
 fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -772,7 +773,18 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     });
 
-    ui.add_space(px(10.0));
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("Найти обложку").clicked() {
+            app.search_for_current();
+        }
+        if ui.button("Найти текст").clicked() {
+            app.search_for_current();
+        }
+    });
+
+    ui.add_space(px(8.0));
     ui.separator();
     ui.add_space(px(6.0));
 
@@ -883,6 +895,147 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         app.set_eq_settings(eq);
     }
     app.show_eq = open;
+}
+
+fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_search {
+        return;
+    }
+    let mut open = app.show_search;
+    let mut apply_cover = None;
+    let mut apply_lyrics = None;
+
+    egui::Window::new("Обложки и тексты")
+        .open(&mut open)
+        .resizable(true)
+        .default_size(Vec2::new(px(640.0), px(420.0)))
+        .show(ui.ctx(), |ui| {
+            let Some(results) = app.found.clone() else {
+                ui.label("ничего не ищу");
+                return;
+            };
+            ui.columns(2, |columns| {
+                let left = &mut columns[0];
+                left.label(
+                    egui::RichText::new("Обложки")
+                        .strong()
+                        .color(palette.text),
+                );
+                if !results.covers_done {
+                    left.label(
+                        egui::RichText::new("ищу…")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                } else if results.covers.is_empty() {
+                    left.label(
+                        egui::RichText::new("не нашлось")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt("covers-list")
+                    .max_height(px(330.0))
+                    .show(left, |ui| {
+                        for (index, candidate) in results.covers.iter().enumerate() {
+                            ui.group(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{} · {}",
+                                            candidate.source, candidate.artist
+                                        ))
+                                        .size(px(11.0))
+                                        .color(palette.muted),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(&candidate.title)
+                                            .size(px(12.0))
+                                            .color(palette.text),
+                                    );
+                                    if !candidate.album.is_empty() {
+                                        ui.label(
+                                            egui::RichText::new(&candidate.album)
+                                                .size(px(10.0))
+                                                .color(palette.muted),
+                                        );
+                                    }
+                                    if ui.button("Поставить").clicked() {
+                                        apply_cover = Some(index);
+                                    }
+                                });
+                            });
+                            ui.add_space(px(4.0));
+                        }
+                    });
+
+                let right = &mut columns[1];
+                right.label(
+                    egui::RichText::new("Тексты")
+                        .strong()
+                        .color(palette.text),
+                );
+                if !results.lyrics_done {
+                    right.label(
+                        egui::RichText::new("ищу…")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                } else if results.lyrics.is_empty() {
+                    right.label(
+                        egui::RichText::new("не нашлось")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt("lyrics-list")
+                    .max_height(px(330.0))
+                    .show(right, |ui| {
+                        for (index, candidate) in results.lyrics.iter().enumerate() {
+                            ui.group(|ui| {
+                                ui.vertical(|ui| {
+                                    let label = if candidate.synced {
+                                        format!("{} · синхронизированный", candidate.source)
+                                    } else {
+                                        candidate.source.to_string()
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(label)
+                                            .size(px(11.0))
+                                            .color(palette.muted),
+                                    );
+                                    let preview: String = candidate
+                                        .text
+                                        .lines()
+                                        .filter(|line| !line.trim_start().starts_with('['))
+                                        .take(2)
+                                        .collect::<Vec<_>>()
+                                        .join(" / ");
+                                    ui.label(
+                                        egui::RichText::new(ellipsize(&preview, px(260.0), 11.0))
+                                            .size(px(11.0))
+                                            .color(palette.text),
+                                    );
+                                    if ui.button("Сохранить").clicked() {
+                                        apply_lyrics = Some(index);
+                                    }
+                                });
+                            });
+                            ui.add_space(px(4.0));
+                        }
+                    });
+            });
+        });
+
+    if let Some(index) = apply_cover {
+        app.apply_cover(index);
+    }
+    if let Some(index) = apply_lyrics {
+        app.apply_lyrics(index);
+    }
+    app.show_search = open;
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {

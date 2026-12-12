@@ -13,6 +13,7 @@ use crate::audio::{AudioEvent, Engine, PlaybackConfig, RgMode};
 use crate::db::Db;
 use crate::library::{ScanProgress, ScanRequest, ScanResult};
 use crate::model::{QueueItem, RepeatMode, Track};
+use crate::net::{CoverCandidate, LyricsCandidate, Sources};
 use crate::theme::{self, Settings};
 
 pub const VERSION: &str = "0.2-1.0";
@@ -426,6 +427,23 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
     result
 }
 
+/// Что нашлось по текущему треку.
+#[derive(Clone, Debug, Default)]
+pub struct SearchResults {
+    pub track_id: i64,
+    pub covers: Vec<CoverCandidate>,
+    pub lyrics: Vec<LyricsCandidate>,
+    pub covers_done: bool,
+    pub lyrics_done: bool,
+}
+
+/// Ответы фоновых сетевых задач.
+enum NetEvent {
+    Covers(i64, Vec<CoverCandidate>),
+    Lyrics(i64, Vec<LyricsCandidate>),
+    CoverApplied(i64, Result<(), String>),
+}
+
 pub struct App {
     pub config: Config,
     pub volume: f32,
@@ -452,6 +470,10 @@ pub struct App {
     pub engine_error: Option<String>,
     pub show_eq: bool,
     pub settings_tab: usize,
+    pub show_search: bool,
+    pub found: Option<SearchResults>,
+    net_sender: std::sync::mpsc::Sender<NetEvent>,
+    net_receiver: std::sync::mpsc::Receiver<NetEvent>,
 }
 
 impl App {
@@ -471,6 +493,7 @@ impl App {
             data_dir().display()
         ));
 
+        let (net_sender, net_receiver) = std::sync::mpsc::channel();
         let (db, db_error) = match Db::open(&db_path()) {
             Ok(db) => (Some(db), None),
             Err(error) => {
@@ -505,6 +528,10 @@ impl App {
             engine_error: None,
             show_eq: false,
             settings_tab: 0,
+            show_search: false,
+            found: None,
+            net_sender,
+            net_receiver,
         };
         app.reload();
         app.restore_queue();
@@ -756,6 +783,140 @@ impl App {
                 .collect(),
             View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => {
                 Vec::new()
+            }
+        }
+    }
+
+    /// Ищет обложку и текст для играющего трека.
+    pub fn search_for_current(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            return;
+        };
+        let query = crate::net::make_query(&track);
+        if crate::net::looks_like_noise(&query.title) && query.artist.is_empty() {
+            self.status = "у трека нет названия — искать нечего".to_string();
+            return;
+        }
+        self.found = Some(SearchResults {
+            track_id: track.id,
+            ..SearchResults::default()
+        });
+        self.show_search = true;
+
+        let sources = Sources::from_settings(&self.config.settings);
+        let sender = self.net_sender.clone();
+        let id = track.id;
+        if sources.any() {
+            std::thread::Builder::new()
+                .name("musicol-covers".into())
+                .spawn(move || {
+                    let found = crate::net::cover_options(&query, sources, 8);
+                    let _ = sender.send(NetEvent::Covers(id, found));
+                })
+                .ok();
+        }
+
+        let sender = self.net_sender.clone();
+        let query = crate::net::make_query(&track);
+        std::thread::Builder::new()
+            .name("musicol-lyrics".into())
+            .spawn(move || {
+                let found = crate::net::lyrics_options_for(&query);
+                let _ = sender.send(NetEvent::Lyrics(id, found));
+            })
+            .ok();
+    }
+
+    /// Ставит выбранную обложку рядом с файлом трека.
+    pub fn apply_cover(&mut self, index: usize) {
+        let Some(search) = self.found.as_ref() else {
+            return;
+        };
+        let Some(candidate) = search.covers.get(index).cloned() else {
+            return;
+        };
+        let Some(track) = self.track_index.get(&search.track_id).cloned() else {
+            return;
+        };
+        let sender = self.net_sender.clone();
+        let id = track.id;
+        self.status = "ставлю обложку…".to_string();
+        std::thread::Builder::new()
+            .name("musicol-cover-apply".into())
+            .spawn(move || {
+                let result = match crate::net::download_bytes(&candidate.url) {
+                    Some(bytes) if !bytes.is_empty() => {
+                        crate::tags::write_cover_file(&track.path, &bytes)
+                            .map(|_| ())
+                            .map_err(|error| error)
+                    }
+                    _ => Err("картинка не скачалась".to_string()),
+                };
+                let _ = sender.send(NetEvent::CoverApplied(id, result));
+            })
+            .ok();
+    }
+
+    /// Сохраняет выбранный текст песни в базе.
+    pub fn apply_lyrics(&mut self, index: usize) {
+        let Some(search) = self.found.as_ref() else {
+            return;
+        };
+        let Some(candidate) = search.lyrics.get(index).cloned() else {
+            return;
+        };
+        let id = search.track_id;
+        if let Some(db) = self.db.as_ref() {
+            db.set_lyrics(id, &candidate.text);
+        }
+        if let Some(track) = self.track_index.get_mut(&id) {
+            track.lyrics = Some(candidate.text);
+        }
+        if let Some(track) = self.tracks.iter_mut().find(|track| track.id == id) {
+            track.lyrics = self.track_index.get(&id).and_then(|track| track.lyrics.clone());
+        }
+        self.status = format!("текст сохранён ({})", candidate.source);
+        self.show_search = false;
+    }
+
+    fn poll_net(&mut self) {
+        while let Ok(event) = self.net_receiver.try_recv() {
+            match event {
+                NetEvent::Covers(id, covers) => {
+                    if let Some(search) = self.found.as_mut() {
+                        if search.track_id == id {
+                            search.covers = covers;
+                            search.covers_done = true;
+                        }
+                    }
+                }
+                NetEvent::Lyrics(id, lyrics) => {
+                    if let Some(search) = self.found.as_mut() {
+                        if search.track_id == id {
+                            search.lyrics = lyrics;
+                            search.lyrics_done = true;
+                        }
+                    }
+                }
+                NetEvent::CoverApplied(id, result) => {
+                    match result {
+                        Ok(()) => {
+                            self.art.invalidate(&crate::art::track_key(id));
+                            if let Some(track) = self.track_index.get_mut(&id) {
+                                track.has_art = true;
+                                let path = track.path.clone();
+                                if let Some(db) = self.db.as_ref() {
+                                    db.set_has_art(id, true);
+                                }
+                                let _ = path;
+                            }
+                            self.status = "обложка поставлена".to_string();
+                        }
+                        Err(error) => {
+                            self.status = format!("обложка не поставлена: {error}");
+                        }
+                    }
+                }
             }
         }
     }
@@ -1031,6 +1192,7 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_scan();
         self.poll_engine();
+        self.poll_net();
         self.flush_if_needed();
         self.art.poll(ctx);
         if self.queue.shuffle || self.is_playing() {

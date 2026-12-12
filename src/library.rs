@@ -177,8 +177,15 @@ fn gain(tag: &lofty::tag::Tag, key: ItemKey) -> Option<f32> {
     trimmed.parse::<f32>().ok()
 }
 
-/// Первая картинка из тегов файла — для обложки в списке и в панели плеера.
+/// Обложка трека: сначала картинка, положенная рядом с файлом, потом теги.
 pub fn artwork_bytes(path: &Path) -> Option<Vec<u8>> {
+    if let Some(sidecar) = crate::tags::cover_sidecar(path) {
+        if let Ok(bytes) = std::fs::read(&sidecar) {
+            if !bytes.is_empty() {
+                return Some(bytes);
+            }
+        }
+    }
     let tagged = lofty::read_from_path(path).ok()?;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
     tag.pictures().first().map(|picture| picture.data().to_vec())

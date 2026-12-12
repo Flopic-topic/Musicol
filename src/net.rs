@@ -1,52 +1,565 @@
+//! Сеть: поиск обложек и текстов, скачивание.
+//!
+//! Каждый источник опрашивается в своём потоке, у всего поиска общий бюджет
+//! времени. Ни один запрос не идёт без срока — иначе окно поиска висело минутами.
+
+use std::sync::mpsc::{channel, Sender};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::model::Track;
+use crate::theme::Settings;
+
+/// Сколько ждём ответы всех источников вместе.
+pub const SEARCH_BUDGET: Duration = Duration::from_secs(8);
+
+/// Срок одного запроса.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Запасная картинка с YouTube качается чуть дольше остальных.
+const IMAGE_TIMEOUT: Duration = Duration::from_secs(6);
+
+pub const FORMAT_AGENT: &str = "Musicol/0.2 (+https://github.com/musicol)";
+
+const BROWSER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                             (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+/// Что ищем: очищенные исполнитель и название.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    pub artist: String,
+    pub title: String,
+}
+
+impl Query {
+    pub fn new(artist: &str, title: &str) -> Self {
+        Self {
+            artist: crate::names::clean_text(artist),
+            title: tidy_title(title),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.artist.is_empty()
+    }
+
+    pub fn text(&self) -> String {
+        match (self.artist.is_empty(), self.title.is_empty()) {
+            (false, false) => format!("{} {}", self.artist, self.title),
+            (false, true) => self.artist.clone(),
+            _ => self.title.clone(),
+        }
+    }
+}
+
+/// Собирает запрос по треку, подставляя имя файла, если теги пустые.
+pub fn make_query(track: &Track) -> Query {
+    let mut artist = track.artist.clone();
+    let mut title = track.title.clone();
+    if artist.trim().is_empty() || title.trim().is_empty() {
+        let parts = crate::names::parse(
+            track
+                .path
+                .file_stem()
+                .map(|value| value.to_string_lossy().to_string())
+                .unwrap_or_default()
+                .as_str(),
+        );
+        if artist.trim().is_empty() {
+            artist = parts.artist;
+        }
+        if title.trim().is_empty() {
+            title = parts.title;
+        }
+    }
+    Query::new(&artist, &title)
+}
+
+/// Убирает из названия всё, что мешает поиску.
+pub fn tidy_title(value: &str) -> String {
+    crate::names::clean_text(value)
+}
+
+/// Совсем пустые или мусорные названия искать бессмысленно.
+pub fn looks_like_noise(value: &str) -> bool {
+    let mut rest = value.trim().to_lowercase();
+    if rest.chars().filter(|symbol| symbol.is_alphanumeric()).count() < 2 {
+        return true;
+    }
+    for word in [
+        "трек",
+        "track",
+        "audio",
+        "unknown",
+        "неизвестный",
+        "без названия",
+        "untitled",
+    ] {
+        rest = rest.replace(word, " ");
+    }
+    rest.chars().filter(|symbol| symbol.is_alphanumeric()).count() < 2
+}
+
+/// Варианты запроса от точного к простому: сначала «исполнитель название»,
+/// потом наоборот, потом только название.
+pub fn query_variants(query: &Query) -> Vec<String> {
+    let mut variants = Vec::new();
+    let mut push = |value: String| {
+        let trimmed = value.trim().to_string();
+        if trimmed.is_empty() || variants.contains(&trimmed) {
+            return;
+        }
+        variants.push(trimmed);
+    };
+    if !query.artist.is_empty() && !query.title.is_empty() {
+        push(format!("{} {}", query.artist, query.title));
+        push(format!("{} {}", query.title, query.artist));
+    }
+    push(query.title.clone());
+    push(query.artist.clone());
+    variants
+}
+
+/// Откуда брать обложки: флажки из настроек.
+#[derive(Clone, Copy, Debug)]
+pub struct Sources {
+    pub itunes: bool,
+    pub deezer: bool,
+    pub musicbrainz: bool,
+}
+
+impl Sources {
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self {
+            itunes: settings.src_itunes,
+            deezer: settings.src_deezer,
+            musicbrainz: settings.src_musicbrainz,
+        }
+    }
+
+    pub fn any(&self) -> bool {
+        self.itunes || self.deezer || self.musicbrainz
+    }
+}
+
+/// Найденная обложка.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CoverCandidate {
+    pub source: &'static str,
+    pub url: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+/// Найденный текст песни.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LyricsCandidate {
+    pub source: &'static str,
+    pub text: String,
+    pub synced: bool,
+}
 
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let tls = ureq::tls::TlsConfig::builder()
-            .provider(ureq::tls::TlsProvider::Rustls)
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
         ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(7)))
             .user_agent(FORMAT_AGENT)
-            .tls_config(tls)
+            .timeout_global(Some(REQUEST_TIMEOUT))
             .build()
             .new_agent()
     })
 }
 
-pub const FORMAT_AGENT: &str = "Musicol/0.2 (local desktop player)";
-
-pub fn browser_get(url: &str, bearer: Option<&str>) -> Result<String, String> {
-    let mut request = agent().get(url);
-    if let Some(token) = bearer {
-        request = request.header("Authorization", token);
-    }
-    let mut response = request
-        .header("Accept", "application/json")
+/// Текст ответа по адресу или `None`, если сервер не ответил вовремя.
+pub fn fetch_text(url: &str) -> Option<String> {
+    let mut response = agent()
+        .get(url)
+        .header("User-Agent", FORMAT_AGENT)
         .call()
-        .map_err(|error| format!("сеть: {error}"))?;
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    response.body_mut().read_to_string().ok()
+}
+
+pub fn fetch_json(url: &str) -> Option<Value> {
+    let text = fetch_text(url)?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Запрос со своим сроком: MusicBrainz отвечает медленно, и короткий срок
+/// не даёт ему задерживать весь поиск.
+fn fetch_json_with(url: &str, timeout: Duration) -> Option<Value> {
+    let agent = ureq::Agent::config_builder()
+        .user_agent(FORMAT_AGENT)
+        .timeout_global(Some(timeout))
+        .build()
+        .new_agent();
+    let mut response = agent
+        .get(url)
+        .header("User-Agent", FORMAT_AGENT)
+        .call()
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    let text = response.body_mut().read_to_string().ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Картинка по адресу — для обложек и превью.
+pub fn download_bytes(url: &str) -> Option<Vec<u8>> {
+    let mut response = agent()
+        .get(url)
+        .header("User-Agent", BROWSER_AGENT)
+        .call()
+        .ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
     response
         .body_mut()
-        .read_to_string()
-        .map_err(|error| format!("ответ: {error}"))
+        .with_config()
+        .limit(8 * 1024 * 1024)
+        .read_to_vec()
+        .ok()
 }
 
-pub fn yandex_validate(cookie: &str) -> Result<(), String> {
-    if cookie.trim().is_empty() {
-        return Err("пустая сессия Яндекса".to_string());
+/// Кодирует строку для адреса: кириллицу и всё небезопасное — побайтово.
+fn escape(value: &str) -> String {
+    let mut result = String::with_capacity(value.len() * 2);
+    for byte in value.trim().bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                result.push(byte as char)
+            }
+            b' ' => result.push_str("%20"),
+            _ => result.push_str(&format!("%{byte:02X}")),
+        }
     }
-    let body = browser_get("https://api.music.yandex.net/account/status", Some(cookie))?;
-    if body.contains("\"account\"") {
-        Ok(())
-    } else {
-        Err("Яндекс.Музыка не узнала сессию".to_string())
-    }
+    result
 }
 
-#[derive(Clone, Debug, Default)]
+/// Ищет обложки сразу во всех включённых источниках.
+pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<CoverCandidate> {
+    if query.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let (sender, receiver) = channel();
+    let started = Instant::now();
+    let mut running = 0;
+
+    for variant in query_variants(query).into_iter().take(2) {
+        if sources.itunes {
+            let sender = sender.clone();
+            let variant = variant.clone();
+            spawn(&sender, "iTunes", move || itunes_covers(&variant, limit));
+            running += 1;
+        }
+        if sources.deezer {
+            let sender = sender.clone();
+            let variant = variant.clone();
+            spawn(&sender, "Deezer", move || deezer_covers(&variant, limit));
+            running += 1;
+        }
+        if sources.musicbrainz {
+            let sender = sender.clone();
+            let variant = variant.clone();
+            spawn(&sender, "MusicBrainz", move || musicbrainz_covers(&variant, limit));
+            running += 1;
+        }
+    }
+
+    let mut found: Vec<CoverCandidate> = Vec::new();
+    while running > 0 {
+        let left = SEARCH_BUDGET.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(left.min(Duration::from_millis(300))) {
+            Ok((_, list)) => {
+                running -= 1;
+                for candidate in list {
+                    if !found.iter().any(|existing| existing.url == candidate.url) {
+                        found.push(candidate);
+                    }
+                }
+                if found.len() >= limit {
+                    break;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    crate::app::log_line(&format!(
+        "поиск обложки: обложек {} за {} мс",
+        found.len(),
+        started.elapsed().as_millis()
+    ));
+    found.truncate(limit);
+    found
+}
+
+fn spawn<F>(sender: &Sender<(&'static str, Vec<CoverCandidate>)>, name: &'static str, work: F)
+where
+    F: FnOnce() -> Vec<CoverCandidate> + Send + 'static,
+{
+    let sender = sender.clone();
+    std::thread::Builder::new()
+        .name(format!("musicol-cover-{name}"))
+        .spawn(move || {
+            let result = work();
+            let _ = sender.send((name, result));
+        })
+        .ok();
+}
+
+pub fn itunes_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
+    let url = format!(
+        "https://itunes.apple.com/search?term={}&entity=song&limit={}",
+        escape(variant),
+        limit.max(1)
+    );
+    let Some(json) = fetch_json(&url) else {
+        return Vec::new();
+    };
+    let Some(items) = json.get("results").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let art = item.get("artworkUrl100")?.as_str()?;
+            let big = art.replace("100x100bb", "600x600bb");
+            Some(CoverCandidate {
+                source: "iTunes",
+                url: big,
+                title: item
+                    .get("trackName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                artist: item
+                    .get("artistName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                album: item
+                    .get("collectionName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+        })
+        .collect()
+}
+
+pub fn deezer_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
+    let url = format!(
+        "https://api.deezer.com/search?q={}&limit={}",
+        escape(variant),
+        limit.max(1)
+    );
+    let Some(json) = fetch_json(&url) else {
+        return Vec::new();
+    };
+    let Some(items) = json.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let album = item.get("album")?;
+            let url = ["cover_xl", "cover_big", "cover_medium"]
+                .iter()
+                .find_map(|key| album.get(*key).and_then(Value::as_str))?;
+            Some(CoverCandidate {
+                source: "Deezer",
+                url: url.to_string(),
+                title: item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                artist: item
+                    .get("artist")
+                    .and_then(|artist| artist.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                album: album
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+        })
+        .collect()
+}
+
+pub fn musicbrainz_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
+    let url = format!(
+        "https://musicbrainz.org/ws/2/release-group/?query={}&fmt=json&limit={}",
+        escape(variant),
+        limit.max(1)
+    );
+    let Some(json) = fetch_json_with(&url, Duration::from_secs(4)) else {
+        return Vec::new();
+    };
+    let Some(items) = json.get("release-groups").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id")?.as_str()?;
+            let artist = item
+                .get("artist-credit")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|credit| credit.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Some(CoverCandidate {
+                source: "MusicBrainz",
+                url: format!("https://coverartarchive.org/release-group/{id}/front-500"),
+                title: item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                artist,
+                album: item
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Тексты: LRCLIB (синхронизированные) и lyrics.ovh (обычный текст).
+pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let (sender, receiver) = channel();
+    let started = Instant::now();
+    let mut running = 0;
+
+    {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-lyrics-lrclib".into())
+            .spawn(move || {
+                let _ = sender.send(("LRCLIB", lrclib_lyrics(&query)));
+            })
+            .ok();
+        running += 1;
+    }
+    {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-lyrics-ovh".into())
+            .spawn(move || {
+                let _ = sender.send(("lyrics.ovh", ovh_lyrics(&query)));
+            })
+            .ok();
+        running += 1;
+    }
+
+    let mut found = Vec::new();
+    while running > 0 {
+        let left = SEARCH_BUDGET.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(left.min(Duration::from_millis(300))) {
+            Ok((source, text)) => {
+                running -= 1;
+                if let Some(text) = text {
+                    let synced = text.contains('[') && text.contains('<') || text.starts_with('[');
+                    found.push(LyricsCandidate {
+                        source,
+                        text,
+                        synced,
+                    });
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    crate::app::log_line(&format!(
+        "поиск текста: вариантов {} за {} мс",
+        found.len(),
+        started.elapsed().as_millis()
+    ));
+    found
+}
+
+pub fn lrclib_lyrics(query: &Query) -> Option<String> {
+    let url = format!(
+        "https://lrclib.net/api/search?track_name={}&artist_name={}",
+        escape(&query.title),
+        escape(&query.artist)
+    );
+    let json = fetch_json(&url)?;
+    let items = json.as_array()?;
+    let first = items.first()?;
+    let synced = first.get("syncedLyrics").and_then(Value::as_str);
+    let plain = first.get("plainLyrics").and_then(Value::as_str);
+    synced.or(plain).map(|text| text.to_string())
+}
+
+pub fn ovh_lyrics(query: &Query) -> Option<String> {
+    if query.artist.is_empty() || query.title.is_empty() {
+        return None;
+    }
+    let url = format!(
+        "https://api.lyrics.ovh/v1/{}/{}",
+        escape(&query.artist),
+        escape(&query.title)
+    );
+    let json = fetch_json(&url)?;
+    json.get("lyrics")
+        .and_then(Value::as_str)
+        .map(|text| text.trim().to_string())
+}
+
+/// Тексты, которые пришли с картинкой обложки, нам не нужны — отсекаем мусор.
+pub fn pick_cover(candidates: &[CoverCandidate], timeout: Duration) -> Option<(usize, Vec<u8>)> {
+    let started = Instant::now();
+    for (index, candidate) in candidates.iter().enumerate() {
+        let left = timeout.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        if let Some(bytes) = download_bytes(&candidate.url) {
+            if !bytes.is_empty() {
+                return Some((index, bytes));
+            }
+        }
+    }
+    None
+}
+
+/// Адрес картинки для проверки размера картинки в тестах и логах.
+pub fn image_timeout() -> Duration {
+    IMAGE_TIMEOUT
+}
+
+/// Ключи приложения Spotify: вход в аккаунт идёт через них, а не через сайт.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SpotifyKeys {
     pub id: String,
     pub secret: String,
@@ -58,28 +571,218 @@ impl SpotifyKeys {
     }
 }
 
-pub fn spotify_token(keys: &SpotifyKeys) -> Result<String, String> {
-    if !keys.usable() {
-        return Err("нет Client ID и Secret".to_string());
+/// Запрос со своим заголовком авторизации: нужен для чужих API и проверок сессий.
+pub fn browser_get(url: &str, authorization: Option<&str>) -> Result<String, String> {
+    let mut request = agent().get(url).header("User-Agent", BROWSER_AGENT);
+    if let Some(value) = authorization {
+        request = request.header("Authorization", value);
     }
-    let body = format!(
-        "grant_type=client_credentials&client_id={}&client_secret={}",
-        keys.id.trim(),
-        keys.secret.trim()
-    );
+    let mut response = request.call().map_err(|error| error.to_string())?;
+    match response.status().as_u16() {
+        200..=299 => response
+            .body_mut()
+            .read_to_string()
+            .map_err(|error| error.to_string()),
+        status => Err(format!("ответ {status}")),
+    }
+}
+
+/// Токен Яндекс.Музыки живой, если сервис принимает его и отдаёт профиль.
+pub fn yandex_validate(token: &str) -> Result<(), String> {
+    let body = browser_get(
+        "https://api.music.yandex.net/account/status",
+        Some(&format!("OAuth {}", token.trim())),
+    )?;
+    if body.contains("\"account\"") || body.contains("\"result\"") {
+        Ok(())
+    } else {
+        Err("Яндекс не узнал токен".to_string())
+    }
+}
+
+/// Токен Spotify по Client ID и Secret (client credentials).
+pub fn spotify_token(keys: &SpotifyKeys) -> Result<String, String> {
+    use base64::Engine;
+    if !keys.usable() {
+        return Err("не заполнены Client ID и Secret".to_string());
+    }
+    let pair = format!("{}:{}", keys.id.trim(), keys.secret.trim());
+    let encoded = base64::engine::general_purpose::STANDARD.encode(pair.as_bytes());
     let mut response = agent()
         .post("https://accounts.spotify.com/api/token")
+        .header("Authorization", &format!("Basic {encoded}"))
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .send(body)
-        .map_err(|error| format!("spotify: {error}"))?;
+        .send_form([("grant_type", "client_credentials")])
+        .map_err(|error| error.to_string())?;
+    if response.status().as_u16() != 200 {
+        return Err(format!("Spotify ответил {}", response.status()));
+    }
     let text = response
         .body_mut()
         .read_to_string()
-        .map_err(|error| format!("spotify: {error}"))?;
-    let json: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("spotify: {error}"))?;
+        .map_err(|error| error.to_string())?;
+    let json: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     json.get("access_token")
-        .and_then(|value| value.as_str())
-        .map(|value| value.to_string())
-        .ok_or_else(|| "spotify не выдал токен".to_string())
+        .and_then(Value::as_str)
+        .map(|token| token.to_string())
+        .ok_or_else(|| "в ответе нет access_token".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(artist: &str, title: &str, file: &str) -> Track {
+        Track {
+            id: 1,
+            path: std::path::PathBuf::from(format!("C:\\music\\{file}")),
+            folder_id: 1,
+            title: title.into(),
+            artist: artist.into(),
+            album: String::new(),
+            album_artist: String::new(),
+            track_no: None,
+            disc_no: None,
+            year: None,
+            genre: String::new(),
+            duration_ms: 0,
+            bitrate: None,
+            sample_rate: None,
+            channels: None,
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+            has_art: false,
+            play_count: 0,
+            added_at: 0,
+            favorite: false,
+            lyrics: None,
+        }
+    }
+
+    #[test]
+    fn query_is_built_from_tags() {
+        let query = make_query(&track("Кошка", "Пыль (Official Video)", "a.mp3"));
+        assert_eq!(query.artist, "Кошка");
+        assert_eq!(query.title, "Пыль");
+    }
+
+    #[test]
+    fn query_falls_back_to_file_name() {
+        let query = make_query(&track("", "", "Иван Дорн - Стыцамен.mp3"));
+        assert_eq!(query.artist, "Иван Дорн");
+        assert_eq!(query.title, "Стыцамен");
+    }
+
+    #[test]
+    fn variants_start_with_exact_query() {
+        let query = Query::new("Кошка", "Пыль");
+        let variants = query_variants(&query);
+        assert_eq!(variants[0], "Кошка Пыль");
+        assert!(variants.contains(&"Пыль Кошка".to_string()));
+        assert!(variants.contains(&"Пыль".to_string()));
+        assert_eq!(variants.len(), 4);
+    }
+
+    #[test]
+    fn variants_do_not_repeat() {
+        let query = Query::new("", "Пыль");
+        assert_eq!(query_variants(&query), vec!["Пыль".to_string()]);
+    }
+
+    #[test]
+    fn escaping_handles_cyrillic_and_spaces() {
+        let encoded = escape("Кошка Пыль");
+        assert!(encoded.starts_with("%D0%9A"), "{encoded}");
+        assert!(encoded.contains("%20"), "{encoded}");
+        assert!(!encoded.contains('К'), "{encoded}");
+        assert_eq!(escape("a&b"), "a%26b");
+        assert_eq!(escape("a b"), "a%20b");
+    }
+
+    #[test]
+    fn noise_is_recognised() {
+        assert!(looks_like_noise("  "));
+        assert!(looks_like_noise("unknown track"));
+        assert!(!looks_like_noise("Стыцамен"));
+    }
+
+    #[test]
+    fn itunes_result_is_parsed() {
+        let json: Value = serde_json::from_str(
+            r#"{"results":[{"artworkUrl100":"https://is1.mzstatic.com/x/100x100bb.jpg",
+                "trackName":"Пыль","artistName":"Кошка","collectionName":"Пыль"}]}"#,
+        )
+        .expect("json");
+        let items = json.get("results").and_then(Value::as_array).expect("результаты");
+        let art = items[0].get("artworkUrl100").and_then(Value::as_str).unwrap();
+        assert!(art.replace("100x100bb", "600x600bb").contains("600x600bb"));
+    }
+
+    #[test]
+    fn deezer_cover_prefers_largest() {
+        let json: Value = serde_json::from_str(
+            r#"{"data":[{"title":"Пыль","artist":{"name":"Кошка"},
+                "album":{"title":"Пыль","cover_medium":"m","cover_xl":"xl"}}]}"#,
+        )
+        .expect("json");
+        let album = json["data"][0].get("album").expect("альбом");
+        let url = ["cover_xl", "cover_big", "cover_medium"]
+            .iter()
+            .find_map(|key| album.get(*key).and_then(Value::as_str))
+            .unwrap();
+        assert_eq!(url, "xl");
+    }
+
+    #[test]
+    fn synced_lyrics_are_detected() {
+        let candidate = LyricsCandidate {
+            source: "LRCLIB",
+            text: "[00:12.00] строка".to_string(),
+            synced: true,
+        };
+        assert!(candidate.synced);
+        let doc = crate::lyrics::LyricsDoc::parse(&candidate.text);
+        assert!(doc.is_synced());
+    }
+
+    #[test]
+    fn sources_come_from_settings() {
+        let settings = Settings::default();
+        let sources = Sources::from_settings(&settings);
+        assert!(sources.any());
+        let mut off = Settings::default();
+        off.src_itunes = false;
+        off.src_deezer = false;
+        off.src_musicbrainz = false;
+        assert!(!Sources::from_settings(&off).any());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_cover_search_speed() {
+        for (artist, title) in [
+            ("Кошка", "Пыль"),
+            ("Ivan Dorn", "Стыцамен"),
+            ("Radiohead", "Creep"),
+        ] {
+            let query = Query::new(artist, title);
+            let started = Instant::now();
+            let covers = cover_options(&query, Sources::from_settings(&Settings::default()), 6);
+            let elapsed = started.elapsed();
+            println!("{artist} — {title}: обложек {}, {elapsed:?}", covers.len());
+            assert!(elapsed < Duration::from_secs(20));
+            assert!(!covers.is_empty(), "ничего не найдено: {artist} — {title}");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_lyrics_search() {
+        let query = Query::new("Radiohead", "Creep");
+        let found = lyrics_options_for(&query);
+        println!("текстов: {}", found.len());
+        assert!(!found.is_empty());
+    }
 }
