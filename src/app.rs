@@ -930,8 +930,11 @@ impl App {
 
     /// Закрывает окно входа: после удачного чтения токена оно больше не нужно.
     pub fn close_login_window(&mut self) {
+        // Сначала просим браузер закрыть окно, потом добиваем процесс.
+        crate::cookies::close_browser_via_devtools(crate::browser_login::DEBUG_PORT);
         if let Some(mut child) = self.login_child.take() {
             let _ = child.kill();
+            let _ = child.wait();
         }
     }
 

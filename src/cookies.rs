@@ -435,3 +435,24 @@ fn engine_host_and_cookie(engine: &str) -> Result<(&'static str, &'static str), 
         _ => Err("для этого движка вход только через токен".to_string()),
     }
 }
+
+/// Закрывает окно входа через сам браузер: `Browser.close` закрывает всё
+/// его окно целиком, а не только процесс, который мы запустили.
+pub fn close_browser_via_devtools(port: u16) -> bool {
+    use serde_json::Value;
+
+    let Some(version) = crate::net::fetch_json(&format!("http://127.0.0.1:{port}/json/version")) else {
+        return false;
+    };
+    let Some(url) = version.get("webSocketDebuggerUrl").and_then(Value::as_str) else {
+        return false;
+    };
+    let Ok((mut socket, _)) = tungstenite::connect(url) else {
+        return false;
+    };
+    socket
+        .send(tungstenite::Message::Text(
+            r#"{"id":1,"method":"Browser.close"}"#.into(),
+        ))
+        .is_ok()
+}
