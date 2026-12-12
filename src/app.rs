@@ -528,6 +528,8 @@ pub struct App {
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
+    /// Какой шрифт уже стоит в egui.
+    font_applied: String,
     /// Какой режим окна уже применён: обычный или мини-плеер.
     mode_applied: Option<bool>,
     /// Размер окна до перехода в мини-плеер.
@@ -620,6 +622,7 @@ impl App {
             background_texture: None,
             system: None,
             hidden_to_tray: false,
+            font_applied: String::new(),
             mode_applied: None,
             full_size: None,
         };
@@ -1200,6 +1203,16 @@ impl App {
         }
         self.status = format!("текст сохранён ({})", candidate.source);
         self.show_search = false;
+    }
+
+    /// Ставит выбранный в настройках шрифт, если он сменился.
+    fn apply_font(&mut self, ctx: &egui::Context) {
+        let font = self.config.settings.font.clone();
+        if self.font_applied == font {
+            return;
+        }
+        crate::theme::install_fonts(ctx, &font);
+        self.font_applied = font;
     }
 
     /// Подгоняет окно под режим: мини-плеер узкий, обычный — прежнего размера.
@@ -2154,6 +2167,7 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.apply_font(&ctx);
         self.apply_mode(&ctx);
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
             // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.

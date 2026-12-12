@@ -96,7 +96,7 @@ impl Default for Settings {
             card: "#191B22".to_string(),
             text: "#EDEFF5".to_string(),
             muted: "#98A0B0".to_string(),
-            font: String::new(),
+            font: DEFAULT_FONT.to_string(),
             lyrics_size: 16.0,
             row_height: 48.0,
             radius: 12,
@@ -202,6 +202,68 @@ pub fn palette() -> Palette {
     }
 }
 
+/// Шрифты интерфейса: подпись для настроек и файл в папке шрифтов Windows.
+pub const FONTS: [(&str, &str); 8] = [
+    ("Segoe UI", "segoeui.ttf"),
+    ("Arial", "arial.ttf"),
+    ("Times New Roman", "times.ttf"),
+    ("Georgia", "georgia.ttf"),
+    ("Verdana", "verdana.ttf"),
+    ("Tahoma", "tahoma.ttf"),
+    ("Calibri", "calibri.ttf"),
+    ("Courier New", "cour.ttf"),
+];
+
+/// Шрифт по умолчанию, если в настройках пусто.
+pub const DEFAULT_FONT: &str = "Segoe UI";
+
+pub fn font_names() -> Vec<&'static str> {
+    FONTS.iter().map(|(name, _)| *name).collect()
+}
+
+/// Файл шрифта для подписи из настроек; пусто и незнакомое имя — встроенный шрифт.
+fn font_file(name: &str) -> Option<&'static str> {
+    let name = if name.trim().is_empty() {
+        DEFAULT_FONT
+    } else {
+        name.trim()
+    };
+    FONTS
+        .iter()
+        .find(|(label, _)| label.eq_ignore_ascii_case(name))
+        .map(|(_, file)| *file)
+}
+
+fn read_system_font(file: &str) -> Option<Vec<u8>> {
+    let root = std::env::var_os("WINDIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("C:\\Windows"));
+    std::fs::read(root.join("Fonts").join(file)).ok()
+}
+
+/// Ставит выбранный шрифт в egui. Если файла нет, остаётся встроенный:
+/// он уходит в конец списка запасным, чтобы ни один символ не пропал.
+pub fn install_fonts(ctx: &egui::Context, font: &str) {
+    let mut definitions = egui::FontDefinitions::default();
+    if let Some(bytes) = font_file(font).and_then(read_system_font) {
+        definitions.font_data.insert(
+            "musicol-ui".to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        definitions
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "musicol-ui".to_owned());
+        definitions
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .push("musicol-ui".to_owned());
+    }
+    ctx.set_fonts(definitions);
+}
+
 pub fn apply(settings: &Settings) {
     *crate::sync::write(state()) = settings.clone();
 }
@@ -291,6 +353,15 @@ pub fn gradient_length() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn font_names_map_to_system_files() {
+        assert_eq!(font_file("Arial"), Some("arial.ttf"));
+        assert_eq!(font_file("times new roman"), Some("times.ttf"));
+        assert_eq!(font_file(""), Some("segoeui.ttf"));
+        assert_eq!(font_file("шрифт из ниоткуда"), None);
+        assert!(font_names().contains(&"Georgia"));
+    }
 
     #[test]
     fn hex_parses() {

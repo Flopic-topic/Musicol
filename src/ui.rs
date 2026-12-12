@@ -1336,10 +1336,41 @@ fn section_player(
 /// Интерфейс: строки списка, панели и масштаб.
 fn section_interface(
     ui: &mut Ui,
-    _palette: &Palette,
+    palette: &Palette,
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Шрифт");
+        let current = if settings.font.trim().is_empty() {
+            theme::DEFAULT_FONT.to_string()
+        } else {
+            settings.font.clone()
+        };
+        let mut chosen = current.clone();
+        egui::ComboBox::from_id_salt("ui-font")
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                for name in theme::font_names() {
+                    if ui.selectable_value(&mut chosen, name.to_string(), name).clicked() {
+                        *changed = true;
+                    }
+                }
+            });
+        if chosen != settings.font {
+            settings.font = chosen;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new("Съешь ещё этих мягких французских булок — 0123456789 ABCdef")
+                .size(px(13.0))
+                .color(palette.text),
+        );
+    });
+    caption(ui, "шрифт применяется ко всему интерфейсу", palette);
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Высота строки");
@@ -1839,11 +1870,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn caption(ui: &mut Ui, text: &str, palette: &Palette) {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label(
-            egui::RichText::new(text)
-                .size(px(10.5))
-                .color(palette.muted.gamma_multiply(0.9)),
-        );
+        ui.label(egui::RichText::new(text).size(px(11.0)).color(palette.muted));
     });
 }
 
