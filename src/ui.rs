@@ -142,6 +142,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     egui::CentralPanel::no_frame().show(ui, |ui| content(app, ui, &palette));
 
     eq_window(app, ui, &palette);
+    eq_target_window(app, ui, &palette);
     search_window(app, ui, &palette);
     similar_window(app, ui, &palette);
     playlist_matches_window(app, ui, &palette);
@@ -527,6 +528,7 @@ enum TrackAction {
     Play,
     Favorite,
     ShowInFolder,
+    Eq,
     AddTo(i64),
     Detach(i64),
 }
@@ -590,6 +592,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::AddTo(playlist) => app.add_to_playlist(track_id, playlist),
             TrackAction::Detach(playlist) => app.remove_from_playlist(playlist, track_id),
             TrackAction::Play => app.play_track(track_id, &ids),
+            TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
         }
     } else if let Some(track_id) = play {
         app.play_track(track_id, &ids);
@@ -716,6 +719,10 @@ fn track_row(
                 }
             }
         });
+        if ui.button("Эквалайзер и скорость…").clicked() {
+            action = Some(TrackAction::Eq);
+            ui.close();
+        }
         if ui.button("Показать файл в папке").clicked() {
             action = Some(TrackAction::ShowInFolder);
             ui.close();
@@ -1092,6 +1099,10 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 app.playlist_rename = Some((id, name.clone()));
                 ui.close();
             }
+            if ui.button("Эквалайзер и скорость…").clicked() {
+                app.open_eq_target(crate::app::EqTarget::Playlist(id));
+                ui.close();
+            }
             if ui.button("Экспорт в .m3u").clicked() {
                 app.export_playlist_file(id);
                 ui.close();
@@ -1462,26 +1473,6 @@ fn section_player(
     caption(
         ui,
         "0 — обычная смена, 3000–6000 — следующий трек входит до конца предыдущего",
-        palette,
-    );
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
-            if let View::PlaylistDetail(id) = app.view {
-                app.pin_playlist_settings(id);
-            } else {
-                app.status = "откройте плейлист — настройки привязываются к нему".to_string();
-            }
-        }
-        if let View::PlaylistDetail(id) = app.view {
-            if app.playlist_is_pinned(id) && ui.button("Снять закрепление").clicked() {
-                app.unpin_playlist_settings(id);
-            }
-        }
-    });
-    caption(
-        ui,
-        "закреплённая скорость и эквалайзер применяются к любому треку из этого плейлиста",
         palette,
     );
 }
@@ -2304,6 +2295,83 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         app.set_eq_settings(eq);
     }
     app.show_eq = open;
+}
+
+fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_eq_target {
+        return;
+    }
+    let Some(target) = app.eq_target else {
+        return;
+    };
+    let mut open = true;
+    let mut bands = app.eq_target_bands(target);
+    let mut speed = app.eq_target_speed(target);
+    let mut save = false;
+    let mut clear = false;
+    let title = match target {
+        crate::app::EqTarget::Track(_) => "Эквалайзер и скорость трека",
+        crate::app::EqTarget::Playlist(_) => "Эквалайзер и скорость плейлиста",
+    };
+    egui::Window::new(title)
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .default_width(px(420.0))
+        .show(ui.ctx(), |ui| {
+            ui.label(
+                egui::RichText::new("настройки запомнятся и применятся при следующем запуске")
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            ui.add_space(px(6.0));
+            for (index, label) in eq::BAND_LABELS.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_sized([px(46.0), px(18.0)], egui::Label::new(*label));
+                    ui.add(
+                        egui::Slider::new(&mut bands[index], -12.0..=12.0)
+                            .show_value(true)
+                            .suffix(" дБ"),
+                    );
+                });
+            }
+            ui.add_space(px(4.0));
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("eq-target-preset")
+                    .selected_text("Пресет")
+                    .show_ui(ui, |ui| {
+                        for preset in eq::PRESETS {
+                            if ui.button(preset.name).clicked() {
+                                bands = preset.bands;
+                            }
+                        }
+                    });
+                if ui.button("Сбросить полосы").clicked() {
+                    bands = [0.0; 10];
+                }
+            });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.label("Скорость");
+                ui.add(egui::Slider::new(&mut speed, 0.5..=2.0).suffix("x"));
+            });
+            ui.add_space(px(8.0));
+            ui.horizontal(|ui| {
+                if ui.button("Сохранить").clicked() {
+                    save = true;
+                }
+                if ui.button("Снять сохранённое").clicked() {
+                    clear = true;
+                }
+            });
+        });
+    if save {
+        app.save_eq_target(target, bands, speed);
+    }
+    if clear {
+        app.clear_eq_target(target);
+    }
+    app.show_eq_target = open && !save && !clear;
 }
 
 fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {

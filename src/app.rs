@@ -453,6 +453,13 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
     result
 }
 
+/// За кем сохраняются эквалайзер и скорость.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EqTarget {
+    Track(i64),
+    Playlist(i64),
+}
+
 /// Что нашлось по текущему треку.
 #[derive(Clone, Debug, Default)]
 pub struct SearchResults {
@@ -541,6 +548,9 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    /// Что настраиваем окном эквалайзера: трек или плейлист.
+    pub eq_target: Option<EqTarget>,
+    pub show_eq_target: bool,
     /// До какого момента идёт кроссфейд: в это время новый трек не трогаем.
     crossfade_until: Option<Instant>,
     /// Сколько треков уже прошло дооформление и сколько всего намечено.
@@ -653,6 +663,8 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            eq_target: None,
+            show_eq_target: false,
             crossfade_until: None,
             repair_done: 0,
             repair_total: 0,
@@ -2048,23 +2060,7 @@ impl App {
     }
 
     /// Запоминает текущие скорость и полосы эквалайзера за плейлистом.
-    pub fn pin_playlist_settings(&mut self, playlist_id: i64) {
-        let speed = self.config.playback_speed;
-        let bands = self.config.eq.bands;
-        self.config
-            .settings
-            .playlist_speed
-            .retain(|(id, _)| *id != playlist_id);
-        self.config.settings.playlist_speed.push((playlist_id, speed));
-        self.config
-            .settings
-            .playlist_eq
-            .retain(|(id, _)| *id != playlist_id);
-        self.config.settings.playlist_eq.push((playlist_id, bands));
-        self.mark_dirty();
-        self.status = "скорость и эквалайзер закреплены за плейлистом".to_string();
-    }
-
+    
     pub fn play_config(&self) -> PlaybackConfig {
         // Закрепление за плейлистом важнее общего, пресет за треком — важнее всего.
         let mut eq = self.config.eq.clone();
@@ -2084,6 +2080,15 @@ impl App {
                 .find(|preset| preset.track_id == id)
             {
                 eq.bands = preset.bands;
+            }
+            if let Some((_, pinned)) = self
+                .config
+                .settings
+                .track_speed
+                .iter()
+                .find(|(track, _)| *track == id)
+            {
+                speed = *pinned;
             }
         }
         PlaybackConfig {
@@ -2107,35 +2112,119 @@ impl App {
         theme::playlist_pin(&self.config.settings, &playlists)
     }
 
-    /// Снимает закрепление скорости и эквалайзера с плейлиста.
-    pub fn unpin_playlist_settings(&mut self, playlist_id: i64) {
-        self.config
-            .settings
-            .playlist_speed
-            .retain(|(id, _)| *id != playlist_id);
-        self.config
-            .settings
-            .playlist_eq
-            .retain(|(id, _)| *id != playlist_id);
-        self.playlist_pin = None;
-        self.mark_dirty();
-        self.status = "закрепление снято".to_string();
+    pub fn open_eq_target(&mut self, target: EqTarget) {
+        self.eq_target = Some(target);
+        self.show_eq_target = true;
     }
 
-    pub fn playlist_is_pinned(&self, playlist_id: i64) -> bool {
-        self.config
-            .settings
-            .playlist_speed
-            .iter()
-            .any(|(id, _)| *id == playlist_id)
-            || self
+    /// Эквалайзер, сохранённый за треком или плейлистом.
+    pub fn eq_target_bands(&self, target: EqTarget) -> [f32; 10] {
+        match target {
+            EqTarget::Track(id) => self
+                .config
+                .settings
+                .track_eq
+                .iter()
+                .find(|preset| preset.track_id == id)
+                .map(|preset| preset.bands)
+                .unwrap_or(self.config.eq.bands),
+            EqTarget::Playlist(id) => self
                 .config
                 .settings
                 .playlist_eq
                 .iter()
-                .any(|(id, _)| *id == playlist_id)
+                .find(|(playlist, _)| *playlist == id)
+                .map(|(_, bands)| *bands)
+                .unwrap_or(self.config.eq.bands),
+        }
     }
 
+    /// Скорость, сохранённая за треком или плейлистом.
+    pub fn eq_target_speed(&self, target: EqTarget) -> f32 {
+        match target {
+            EqTarget::Track(id) => self
+                .config
+                .settings
+                .track_speed
+                .iter()
+                .find(|(track, _)| *track == id)
+                .map(|(_, speed)| *speed)
+                .unwrap_or(self.config.playback_speed),
+            EqTarget::Playlist(id) => self
+                .config
+                .settings
+                .playlist_speed
+                .iter()
+                .find(|(playlist, _)| *playlist == id)
+                .map(|(_, speed)| *speed)
+                .unwrap_or(self.config.playback_speed),
+        }
+    }
+
+    /// Сохраняет эквалайзер и скорость за треком или плейлистом.
+    pub fn save_eq_target(&mut self, target: EqTarget, bands: [f32; 10], speed: f32) {
+        let speed = speed.clamp(0.5, 2.0);
+        match target {
+            EqTarget::Track(id) => {
+                self.config
+                    .settings
+                    .track_eq
+                    .retain(|preset| preset.track_id != id);
+                self.config.settings.track_eq.push(crate::eq::TrackEq {
+                    track_id: id,
+                    name: "Трек".to_string(),
+                    bands,
+                });
+                self.config.settings.track_speed.retain(|(track, _)| *track != id);
+                self.config.settings.track_speed.push((id, speed));
+            }
+            EqTarget::Playlist(id) => {
+                self.config
+                    .settings
+                    .playlist_eq
+                    .retain(|(playlist, _)| *playlist != id);
+                self.config.settings.playlist_eq.push((id, bands));
+                self.config
+                    .settings
+                    .playlist_speed
+                    .retain(|(playlist, _)| *playlist != id);
+                self.config.settings.playlist_speed.push((id, speed));
+            }
+        }
+        self.playlist_pin = self.resolve_playlist_pin(self.playing.unwrap_or(0));
+        self.mark_dirty();
+        self.status = "эквалайзер и скорость сохранены".to_string();
+    }
+
+    /// Убирает сохранённые за треком или плейлистом настройки.
+    pub fn clear_eq_target(&mut self, target: EqTarget) {
+        match target {
+            EqTarget::Track(id) => {
+                self.config
+                    .settings
+                    .track_eq
+                    .retain(|preset| preset.track_id != id);
+                self.config.settings.track_speed.retain(|(track, _)| *track != id);
+            }
+            EqTarget::Playlist(id) => {
+                self.config
+                    .settings
+                    .playlist_eq
+                    .retain(|(playlist, _)| *playlist != id);
+                self.config
+                    .settings
+                    .playlist_speed
+                    .retain(|(playlist, _)| *playlist != id);
+            }
+        }
+        self.playlist_pin = self.resolve_playlist_pin(self.playing.unwrap_or(0));
+        self.mark_dirty();
+        self.status = "настройки сняты".to_string();
+    }
+
+    /// Снимает закрепление скорости и эквалайзера с плейлиста.
+    
+    
     /// Играет трек и ставит на него очередь из переданного списка.
     pub fn play_track(&mut self, track_id: i64, list: &[i64]) {
         let items: Vec<QueueItem> = list

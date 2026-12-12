@@ -82,6 +82,8 @@ pub struct Settings {
     pub track_eq: Vec<crate::eq::TrackEq>,
     pub stored_presets: Vec<crate::eq::StoredPreset>,
     pub playlist_speed: Vec<(i64, f32)>,
+    /// Скорость, сохранённая за отдельным треком.
+    pub track_speed: Vec<(i64, f32)>,
     pub playlist_eq: Vec<(i64, [f32; 10])>,
     pub background_image: String,
     pub background_blur: f32,
@@ -163,6 +165,7 @@ impl Default for Settings {
             track_eq: Vec::new(),
             stored_presets: Vec::new(),
             playlist_speed: Vec::new(),
+            track_speed: Vec::new(),
             playlist_eq: Vec::new(),
             background_image: String::new(),
             background_blur: 12.0,
