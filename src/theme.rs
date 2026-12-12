@@ -3,7 +3,7 @@ use std::sync::{OnceLock, RwLock};
 use egui::Color32;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub accent: String,
@@ -50,6 +50,24 @@ pub struct Settings {
     pub start_in_background: bool,
     pub autostart: bool,
     pub eq_preset: String,
+    /// Буфер звука, мс: меньше — отзывчивее, больше — устойчивее к нагрузке.
+    pub audio_buffer_ms: u32,
+    /// Приоритет процесса: 0 обычный, 1 ниже, 2 выше.
+    pub priority: u8,
+    pub seasonal_always: bool,
+    pub decor: String,
+    pub show_cover_source: bool,
+    pub src_yandex: bool,
+    pub src_ytdlp: bool,
+    pub src_musicbrainz: bool,
+    pub src_deezer: bool,
+    pub src_itunes: bool,
+    pub hotkeys: std::collections::BTreeMap<String, String>,
+    pub hotkeys_bg: std::collections::BTreeMap<String, String>,
+    pub track_eq: Vec<crate::eq::TrackEq>,
+    pub background_image: String,
+    pub background_blur: f32,
+    pub background_dim: f32,
 }
 
 fn default_true() -> bool {
@@ -103,6 +121,22 @@ impl Default for Settings {
             start_in_background: false,
             autostart: false,
             eq_preset: "Плоский".to_string(),
+            audio_buffer_ms: 80,
+            priority: 2,
+            seasonal_always: false,
+            decor: "Авто".to_string(),
+            show_cover_source: false,
+            src_yandex: true,
+            src_ytdlp: true,
+            src_musicbrainz: true,
+            src_deezer: true,
+            src_itunes: true,
+            hotkeys: Default::default(),
+            hotkeys_bg: Default::default(),
+            track_eq: Vec::new(),
+            background_image: String::new(),
+            background_blur: 12.0,
+            background_dim: 40.0,
         }
     }
 }

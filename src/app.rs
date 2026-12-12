@@ -1,21 +1,265 @@
-use std::path::{Path, PathBuf};
+//! Состояние приложения: настройки, библиотека, очередь, действия и фоновые опросы.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::theme::Settings;
+use crate::art::ArtCache;
+use crate::audio::{AudioEvent, Engine, PlaybackConfig, RgMode};
+use crate::db::Db;
+use crate::library::{ScanProgress, ScanRequest, ScanResult};
+use crate::model::{QueueItem, RepeatMode, Track};
+use crate::theme::{self, Settings};
 
 pub const VERSION: &str = "0.2-1.0";
 pub const TITLE: &str = "Musicol v0.2-1.0";
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+/// Всё, что Musicol помнит между запусками.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub settings: Settings,
     pub volume: f32,
     pub muted: bool,
+    pub muted_volume: f32,
+    pub playing: bool,
+    pub position_ms: u64,
+    pub playback_speed: f32,
+    pub mashup_volume: f32,
+    pub mode: String,
+    /// Очередь прошлой сессии — идентификаторы треков в порядке проигрывания.
+    pub queue: Vec<i64>,
+    pub queue_cursor: Option<usize>,
+    pub shuffle_mode: String,
+    pub repeat: RepeatMode,
+    pub sort: String,
+    pub artist_sort: String,
+    pub rg: String,
+    pub download_dir: String,
     pub main_window: Option<[f32; 2]>,
-    pub library_dirs: Vec<PathBuf>,
+    pub window_sizes: BTreeMap<String, [f32; 2]>,
+    pub accounts: Vec<serde_json::Value>,
+    pub eq: crate::eq::EqSettings,
+    pub settings: Settings,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            volume: 0.75,
+            muted: false,
+            muted_volume: 0.75,
+            playing: false,
+            position_ms: 0,
+            playback_speed: 1.0,
+            mashup_volume: 0.45,
+            mode: "Normal".to_string(),
+            queue: Vec::new(),
+            queue_cursor: None,
+            shuffle_mode: "Off".to_string(),
+            repeat: RepeatMode::Off,
+            sort: "Album".to_string(),
+            artist_sort: "Tracks".to_string(),
+            rg: "Off".to_string(),
+            download_dir: String::new(),
+            main_window: None,
+            window_sizes: BTreeMap::new(),
+            accounts: Vec::new(),
+            eq: crate::eq::EqSettings::default(),
+            settings: Settings::default(),
+        }
+    }
+}
+
+impl Config {
+    pub fn rg_mode(&self) -> RgMode {
+        match self.rg.as_str() {
+            "Track" => RgMode::Track,
+            "Album" => RgMode::Album,
+            _ => RgMode::Off,
+        }
+    }
+}
+
+/// Куда смотрит правая часть окна.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum View {
+    Queue,
+    Songs,
+    Favorites,
+    Folders,
+    FolderDetail(i64),
+    Albums,
+    AlbumDetail(String),
+    Artists,
+    ArtistDetail(String),
+    Playlists,
+    PlaylistDetail(i64),
+    Settings,
+}
+
+impl View {
+    pub fn title(&self) -> String {
+        match self {
+            Self::Queue => "Очередь".into(),
+            Self::Songs => "Все треки".into(),
+            Self::Favorites => "Избранное".into(),
+            Self::Folders => "Папки".into(),
+            Self::FolderDetail(_) => "Папка".into(),
+            Self::Albums => "Альбомы".into(),
+            Self::AlbumDetail(key) => album_title(key),
+            Self::Artists => "Исполнители".into(),
+            Self::ArtistDetail(name) => name.clone(),
+            Self::Playlists => "Плейлисты".into(),
+            Self::PlaylistDetail(_) => "Плейлист".into(),
+            Self::Settings => "Настройки".into(),
+        }
+    }
+}
+
+/// Ключ альбома в виде «исполнитель\u{1}название».
+fn album_title(key: &str) -> String {
+    key.split('\u{1}').nth(1).unwrap_or(key).to_string()
+}
+
+/// Группа треков одного альбома.
+#[derive(Clone, Debug)]
+pub struct Album {
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+    pub year: Option<i32>,
+    pub track_ids: Vec<i64>,
+}
+
+impl Album {
+    pub fn duration_ms(&self, tracks: &HashMap<i64, Track>) -> u64 {
+        self.track_ids
+            .iter()
+            .filter_map(|id| tracks.get(id))
+            .map(|track| track.duration_ms)
+            .sum()
+    }
+}
+
+/// Группа треков одного исполнителя.
+#[derive(Clone, Debug)]
+pub struct Artist {
+    pub name: String,
+    pub track_ids: Vec<i64>,
+    pub album_count: usize,
+}
+
+/// Очередь воспроизведения.
+#[derive(Clone, Debug, Default)]
+pub struct Queue {
+    pub items: Vec<QueueItem>,
+    pub cursor: Option<usize>,
+    pub shuffle: bool,
+    /// Порядок проигрывания при шаффле: индексы в `items`.
+    pub order: Vec<usize>,
+    seed: u64,
+}
+
+impl Queue {
+    pub fn fill(&mut self, items: Vec<QueueItem>, start: Option<usize>) {
+        self.items = items;
+        self.cursor = start.filter(|index| *index < self.items.len());
+        self.order = (0..self.items.len()).collect();
+        if self.shuffle {
+            self.reshuffle();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.order.clear();
+        self.cursor = None;
+    }
+
+    pub fn current(&self) -> Option<&QueueItem> {
+        self.cursor.and_then(|index| self.items.get(index))
+    }
+
+    pub fn set_shuffle(&mut self, shuffle: bool) {
+        self.shuffle = shuffle;
+        if shuffle {
+            self.reshuffle();
+        } else {
+            self.order = (0..self.items.len()).collect();
+        }
+    }
+
+    /// Перемешивает хвост от текущего трека: сыгранное вперёд не попадает.
+    pub fn reshuffle(&mut self) {
+        let len = self.items.len();
+        self.order = (0..len).collect();
+        if len < 2 {
+            return;
+        }
+        for index in (1..len).rev() {
+            self.seed = self.next_seed();
+            let swap = (self.seed % (index as u64 + 1)) as usize;
+            self.order.swap(index, swap);
+        }
+    }
+
+    fn next_seed(&mut self) -> u64 {
+        if self.seed == 0 {
+            self.seed = crate::model::now_secs() as u64 ^ 0x9E37_79B9_7F4A_7C15;
+        }
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        self.seed
+    }
+
+    fn order_position(&self, index: usize) -> Option<usize> {
+        self.order.iter().position(|value| *value == index)
+    }
+
+    /// Следующий трек с учётом режима повтора.
+    pub fn advance(&mut self, repeat: RepeatMode) -> Option<usize> {
+        let current = self.cursor?;
+        if repeat == RepeatMode::One {
+            return Some(current);
+        }
+        let position = self.order_position(current).unwrap_or(0);
+        if position + 1 < self.order.len() {
+            self.cursor = Some(self.order[position + 1]);
+            return Some(self.order[position + 1]);
+        }
+        if repeat == RepeatMode::All && !self.order.is_empty() {
+            if self.shuffle {
+                self.reshuffle();
+                self.cursor = Some(self.order[0]);
+                return self.cursor;
+            }
+            self.cursor = Some(self.order[0]);
+            return self.cursor;
+        }
+        None
+    }
+
+    /// Предыдущий трек: повтор и случайный порядок учитываются теми же правилами.
+    pub fn back(&mut self) -> Option<usize> {
+        let current = self.cursor?;
+        let position = self.order_position(current).unwrap_or(0);
+        if position == 0 {
+            self.cursor = Some(self.order[0]);
+            return self.cursor;
+        }
+        self.cursor = Some(self.order[position - 1]);
+        self.cursor
+    }
+}
+
+/// Убирает префикс `\?\`, который Windows добавляет длинным путям.
+pub fn plain_path(path: &std::path::Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().trim_start_matches(r"\?\").to_string())
 }
 
 pub fn data_dir() -> PathBuf {
@@ -27,6 +271,14 @@ pub fn data_dir() -> PathBuf {
 
 pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
+}
+
+pub fn db_path() -> PathBuf {
+    data_dir().join("library.db")
+}
+
+pub fn art_dir() -> PathBuf {
+    data_dir().join("art")
 }
 
 pub fn log_path() -> PathBuf {
@@ -71,31 +323,140 @@ pub fn write_crash_log(text: &str) {
     let _ = std::fs::write(dir.join("crash.log"), text);
 }
 
-pub fn apply_priority_once() {}
-
-pub fn load_config() -> Config {
-    std::fs::read_to_string(config_path())
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// Поднимает приоритет процесса: звук меньше спотыкается о фоновые задачи.
+pub fn apply_priority_once() {
+    #[cfg(windows)]
+    unsafe {
+        use std::ffi::c_void;
+        extern "system" {
+            fn GetCurrentProcess() -> *mut c_void;
+            fn SetPriorityClass(process: *mut c_void, class: u32) -> i32;
+        }
+        const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
+        SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    }
 }
 
+/// Опускает текущий поток до «ниже обычного»: фоновые задачи не мешают звуку.
+pub fn mark_background_thread() {
+    #[cfg(windows)]
+    unsafe {
+        use std::ffi::c_void;
+        extern "system" {
+            fn GetCurrentThread() -> *mut c_void;
+            fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
+        }
+        const THREAD_PRIORITY_BELOW_NORMAL: i32 = -1;
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+
+pub fn load_config() -> Config {
+    let path = config_path();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => {
+            let backup = data_dir().join("config.backup1.json");
+            std::fs::read_to_string(backup).unwrap_or_default()
+        }
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+/// Пишет конфиг через временный файл, чтобы обрыв не оставил половину.
 pub fn save_config(config: &Config) -> std::io::Result<()> {
     let dir = data_dir();
     std::fs::create_dir_all(&dir)?;
     let text = serde_json::to_string_pretty(config).unwrap_or_default();
-    std::fs::write(config_path(), text)
+    let temporary = dir.join("config.tmp");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, config_path())
+}
+
+/// Держит две резервные копии конфига, как было в прежней версии.
+pub fn write_config_backup(config: &Config) {
+    let dir = data_dir();
+    let first = dir.join("config.backup1.json");
+    let second = dir.join("config.backup2.json");
+    if first.is_file() {
+        let _ = std::fs::rename(&first, &second);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(config) {
+        let _ = std::fs::write(first, text);
+    }
+}
+
+/// Название для сравнения дублей: без мусора, регистра и лишних знаков.
+pub fn normalize_title(value: &str) -> String {
+    let cleaned = crate::names::clean_text(value).to_lowercase();
+    let mut result = String::with_capacity(cleaned.len());
+    let mut space = false;
+    for symbol in cleaned.chars() {
+        if symbol.is_alphanumeric() {
+            result.push(symbol);
+            space = false;
+        } else if !space && !result.is_empty() {
+            result.push(' ');
+            space = true;
+        }
+    }
+    result.trim().to_string()
+}
+
+/// Группы треков, которые похожи на один и тот же в нескольких папках.
+pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
+    let mut groups: HashMap<String, Vec<i64>> = HashMap::new();
+    for track in tracks {
+        let key = format!(
+            "{}\u{1}{}",
+            normalize_title(&track.artist_or_unknown()),
+            normalize_title(&track.title)
+        );
+        groups.entry(key).or_default().push(track.id);
+    }
+    let mut result: Vec<Vec<i64>> = groups
+        .into_iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .map(|(_, mut ids)| {
+            ids.sort_unstable();
+            ids
+        })
+        .collect();
+    result.sort();
+    result
 }
 
 pub struct App {
-    config: Config,
+    pub config: Config,
+    pub volume: f32,
+    pub muted: bool,
+    pub view: View,
+    pub search: String,
+    pub tracks: Vec<Track>,
+    pub track_index: HashMap<i64, Track>,
+    pub albums: Vec<Album>,
+    pub artists: Vec<Artist>,
+    pub queue: Queue,
+    pub playing: Option<i64>,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub engine: Option<Engine>,
+    pub art: ArtCache,
+    pub scan: crate::sync::Shared<ScanProgress>,
+    scan_rx: Option<Receiver<ScanResult>>,
+    pub db_error: Option<String>,
+    db: Option<Db>,
+    dirty: bool,
+    saved_at: Instant,
+    pub status: String,
+    pub engine_error: Option<String>,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let config = load_config();
-        crate::theme::apply(&config.settings);
-        let palette = crate::theme::palette();
+        theme::apply(&config.settings);
+        let palette = theme::palette();
         cc.egui_ctx.set_visuals(egui::Visuals {
             panel_fill: palette.bg,
             window_fill: palette.card,
@@ -103,37 +464,731 @@ impl App {
             override_text_color: Some(palette.text),
             ..egui::Visuals::dark()
         });
-        log_line(&format!("запуск {TITLE}"));
-        Self { config }
+        log_line(&format!(
+            "запуск {TITLE}, данных в {}",
+            data_dir().display()
+        ));
+
+        let (db, db_error) = match Db::open(&db_path()) {
+            Ok(db) => (Some(db), None),
+            Err(error) => {
+                log_line(&format!("база не открылась: {error}"));
+                (None, Some(error.to_string()))
+            }
+        };
+
+        let mut app = Self {
+            volume: config.volume,
+            muted: config.muted,
+            config,
+            view: View::Songs,
+            search: String::new(),
+            tracks: Vec::new(),
+            track_index: HashMap::new(),
+            albums: Vec::new(),
+            artists: Vec::new(),
+            queue: Queue::default(),
+            playing: None,
+            position_ms: 0,
+            duration_ms: 0,
+            engine: None,
+            art: ArtCache::new(art_dir()),
+            scan: crate::sync::shared(ScanProgress::default()),
+            scan_rx: None,
+            db_error,
+            db,
+            dirty: false,
+            saved_at: Instant::now(),
+            status: String::new(),
+            engine_error: None,
+        };
+        app.reload();
+        app.restore_queue();
+        app.scan_library();
+        app
     }
 
-    pub fn plain_path(path: &Path) -> PathBuf {
-        let text = path.to_string_lossy();
-        PathBuf::from(text.trim_start_matches(r"\\?\").to_string())
+    pub fn plain_path(path: &std::path::Path) -> PathBuf {
+        crate::app::plain_path(path)
+    }
+
+    /// Перечитывает треки из базы и пересобирает группы.
+    pub fn reload(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        self.tracks = db.tracks();
+        self.tracks.sort_by(|left, right| {
+            left.artist_or_unknown()
+                .to_lowercase()
+                .cmp(&right.artist_or_unknown().to_lowercase())
+                .then(left.album_or_unknown().to_lowercase().cmp(&right.album_or_unknown().to_lowercase()))
+                .then(left.track_no.unwrap_or(0).cmp(&right.track_no.unwrap_or(0)))
+                .then(left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+        });
+        self.track_index = self
+            .tracks
+            .iter()
+            .map(|track| (track.id, track.clone()))
+            .collect();
+        self.rebuild_groups();
+    }
+
+    fn rebuild_groups(&mut self) {
+        let mut albums: BTreeMap<String, Album> = BTreeMap::new();
+        let mut artists: HashMap<String, Artist> = HashMap::new();
+        for track in &self.tracks {
+            let key = track.album_key();
+            let album = albums.entry(key.clone()).or_insert_with(|| Album {
+                key,
+                title: track.album_or_unknown().to_string(),
+                artist: track.album_artist_or_self().to_string(),
+                year: track.year,
+                track_ids: Vec::new(),
+            });
+            album.track_ids.push(track.id);
+            if album.year.is_none() {
+                album.year = track.year;
+            }
+            let name = track.artist_or_unknown().to_string();
+            let artist = artists.entry(name.clone()).or_insert_with(|| Artist {
+                name,
+                track_ids: Vec::new(),
+                album_count: 0,
+            });
+            artist.track_ids.push(track.id);
+        }
+        for album in albums.values_mut() {
+            album.track_ids.sort_by_key(|id| {
+                self.track_index
+                    .get(id)
+                    .map(|track| (track.disc_no.unwrap_or(1), track.track_no.unwrap_or(0)))
+                    .unwrap_or((1, 0))
+            });
+        }
+        for artist in artists.values_mut() {
+            let mut keys: Vec<String> = artist
+                .track_ids
+                .iter()
+                .filter_map(|id| self.track_index.get(id))
+                .map(|track| track.album_key())
+                .collect();
+            keys.sort();
+            keys.dedup();
+            artist.album_count = keys.len();
+            artist.track_ids.sort_by_key(|id| {
+                self.track_index
+                    .get(id)
+                    .map(|track| (track.album_or_unknown().to_lowercase(), track.track_no.unwrap_or(0)))
+                    .unwrap_or((String::new(), 0))
+            });
+        }
+        self.albums = albums.into_values().collect();
+        let mut list: Vec<Artist> = artists.into_values().collect();
+        list.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+        self.artists = list;
+    }
+
+    fn restore_queue(&mut self) {
+        if self.config.queue.is_empty() {
+            return;
+        }
+        let items: Vec<QueueItem> = self
+            .config
+            .queue
+            .iter()
+            .filter_map(|id| self.track_index.get(id))
+            .map(QueueItem::from_track)
+            .collect();
+        let cursor = self
+            .config
+            .queue_cursor
+            .filter(|index| *index < items.len());
+        let shuffle = self.config.shuffle_mode != "Off";
+        self.queue.fill(items, cursor);
+        self.queue.set_shuffle(shuffle);
+        if let Some(item) = self.queue.current() {
+            self.playing = Some(item.track_id);
+            self.duration_ms = item.duration_ms;
+        }
+        self.position_ms = self.config.position_ms;
+    }
+
+    /// Запускает сканирование всех папок библиотеки.
+    pub fn scan_library(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let folders: Vec<PathBuf> = db
+            .folders()
+            .into_iter()
+            .filter(|folder| !folder.excluded)
+            .map(|folder| folder.path)
+            .collect();
+        if folders.is_empty() {
+            return;
+        }
+        if self.scan_rx.is_some() {
+            return;
+        }
+        {
+            let mut progress = crate::sync::lock(&self.scan);
+            *progress = ScanProgress::default();
+        }
+        let request = ScanRequest {
+            db_path: db_path(),
+            folders,
+        };
+        self.scan_rx = Some(crate::library::spawn_scan(request, self.scan.clone()));
+        self.status = "сканирую библиотеку…".to_string();
+    }
+
+    pub fn add_folder(&mut self, path: PathBuf) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        db.add_folder(&path);
+        log_line(&format!("папка добавлена: {}", path.display()));
+        self.scan_library();
+    }
+
+    pub fn folders(&self) -> Vec<crate::db::Folder> {
+        self.db.as_ref().map(Db::folders).unwrap_or_default()
+    }
+
+    pub fn playlists_snapshot(&self) -> Vec<(i64, String, usize)> {
+        self.db
+            .as_ref()
+            .map(|db| {
+                db.playlists()
+                    .into_iter()
+                    .map(|playlist| (playlist.id, playlist.name, playlist.track_count))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn create_playlist(&mut self, name: &str) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let id = db.create_playlist(name);
+        self.view = View::PlaylistDetail(id);
+    }
+
+    /// Настройки изменились — конфиг перезапишется при следующем сохранении.
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Треки текущего раздела в порядке показа.
+    pub fn visible_tracks(&self) -> Vec<Track> {
+        let filter = self.search.to_lowercase();
+        let matches = |track: &Track| {
+            filter.is_empty()
+                || track.title.to_lowercase().contains(&filter)
+                || track.artist.to_lowercase().contains(&filter)
+                || track.album.to_lowercase().contains(&filter)
+        };
+        match &self.view {
+            View::Queue => self
+                .queue
+                .items
+                .iter()
+                .filter_map(|item| self.track_index.get(&item.track_id))
+                .filter(|track| matches(track))
+                .cloned()
+                .collect(),
+            View::Songs => self.tracks.iter().filter(|track| matches(track)).cloned().collect(),
+            View::Favorites => self
+                .tracks
+                .iter()
+                .filter(|track| track.favorite && matches(track))
+                .cloned()
+                .collect(),
+            View::FolderDetail(id) => self
+                .tracks
+                .iter()
+                .filter(|track| track.folder_id == *id && matches(track))
+                .cloned()
+                .collect(),
+            View::AlbumDetail(key) => self
+                .albums
+                .iter()
+                .find(|album| &album.key == key)
+                .map(|album| {
+                    album
+                        .track_ids
+                        .iter()
+                        .filter_map(|id| self.track_index.get(id))
+                        .filter(|track| matches(track))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
+            View::ArtistDetail(name) => self
+                .artists
+                .iter()
+                .find(|artist| &artist.name == name)
+                .map(|artist| {
+                    artist
+                        .track_ids
+                        .iter()
+                        .filter_map(|id| self.track_index.get(id))
+                        .filter(|track| matches(track))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
+            View::PlaylistDetail(id) => self
+                .db
+                .as_ref()
+                .map(|db| db.playlist_tracks(*id))
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|track_id| self.track_index.get(&track_id))
+                .filter(|track| matches(track))
+                .cloned()
+                .collect(),
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => {
+                Vec::new()
+            }
+        }
+    }
+
+    pub fn play_config(&self) -> PlaybackConfig {
+        PlaybackConfig {
+            eq: self.config.eq.clone(),
+            rg: self.config.rg_mode(),
+            speed: self.config.playback_speed,
+            rate: 1.0,
+        }
+    }
+
+    /// Играет трек и ставит на него очередь из переданного списка.
+    pub fn play_track(&mut self, track_id: i64, list: &[i64]) {
+        let items: Vec<QueueItem> = list
+            .iter()
+            .filter_map(|id| self.track_index.get(id))
+            .map(QueueItem::from_track)
+            .collect();
+        let start = list.iter().position(|id| *id == track_id).unwrap_or(0);
+        if items.is_empty() {
+            if let Some(track) = self.track_index.get(&track_id) {
+                self.queue.fill(vec![QueueItem::from_track(track)], Some(0));
+            } else {
+                return;
+            }
+        } else {
+            let shuffle = self.queue.shuffle;
+            self.queue.fill(items, Some(start));
+            self.queue.set_shuffle(shuffle);
+        }
+        self.start_current(0);
+    }
+
+    /// Запускает трек, на котором стоит очередь.
+    pub fn start_current(&mut self, start_ms: u64) {
+        let Some(item) = self.queue.current().cloned() else {
+            return;
+        };
+        if self.engine.is_none() {
+            self.engine = Engine::start(self.config.settings.audio_buffer_ms.max(10));
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_volume(self.volume);
+                engine.set_muted(self.muted);
+            } else {
+                self.engine_error = Some("звуковое устройство недоступно".to_string());
+                log_line("аудио: устройство не открылось");
+            }
+        }
+        let config = self.play_config();
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        if engine.play(&item, start_ms, &config) {
+            self.playing = Some(item.track_id);
+            self.duration_ms = item.duration_ms;
+            self.position_ms = start_ms;
+            if let Some(db) = self.db.as_ref() {
+                db.mark_played(item.track_id);
+            }
+            log_line(&format!(
+                "старт трека {} «{}» с {} мс, скорость {}, режим {:?}",
+                item.track_id, item.title, start_ms, config.speed, config.rg
+            ));
+        } else {
+            self.status = format!("не удалось открыть «{}»", item.title);
+            self.next_track();
+        }
+    }
+
+    pub fn toggle_pause(&mut self) {
+        let Some(engine) = self.engine.as_ref() else {
+            self.start_current(0);
+            return;
+        };
+        if engine.is_paused() {
+            engine.resume();
+        } else {
+            engine.pause();
+        }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.engine
+            .as_ref()
+            .map(|engine| !engine.is_paused() && engine.has_source())
+            .unwrap_or(false)
+    }
+
+    pub fn next_track(&mut self) {
+        match self.queue.advance(self.config.repeat) {
+            Some(_) => self.start_current(0),
+            None => {
+                if let Some(engine) = self.engine.as_mut() {
+                    engine.pause();
+                }
+            }
+        }
+    }
+
+    pub fn prev_track(&mut self) {
+        if self.position_ms > 3_000 {
+            self.seek(0);
+            return;
+        }
+        if self.queue.back().is_some() {
+            self.start_current(0);
+        }
+    }
+
+    pub fn seek(&mut self, position_ms: u64) {
+        let position = position_ms.min(self.duration_ms.saturating_sub(1));
+        self.position_ms = position;
+        let Some(item) = self.queue.current().cloned() else {
+            return;
+        };
+        let config = self.play_config();
+        if let Some(engine) = self.engine.as_mut() {
+            engine.play(&item, position, &config);
+        }
+    }
+
+    pub fn set_volume(&mut self, volume: f32) {
+        self.volume = volume.clamp(0.0, 1.0);
+        self.config.volume = self.volume;
+        if !self.muted {
+            self.config.muted_volume = self.volume;
+        }
+        if let Some(engine) = self.engine.as_mut() {
+            engine.set_volume(self.volume);
+        }
+        self.dirty = true;
+    }
+
+    pub fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        self.config.muted = self.muted;
+        if let Some(engine) = self.engine.as_mut() {
+            engine.set_muted(self.muted);
+        }
+        self.dirty = true;
+    }
+
+    pub fn toggle_favorite(&mut self, track_id: i64) {
+        if let Some(track) = self.track_index.get_mut(&track_id) {
+            track.favorite = !track.favorite;
+            let favorite = track.favorite;
+            if let Some(db) = self.db.as_ref() {
+                db.set_favorite(track_id, favorite);
+            }
+            self.dirty = true;
+        }
+    }
+
+    pub fn cycle_repeat(&mut self) {
+        self.config.repeat = self.config.repeat.next();
+        self.dirty = true;
+    }
+
+    pub fn toggle_shuffle(&mut self) {
+        let shuffle = !self.queue.shuffle;
+        self.queue.set_shuffle(shuffle);
+        self.config.shuffle_mode = if shuffle { "Random" } else { "Off" }.to_string();
+        self.dirty = true;
+    }
+
+    fn poll_scan(&mut self) {
+        let Some(receiver) = self.scan_rx.as_ref() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.scan_rx = None;
+                self.reload();
+                self.status = format!(
+                    "библиотека: новых {}, обновлено {}, убрано {}",
+                    result.added, result.updated, result.removed
+                );
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.scan_rx = None;
+                self.reload();
+            }
+        }
+    }
+
+    fn poll_engine(&mut self) {
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        let events = engine.poll();
+        let has_source = engine.has_source();
+        let position = engine.position_ms();
+
+        let mut ended = false;
+        let mut failure = None;
+        for event in events {
+            match event {
+                AudioEvent::Ended { track_id } => {
+                    if self.playing == Some(track_id) {
+                        ended = true;
+                    }
+                }
+                AudioEvent::Failed { track_id, message } => {
+                    log_line(&format!("звук: трек {track_id} не играет: {message}"));
+                    failure = Some(message);
+                }
+            }
+        }
+        if has_source {
+            self.position_ms = position.min(self.duration_ms.max(1));
+        }
+        if let Some(message) = failure {
+            self.status = message;
+        }
+        if ended {
+            self.next_track();
+        }
+    }
+
+    pub fn save_now(&mut self) {
+        self.config.playing = self.is_playing();
+        self.config.position_ms = self.position_ms;
+        self.config.volume = self.volume;
+        self.config.muted = self.muted;
+        self.config.playback_speed = self.config.playback_speed.clamp(0.25, 4.0);
+        self.config.queue = self.queue.items.iter().map(|item| item.track_id).collect();
+        self.config.queue_cursor = self.queue.cursor;
+        if let Err(error) = save_config(&self.config) {
+            log_line(&format!("конфиг: не сохранён: {error}"));
+        }
+        self.dirty = false;
+        self.saved_at = Instant::now();
+    }
+
+    fn flush_if_needed(&mut self) {
+        if self.dirty && self.saved_at.elapsed() > Duration::from_secs(5) {
+            self.save_now();
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        self.save_now();
+        if let Some(engine) = self.engine.as_mut() {
+            engine.stop();
+        }
+        log_line("выход");
     }
 }
 
 impl eframe::App for App {
-    fn save(&mut self, _storage: &mut dyn eframe::Storage) {
-        let _ = save_config(&self.config);
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_scan();
+        self.poll_engine();
+        self.flush_if_needed();
+        self.art.poll(ctx);
+        if self.queue.shuffle || self.is_playing() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let palette = crate::theme::palette();
-        egui::Frame::central_panel(ui.style()).show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space(80.0);
-                ui.heading(
-                    egui::RichText::new("Musicol")
-                        .size(34.0)
-                        .color(palette.accent),
-                );
-                ui.label(format!("сборка заново, версия {VERSION}"));
-                ui.add_space(18.0);
-                ui.label("Каркас собран: уцелевшие модули на месте, потерянные ждут восстановления.");
-                ui.add_space(6.0);
-                ui.label(format!("данные: {}", data_dir().display()));
-            });
-        });
+        crate::ui::draw(self, ui);
+    }
+
+    fn save(&mut self, _storage: &mut dyn eframe::Storage) {
+        self.save_now();
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: i64) -> QueueItem {
+        QueueItem {
+            track_id: id,
+            title: format!("Трек {id}"),
+            artist: "Кто-то".into(),
+            duration_ms: 1000,
+            path: PathBuf::from(format!("C:\\music\\{id}.mp3")),
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+        }
+    }
+
+    fn track(id: i64, title: &str, artist: &str) -> Track {
+        Track {
+            id,
+            path: PathBuf::from(format!("C:\\music\\{id}.mp3")),
+            folder_id: 1,
+            title: title.into(),
+            artist: artist.into(),
+            album: "Альбом".into(),
+            album_artist: String::new(),
+            track_no: Some(1),
+            disc_no: None,
+            year: None,
+            genre: String::new(),
+            duration_ms: 1000,
+            bitrate: Some(320),
+            sample_rate: Some(44_100),
+            channels: Some(2),
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+            has_art: false,
+            play_count: 0,
+            added_at: 0,
+            favorite: false,
+            lyrics: None,
+        }
+    }
+
+    #[test]
+    fn queue_walks_forward_and_stops() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2), item(3)], Some(0));
+        assert_eq!(queue.current().map(|item| item.track_id), Some(1));
+        assert_eq!(queue.advance(RepeatMode::Off), Some(1));
+        assert_eq!(queue.advance(RepeatMode::Off), Some(2));
+        assert_eq!(queue.advance(RepeatMode::Off), None);
+        assert_eq!(queue.current().map(|item| item.track_id), Some(3));
+    }
+
+    #[test]
+    fn repeat_one_stays_on_track() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2)], Some(0));
+        assert_eq!(queue.advance(RepeatMode::One), Some(0));
+        assert_eq!(queue.current().map(|item| item.track_id), Some(1));
+    }
+
+    #[test]
+    fn repeat_all_returns_to_start() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2)], Some(1));
+        assert_eq!(queue.advance(RepeatMode::All), Some(0));
+        assert_eq!(queue.current().map(|item| item.track_id), Some(1));
+    }
+
+    #[test]
+    fn back_moves_to_previous_track() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2), item(3)], Some(2));
+        assert_eq!(queue.back(), Some(1));
+        assert_eq!(queue.current().map(|item| item.track_id), Some(2));
+        assert_eq!(queue.back(), Some(0));
+        assert_eq!(queue.back(), Some(0));
+    }
+
+    #[test]
+    fn shuffle_keeps_every_track_once() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2), item(3), item(4), item(5)], Some(0));
+        queue.set_shuffle(true);
+
+        let mut order = queue.order.clone();
+        order.sort_unstable();
+        assert_eq!(order, vec![0, 1, 2, 3, 4], "шаффл потерял треки");
+
+        // От текущего трека очередь должна пройти каждый из оставшихся ровно раз.
+        let position = queue.order.iter().position(|value| *value == 0).unwrap();
+        let mut seen = vec![queue.cursor.unwrap()];
+        while let Some(index) = queue.advance(RepeatMode::Off) {
+            seen.push(index);
+            assert!(seen.len() <= 8, "очередь не заканчивается");
+        }
+        assert_eq!(seen.len(), 5 - position);
+        let mut unique = seen.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), seen.len(), "треки повторяются: {seen:?}");
+    }
+
+    #[test]
+    fn config_round_trips_through_json() {
+        let mut config = Config::default();
+        config.volume = 0.4;
+        config.repeat = RepeatMode::All;
+        config.queue = vec![3, 5];
+        config.queue_cursor = Some(1);
+        let text = serde_json::to_string(&config).expect("сериализация");
+        let parsed: Config = serde_json::from_str(&text).expect("разбор");
+        assert!((parsed.volume - 0.4).abs() < 1e-6);
+        assert_eq!(parsed.repeat, RepeatMode::All);
+        assert_eq!(parsed.queue, vec![3, 5]);
+        assert_eq!(parsed.queue_cursor, Some(1));
+    }
+
+    #[test]
+    fn old_config_without_new_keys_still_loads() {
+        let text = r#"{"volume": 0.5, "muted": true, "repeat": "One", "sort": "Title"}"#;
+        let config: Config = serde_json::from_str(text).expect("старый конфиг читается");
+        assert!(config.muted);
+        assert_eq!(config.repeat, RepeatMode::One);
+        assert_eq!(config.settings.audio_buffer_ms, 80);
+    }
+
+    #[test]
+    fn normalize_title_ignores_noise_and_case() {
+        assert_eq!(normalize_title("Пыль (Official Video)"), "пыль");
+        assert_eq!(normalize_title("ПЫЛЬ!"), "пыль");
+        assert_eq!(
+            normalize_title("Пыль [Remastered 2011]"),
+            normalize_title("Пыль - Remastered")
+        );
+    }
+
+    #[test]
+    fn duplicates_are_grouped() {
+        let tracks = vec![
+            track(1, "Пыль (Official Video)", "Кошка"),
+            track(2, "Пыль", "кошка"),
+            track(3, "Другое", "Кошка"),
+        ];
+        let groups = find_duplicates(&tracks);
+        assert_eq!(groups, vec![vec![1, 2]]);
+    }
+
+    #[test]
+    fn rg_mode_from_config_string() {
+        let mut config = Config::default();
+        config.rg = "Album".into();
+        assert_eq!(config.rg_mode(), RgMode::Album);
+        config.rg = "Track".into();
+        assert_eq!(config.rg_mode(), RgMode::Track);
+        config.rg = "Off".into();
+        assert_eq!(config.rg_mode(), RgMode::Off);
     }
 }

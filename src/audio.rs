@@ -9,7 +9,6 @@
 //! режимы nightcore и slowed.
 
 use std::collections::VecDeque;
-use std::f32::consts::PI;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -756,7 +755,7 @@ pub(crate) fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::R
     let data: Vec<f32> = (0..samples)
         .map(|index| {
             let time = index as f32 / rate as f32;
-            (time * 440.0 * 2.0 * PI).sin() * 0.25
+            (time * 440.0 * std::f32::consts::TAU).sin() * 0.25
         })
         .collect();
     if let Some(parent) = path.parent() {
