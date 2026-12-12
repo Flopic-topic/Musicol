@@ -975,7 +975,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         for (index, name) in [
-            "Цвета", "Плеер", "Интерфейс", "Источники", "Фон", "Ключи", "Аккаунты", "Система",
+            "Оформление", "Плеер", "Интерфейс", "Источники", "Фон и градиент", "Клавиши", "Аккаунты", "Система",
         ]
             .iter()
             .enumerate()
@@ -1001,7 +1001,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .show(ui, |ui| {
             ui.add_space(px(4.0));
             let titles = [
-                "Оформление", "Плеер", "Интерфейс", "Источники", "Фон", "Клавиши", "Аккаунты", "Система",
+                "Оформление: цвета", "Плеер", "Интерфейс", "Источники", "Оформление: фон", "Клавиши", "Аккаунты", "Система",
             ];
             let title = titles.get(app.settings_tab).copied().unwrap_or("Настройки");
             settings_card(ui, palette, title, |ui| {
