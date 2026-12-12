@@ -154,6 +154,16 @@ pub struct CoverCandidate {
     pub album: String,
 }
 
+/// Найденные сведения о треке на площадке.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackCandidate {
+    pub source: &'static str,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub duration_ms: u64,
+}
+
 /// Найденный текст песни.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LyricsCandidate {
@@ -305,13 +315,14 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
     found
 }
 
-fn spawn<F>(sender: &Sender<(&'static str, Vec<CoverCandidate>)>, name: &'static str, work: F)
+fn spawn<T, F>(sender: &Sender<(&'static str, Vec<T>)>, name: &'static str, work: F)
 where
-    F: FnOnce() -> Vec<CoverCandidate> + Send + 'static,
+    T: Send + 'static,
+    F: FnOnce() -> Vec<T> + Send + 'static,
 {
     let sender = sender.clone();
     std::thread::Builder::new()
-        .name(format!("musicol-cover-{name}"))
+        .name(format!("musicol-net-{name}"))
         .spawn(move || {
             let result = work();
             let _ = sender.send((name, result));
@@ -514,6 +525,204 @@ pub fn best_lyrics(candidates: &[LyricsCandidate]) -> Option<LyricsCandidate> {
         .iter()
         .max_by_key(|candidate| (candidate.synced, candidate.text.lines().count()))
         .cloned()
+}
+
+/// Сведения о треке: Deezer, iTunes и MusicBrainz параллельно, с общим бюджетом.
+pub fn metadata_options_for(
+    query: &Query,
+    sources: Sources,
+    budget: Duration,
+) -> Vec<TrackCandidate> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let (sender, receiver) = channel();
+    let started = Instant::now();
+    let mut running = 0;
+
+    if sources.deezer {
+        let query = query.clone();
+        spawn(&sender, "Deezer", move || deezer_tracks(&query, 10));
+        running += 1;
+    }
+    if sources.itunes {
+        let query = query.clone();
+        spawn(&sender, "iTunes", move || itunes_tracks(&query, 10));
+        running += 1;
+    }
+    if sources.musicbrainz {
+        let query = query.clone();
+        spawn(&sender, "MusicBrainz", move || musicbrainz_tracks(&query, 10));
+        running += 1;
+    }
+    if running == 0 {
+        return Vec::new();
+    }
+
+    let mut found: Vec<TrackCandidate> = Vec::new();
+    while running > 0 {
+        let left = budget.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        match receiver.recv_timeout(left.min(Duration::from_millis(300))) {
+            Ok((_, list)) => {
+                running -= 1;
+                for candidate in list {
+                    let duplicate = found.iter().any(|existing| {
+                        existing.title.eq_ignore_ascii_case(&candidate.title)
+                            && existing.artist.eq_ignore_ascii_case(&candidate.artist)
+                    });
+                    if !duplicate {
+                        found.push(candidate);
+                    }
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    crate::app::log_line(&format!(
+        "поиск трека: вариантов {} за {} мс",
+        found.len(),
+        started.elapsed().as_millis()
+    ));
+    found
+}
+
+fn deezer_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    let variant = format!("{} {}", query.artist, query.title);
+    let url = format!(
+        "https://api.deezer.com/search?q={}&limit={}",
+        escape(variant.trim()),
+        limit.max(1)
+    );
+    match fetch_json(&url) {
+        Some(json) => deezer_tracks_json(&json),
+        None => Vec::new(),
+    }
+}
+
+pub fn deezer_tracks_json(json: &Value) -> Vec<TrackCandidate> {
+    let Some(items) = json.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let title = item.get("title").and_then(Value::as_str)?;
+            let artist = item
+                .get("artist")
+                .and_then(|artist| artist.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let album = item
+                .get("album")
+                .and_then(|album| album.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Some(TrackCandidate {
+                source: "Deezer",
+                artist: artist.to_string(),
+                title: title.to_string(),
+                album: album.to_string(),
+                duration_ms: item
+                    .get("duration")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    * 1000,
+            })
+        })
+        .collect()
+}
+
+fn itunes_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    let variant = format!("{} {}", query.artist, query.title);
+    let url = format!(
+        "https://itunes.apple.com/search?term={}&entity=song&limit={}",
+        escape(variant.trim()),
+        limit.max(1)
+    );
+    match fetch_json(&url) {
+        Some(json) => itunes_tracks_json(&json),
+        None => Vec::new(),
+    }
+}
+
+pub fn itunes_tracks_json(json: &Value) -> Vec<TrackCandidate> {
+    let Some(items) = json.get("results").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let title = item.get("trackName").and_then(Value::as_str)?;
+            Some(TrackCandidate {
+                source: "iTunes",
+                artist: item
+                    .get("artistName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                title: title.to_string(),
+                album: item
+                    .get("collectionName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                duration_ms: item
+                    .get("trackTimeMillis")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+fn musicbrainz_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    let variant = format!("{} {}", query.artist, query.title);
+    let url = format!(
+        "https://musicbrainz.org/ws/2/recording/?query={}&fmt=json&limit={}",
+        escape(variant.trim()),
+        limit.max(1)
+    );
+    match fetch_json_with(&url, Duration::from_secs(4)) {
+        Some(json) => musicbrainz_tracks_json(&json),
+        None => Vec::new(),
+    }
+}
+
+pub fn musicbrainz_tracks_json(json: &Value) -> Vec<TrackCandidate> {
+    let Some(items) = json.get("recordings").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let title = item.get("title").and_then(Value::as_str)?;
+            let artist = item
+                .get("artist-credit")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|credit| credit.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let album = item
+                .get("releases")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|release| release.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Some(TrackCandidate {
+                source: "MusicBrainz",
+                artist: artist.to_string(),
+                title: title.to_string(),
+                album: album.to_string(),
+                duration_ms: item.get("length").and_then(Value::as_u64).unwrap_or(0),
+            })
+        })
+        .collect()
 }
 
 pub fn lrclib_lyrics(query: &Query) -> Option<String> {
@@ -932,6 +1141,56 @@ mod tests {
         assert!(candidate.synced);
         let doc = crate::lyrics::LyricsDoc::parse(&candidate.text);
         assert!(doc.is_synced());
+    }
+
+    #[test]
+    fn metadata_parses_deezer_and_itunes() {
+        let deezer: Value = serde_json::from_str(
+            r#"{"data":[{"title":"Пыль","duration":215,"artist":{"name":"Кошка"},
+                "album":{"title":"Пыль"}}]}"#,
+        )
+        .expect("json");
+        let list = deezer_tracks_json(&deezer);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].artist, "Кошка");
+        assert_eq!(list[0].duration_ms, 215_000);
+
+        let itunes: Value = serde_json::from_str(
+            r#"{"results":[{"trackName":"Пыль","artistName":"Кошка","collectionName":"Пыль",
+                "trackTimeMillis":214000}]}"#,
+        )
+        .expect("json");
+        let list = itunes_tracks_json(&itunes);
+        assert_eq!(list[0].source, "iTunes");
+        assert_eq!(list[0].album, "Пыль");
+        assert_eq!(list[0].duration_ms, 214_000);
+    }
+
+    #[test]
+    fn metadata_parses_musicbrainz() {
+        let json: Value = serde_json::from_str(
+            r#"{"recordings":[{"title":"Пыль","length":215000,
+                "artist-credit":[{"name":"Кошка"}],"releases":[{"title":"Альбом"}]}]}"#,
+        )
+        .expect("json");
+        let list = musicbrainz_tracks_json(&json);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].album, "Альбом");
+        assert_eq!(list[0].duration_ms, 215_000);
+    }
+
+    #[test]
+    #[ignore]
+    fn live_metadata_search() {
+        let query = Query::new("Кошка", "Пыль");
+        let started = Instant::now();
+        let found = metadata_options_for(&query, Sources::from_settings(&Settings::default()), SEARCH_BUDGET);
+        println!("вариантов {} за {:?}", found.len(), started.elapsed());
+        for candidate in found.iter().take(5) {
+            println!("{}: {} — {}", candidate.source, candidate.artist, candidate.title);
+        }
+        assert!(!found.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(12));
     }
 
     #[test]

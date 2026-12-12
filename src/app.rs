@@ -13,7 +13,7 @@ use crate::audio::{AudioEvent, Engine, PlaybackConfig, RgMode};
 use crate::db::Db;
 use crate::library::{ScanProgress, ScanRequest, ScanResult};
 use crate::model::{QueueItem, RepeatMode, Track};
-use crate::net::{CoverCandidate, LyricsCandidate, Sources};
+use crate::net::{CoverCandidate, LyricsCandidate, Sources, TrackCandidate};
 use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
@@ -435,8 +435,10 @@ pub struct SearchResults {
     pub track_id: i64,
     pub covers: Vec<CoverCandidate>,
     pub lyrics: Vec<LyricsCandidate>,
+    pub tracks: Vec<TrackCandidate>,
     pub covers_done: bool,
     pub lyrics_done: bool,
+    pub tracks_done: bool,
 }
 
 /// Ответы фоновых сетевых задач.
@@ -445,6 +447,10 @@ enum NetEvent {
     Lyrics(i64, Vec<LyricsCandidate>),
     /// Текст, найденный в фоне при старте трека.
     AutoLyrics(i64, Option<LyricsCandidate>),
+    /// Варианты автора, названия и альбома с площадок.
+    Tracks(i64, Vec<TrackCandidate>),
+    /// Теги записаны в файл.
+    MetadataApplied(i64, Result<(), String>),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -1040,22 +1046,67 @@ impl App {
         let sender = self.net_sender.clone();
         let id = track.id;
         if sources.any() {
+            let covers_query = query.clone();
             std::thread::Builder::new()
                 .name("musicol-covers".into())
                 .spawn(move || {
-                    let found = crate::net::cover_options(&query, sources, 8);
+                    let found = crate::net::cover_options(&covers_query, sources, 8);
                     let _ = sender.send(NetEvent::Covers(id, found));
                 })
                 .ok();
         }
 
         let sender = self.net_sender.clone();
-        let query = crate::net::make_query(&track);
+        let lyrics_query = crate::net::make_query(&track);
         std::thread::Builder::new()
             .name("musicol-lyrics".into())
             .spawn(move || {
-                let found = crate::net::lyrics_options_for(&query);
+                let found = crate::net::lyrics_options_for(&lyrics_query);
                 let _ = sender.send(NetEvent::Lyrics(id, found));
+            })
+            .ok();
+
+        if sources.any() {
+            let sender = self.net_sender.clone();
+            std::thread::Builder::new()
+                .name("musicol-tracks".into())
+                .spawn(move || {
+                    let budget = crate::net::SEARCH_BUDGET;
+                    let found = crate::net::metadata_options_for(&query, sources, budget);
+                    let _ = sender.send(NetEvent::Tracks(id, found));
+                })
+                .ok();
+        }
+    }
+
+    /// Записывает в теги автора, название и альбом выбранного варианта.
+    pub fn apply_metadata(&mut self, index: usize) {
+        let Some(search) = self.found.as_ref() else {
+            return;
+        };
+        let Some(candidate) = search.tracks.get(index).cloned() else {
+            return;
+        };
+        let Some(track) = self.track_index.get(&search.track_id).cloned() else {
+            return;
+        };
+        let id = track.id;
+        let file = track.path.clone();
+        let edit = crate::tags::TagEdit {
+            artist: Some(candidate.artist.clone()).filter(|value| !value.trim().is_empty()),
+            title: Some(candidate.title.clone()).filter(|value| !value.trim().is_empty()),
+            album: Some(candidate.album.clone()).filter(|value| !value.trim().is_empty()),
+            ..Default::default()
+        };
+        self.status = format!("пишу теги из {}", candidate.source);
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-tags".into())
+            .spawn(move || {
+                let result = crate::tags::write_tags(&file, &edit)
+                    .map(|_| ())
+                    .map_err(|error| error);
+                let _ = sender.send(NetEvent::MetadataApplied(id, result));
             })
             .ok();
     }
@@ -1281,6 +1332,26 @@ impl App {
                         candidate.source
                     ));
                 }
+                NetEvent::Tracks(id, tracks) => {
+                    if let Some(search) = self.found.as_mut() {
+                        if search.track_id == id {
+                            search.tracks = tracks;
+                            search.tracks_done = true;
+                        }
+                    }
+                }
+                NetEvent::MetadataApplied(id, result) => match result {
+                    Ok(()) => {
+                        log_line(&format!("теги трека {id}: записаны"));
+                        self.status = "теги обновлены — перечитываю библиотеку".to_string();
+                        self.show_search = false;
+                        self.scan_library();
+                    }
+                    Err(error) => {
+                        log_line(&format!("теги трека {id}: {error}"));
+                        self.status = format!("теги не записались: {error}");
+                    }
+                },
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
                         self.close_login_window();
