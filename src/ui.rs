@@ -162,6 +162,18 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .default_size(px(settings.transport_height.max(138.0)))
         .size_range(px(134.0)..=px(260.0))
         .show(ui, |ui| transport(app, ui, &palette));
+    // Если под панелью осталась щель до края окна, закрашиваем её тем же цветом.
+    let panel_bottom = bottom.response.rect.bottom();
+    if area.bottom() - panel_bottom > 0.5 {
+        ui.painter().rect_filled(
+            Rect::from_min_max(
+                Pos2::new(area.left(), panel_bottom),
+                Pos2::new(area.right(), area.bottom()),
+            ),
+            0.0,
+            theme::translucent(10, 18, 16, 246),
+        );
+    }
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
         app.config.settings.transport_height = transport_height;
@@ -357,7 +369,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         );
         ui.add_space(px(16.0));
 
-        let width = (ui.available_width() * 0.42).clamp(px(320.0), px(460.0));
+        // Ширину поиска считаем от того, что останется после правой группы значков.
+        let icons_width = px(6.0 * 34.0 + 30.0);
+        let room = ui.available_width() - icons_width - px(60.0);
+        let width = room.clamp(px(180.0), px(460.0));
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(42.0)), Sense::hover());
         ui.painter()
             .rect_filled(rect, px(21.0), theme::translucent(255, 255, 255, 14));
@@ -2611,7 +2626,7 @@ fn pill_button(ui: &mut Ui, text: &str, active: bool, palette: &Palette) -> Resp
 
 /// Полупрозрачная карточка панели: скруглённые углы и тонкая граница.
 fn panel_card(ui: &mut Ui, palette: &Palette, radius: f32, inset: f32, body: impl FnOnce(&mut Ui)) {
-    panel_card_padded(ui, palette, radius, inset, px(18.0), true, 120, 26, body);
+    panel_card_padded(ui, palette, radius, inset, inset, px(18.0), true, 120, 26, body);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2620,13 +2635,17 @@ fn panel_card_padded(
     _palette: &Palette,
     radius: f32,
     inset: f32,
+    inset_bottom: f32,
     padding: f32,
     shadow: bool,
     fill_alpha: u8,
     edge_alpha: u8,
     body: impl FnOnce(&mut Ui),
 ) {
-    let rect = ui.max_rect().shrink(inset);
+    let rect = Rect::from_min_max(
+        ui.max_rect().min + Vec2::splat(inset),
+        ui.max_rect().max - Vec2::new(inset, inset_bottom),
+    );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     // Стекло: полупрозрачная подложка и тонкая светлая граница.
     if shadow {
@@ -2665,7 +2684,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         theme::translucent(255, 255, 255, 10),
     );
     let radius = px(theme::settings().panel_radius).max(0.0);
-    panel_card_padded(ui, palette, radius, px(10.0), px(18.0), false, 70, 14, |ui| {
+    panel_card_padded(ui, palette, radius, px(10.0), px(10.0), px(18.0), false, 70, 14, |ui| {
         egui::ScrollArea::vertical()
             .id_salt("right-panel-scroll")
             .auto_shrink([false, false])
@@ -3651,8 +3670,15 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
+    // Подложка на всю панель: у самого низа окна не остаётся полоски фона.
+    ui.painter().rect_filled(
+        ui.max_rect(),
+        0.0,
+        theme::translucent(10, 18, 16, 246),
+    );
     // Плотная подложка: фон окна не просвечивает полосами через панель.
-    panel_card_padded(ui, palette, radius, px(6.0), px(10.0), true, 246, 26, |ui| {
+    // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
+    panel_card_padded(ui, palette, radius, px(6.0), 0.0, px(10.0), true, 246, 26, |ui| {
         transport_body(app, ui, palette)
     });
 }
@@ -3707,8 +3733,11 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         // Резерв под группу значков считаем по факту: четыре значка и зазор.
         let icons_area = px(4.0 * 32.0 + 8.0);
         let center = (full - cover - text_width - icons_area - px(24.0)).max(px(150.0));
-        ui.allocate_ui(Vec2::new(center, cover), |ui| {
-            ui.horizontal(|ui| {
+        // Высота ряда задана заранее: иначе первые кнопки встают по краю.
+        ui.allocate_ui_with_layout(
+            Vec2::new(center, px(56.0)),
+            Layout::left_to_right(Align::Center),
+            |ui| {
                 ui.add_space(((ui.available_width() - px(104.0)) * 0.5).max(0.0));
                 if icon_tip(
                     ui,
@@ -3761,8 +3790,8 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 {
                     app.cycle_repeat();
                 }
-            });
-        });
+            },
+        );
 
         // Дополнительные значки: сколько влезет по ширине окна, остальное в «…».
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
