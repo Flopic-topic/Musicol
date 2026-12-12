@@ -485,6 +485,7 @@ pub struct App {
     pub download_target: String,
     pub download_status: String,
     pub downloading: bool,
+    login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
     background_path: Option<String>,
     background_texture: Option<egui::TextureHandle>,
@@ -556,6 +557,7 @@ impl App {
             download_target: String::new(),
             download_status: String::new(),
             downloading: false,
+            login_child: None,
             key_watcher: None,
             background_path: None,
             background_texture: None,
@@ -874,6 +876,33 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// Открывает окно входа в браузере и запоминает процесс, чтобы уметь его закрыть.
+    pub fn open_login_window(&mut self, engine: &str) {
+        let Some(browser) = crate::browser_login::preferred() else {
+            self.status = "не нашёл ни одного браузера".to_string();
+            return;
+        };
+        let url = if engine == "yandex" {
+            crate::accounts::yandex_oauth_url()
+        } else {
+            crate::accounts::login_url(engine)
+        };
+        match crate::browser_login::open_with_debug(&browser, url, engine) {
+            Ok(child) => {
+                self.login_child = Some(child);
+                self.status = format!("{}: войдите в окне браузера", browser.name);
+            }
+            Err(error) => self.status = error,
+        }
+    }
+
+    /// Закрывает окно входа: после удачного чтения токена оно больше не нужно.
+    pub fn close_login_window(&mut self) {
+        if let Some(mut child) = self.login_child.take() {
+            let _ = child.kill();
+        }
+    }
+
     /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
     pub fn connect_yandex(&mut self) {
         let sender = self.net_sender.clone();
@@ -884,7 +913,7 @@ impl App {
                 let result = (|| -> Result<String, String> {
                     let browser = crate::browser_login::preferred()
                         .ok_or_else(|| "не нашёл ни одного браузера".to_string())?;
-                    crate::browser_login::open_with_debug(
+                    let mut child = crate::browser_login::open_with_debug(
                         &browser,
                         crate::accounts::yandex_oauth_url(),
                         "yandex",
@@ -896,6 +925,7 @@ impl App {
                     .ok_or_else(|| {
                         "токен не появился в адресной строке за 3 минуты".to_string()
                     })?;
+                    let _ = child.kill();
                     crate::cookies::save_token("yandex", &token)?;
                     Ok(browser.name.to_string())
                 })();

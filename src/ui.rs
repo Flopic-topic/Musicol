@@ -1262,15 +1262,9 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 if engine == "yandex" {
                                     app.connect_yandex();
                                 } else if !crate::cookies::has_token(engine) {
-                                    // SoundCloud: открываем со своим профилем и отладкой,
-                                    // чтобы cookie лежали в папке Musicol.
-                                    let _ = crate::browser_login::preferred().map(|browser| {
-                                        crate::browser_login::open_with_debug(
-                                            &browser,
-                                            crate::accounts::login_url(engine),
-                                            engine,
-                                        )
-                                    });
+                                    // SoundCloud: свой профиль Musicol, окно запоминается,
+                                    // чтобы закрыть его после удачного чтения cookie.
+                                    app.open_login_window(engine);
                                 } else {
                                 match crate::browser_login::open(
                                     crate::accounts::login_url(engine),
@@ -1325,7 +1319,8 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 match crate::cookies::read_engine_cookie(&browser, engine) {
                                     Ok(value) => match crate::cookies::save_token(engine, &value) {
                                         Ok(()) => {
-                                            app.status = format!("{title}: токен прочитан из {browser}")
+                                            app.status = format!("{title}: токен прочитан из {browser}");
+                                            app.close_login_window();
                                         }
                                         Err(error) => app.status = error,
                                     },

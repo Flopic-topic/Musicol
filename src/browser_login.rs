@@ -136,7 +136,11 @@ pub fn open_with(browser: &Browser, url: &str, engine: &str) -> Result<PathBuf, 
 pub const DEBUG_PORT: u16 = 9223;
 
 /// Открывает страницу входа с включённой отладкой.
-pub fn open_with_debug(browser: &Browser, url: &str, engine: &str) -> Result<PathBuf, String> {
+pub fn open_with_debug(
+    browser: &Browser,
+    url: &str,
+    engine: &str,
+) -> Result<std::process::Child, String> {
     let profile = browser.profile_dir(engine);
     std::fs::create_dir_all(&profile).map_err(|error| error.to_string())?;
     let mut command = std::process::Command::new(&browser.path);
@@ -157,11 +161,15 @@ pub fn open_with_debug(browser: &Browser, url: &str, engine: &str) -> Result<Pat
             .arg("--no-first-run")
             .arg("--no-default-browser-check");
     }
-    command
+    let child = command
         .spawn()
         .map_err(|error| format!("{} не запустился: {error}", browser.name))?;
-    crate::app::log_line(&format!("вход: {} с отладкой на {DEBUG_PORT}", browser.name));
-    Ok(profile)
+    crate::app::log_line(&format!(
+        "вход: {} с отладкой на {DEBUG_PORT}, профиль {}",
+        browser.name,
+        profile.display()
+    ));
+    Ok(child)
 }
 
 /// Достаёт токен из адреса переадресации: `…#access_token=…&token_type=…`.

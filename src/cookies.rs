@@ -167,7 +167,7 @@ pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBu
     let own = crate::app::data_dir()
         .join("web")
         .join(format!("{engine}-{}", browser.to_lowercase()));
-    if own.join("Network").join("Cookies").is_file() {
+    if cookies_db(&own).is_some() {
         return Some(own);
     }
     let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from)?;
@@ -181,6 +181,20 @@ pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBu
 }
 
 /// Ключ AES из `Local State`: DPAPI расшифровывает его для текущего пользователя.
+/// База cookie профиля: с `--user-data-dir` Chrome кладёт её в подпапку `Default`.
+pub fn cookies_db(profile: &std::path::Path) -> Option<std::path::PathBuf> {
+    for candidate in [
+        profile.join("Network").join("Cookies"),
+        profile.join("Default").join("Network").join("Cookies"),
+        profile.join("Cookies"),
+    ] {
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 pub fn chromium_key(profile: &std::path::Path) -> Option<Vec<u8>> {
     use base64::Engine;
     let text = std::fs::read_to_string(profile.join("Local State")).ok()?;
@@ -218,7 +232,7 @@ pub fn read_chromium_cookie(
     name: &str,
 ) -> Option<String> {
     let key = chromium_key(profile)?;
-    let source = profile.join("Network").join("Cookies");
+    let source = cookies_db(profile)?;
     let copy = crate::model::temp_sub("cookies").join("Cookies");
     std::fs::create_dir_all(copy.parent()?) .ok()?;
     std::fs::copy(&source, &copy).ok()?;
