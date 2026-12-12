@@ -891,9 +891,38 @@ impl App {
             Ok(child) => {
                 self.login_child = Some(child);
                 self.status = format!("{}: войдите в окне браузера", browser.name);
+                self.watch_login(engine);
             }
             Err(error) => self.status = error,
         }
+    }
+
+    /// Ждёт появления токена в профиле, пока пользователь входит в браузере.
+    pub fn watch_login(&mut self, engine: &str) {
+        let engine_name = engine.to_string();
+        let browser = crate::browser_login::preferred()
+            .map(|browser| browser.name.to_string())
+            .unwrap_or_else(|| "Chrome".to_string());
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-login-watch".into())
+            .spawn(move || {
+                let result = (|| -> Result<String, String> {
+                    let started = std::time::Instant::now();
+                    while started.elapsed() < Duration::from_secs(300) {
+                        if let Ok(value) =
+                            crate::cookies::read_engine_cookie(&browser, &engine_name)
+                        {
+                            crate::cookies::save_token(&engine_name, &value)?;
+                            return Ok(browser.clone());
+                        }
+                        std::thread::sleep(Duration::from_secs(2));
+                    }
+                    Err("токен не появился за 5 минут".to_string())
+                })();
+                let _ = sender.send(NetEvent::Connected(engine_name, result));
+            })
+            .ok();
     }
 
     /// Закрывает окно входа: после удачного чтения токена оно больше не нужно.
@@ -1167,6 +1196,7 @@ impl App {
                 }
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
+                        self.close_login_window();
                         self.status = format!("{engine}: токен получен из {browser}");
                         log_line(&format!("вход: {engine} подключён через {browser}"));
                     }

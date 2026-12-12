@@ -253,10 +253,13 @@ pub fn read_chromium_cookie(
     while let Ok(Some(row)) = rows.next() {
         let host: String = row.get(0).ok()?;
         let cookie_name: String = row.get(1).ok()?;
-        if host.ends_with(host_suffix) {
+        // Cookie oauth_token у SoundCloud лежит на «soundcloud.com» без точки,
+        // поэтому сравниваем хосты без ведущей точки.
+        let matches_host = host.trim_start_matches('.').ends_with(host_suffix.trim_start_matches('.'));
+        if matches_host {
             seen.push(cookie_name.clone());
         }
-        if !host.ends_with(host_suffix) || cookie_name != name {
+        if !matches_host || cookie_name != name {
             continue;
         }
         let encrypted: Vec<u8> = row.get(2).ok()?;
@@ -353,8 +356,12 @@ pub fn read_firefox_cookie(engine: &str, host_suffix: &str, name: &str) -> Optio
     let connection = rusqlite::Connection::open(&copy).ok()?;
     connection
         .query_row(
-            "SELECT value FROM moz_cookies WHERE name = ?1 AND host LIKE ?2",
-            rusqlite::params![name, format!("%{host_suffix}")],
+            "SELECT value FROM moz_cookies WHERE name = ?1 AND (host LIKE ?2 OR host LIKE ?3)",
+            rusqlite::params![
+                name,
+                format!("%{host_suffix}"),
+                format!("%{}", host_suffix.trim_start_matches('.'))
+            ],
             |row| row.get::<_, String>(0),
         )
         .ok()
