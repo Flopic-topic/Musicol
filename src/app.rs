@@ -289,6 +289,20 @@ pub fn plain_path(path: &std::path::Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().trim_start_matches(r"\?\").to_string())
 }
 
+/// С какой площадки качаем: по ссылке видно сразу.
+pub fn platform_of(target: &str) -> String {
+    let text = target.to_lowercase();
+    if text.contains("soundcloud.com") {
+        "SoundCloud".to_string()
+    } else if text.contains("youtube.com") || text.contains("youtu.be") {
+        "YouTube".to_string()
+    } else if text.contains("music.yandex") {
+        "Яндекс".to_string()
+    } else {
+        String::new()
+    }
+}
+
 pub fn data_dir() -> PathBuf {
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
@@ -483,7 +497,7 @@ enum NetEvent {
     /// Теги записаны в файл.
     MetadataApplied(i64, Result<(), String>),
     /// Варианты для скачивания с площадки.
-    DownloadOptions(Vec<DownloadOption>),
+    DownloadOptions(crate::net::DownloadSearch),
     /// Похожие треки для указанного трека.
     Similar(i64, Vec<TrackCandidate>),
     /// Треки чужого плейлиста.
@@ -542,6 +556,20 @@ pub struct App {
     pub playlist_rename: Option<(i64, String)>,
     pub show_download: bool,
     pub download_target: String,
+    /// Что случилось с площадками во время поиска.
+    pub download_note: String,
+    /// Что качается сейчас и что уже закончилось.
+    pub download_current: Option<String>,
+    pub download_log: Vec<(String, bool)>,
+    /// Откуда взят каждый файл: путь → площадка.
+    pub track_sources: HashMap<PathBuf, String>,
+    /// Площадка текущей загрузки.
+    download_source: String,
+    /// Маленькие превью вариантов скачивания (по адресу картинки).
+    download_thumbs: HashMap<String, egui::TextureHandle>,
+    thumbs_asked: HashSet<String>,
+    thumbs_tx: std::sync::mpsc::Sender<(String, egui::ColorImage)>,
+    thumbs_rx: std::sync::mpsc::Receiver<(String, egui::ColorImage)>,
     pub download_status: String,
     pub downloading: bool,
     /// Площадка для поиска: 0 — YouTube, 1 — SoundCloud.
@@ -571,7 +599,7 @@ pub struct App {
     pub playlist_selected: Vec<bool>,
     pub playlist_loading: bool,
     pub playlist_status: String,
-    download_queue: std::collections::VecDeque<String>,
+    pub download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
     pub similar_done: bool,
@@ -627,6 +655,7 @@ impl App {
         ));
 
         let (net_sender, net_receiver) = std::sync::mpsc::channel();
+        let (thumbs_tx, thumbs_rx) = std::sync::mpsc::channel();
         let (db, db_error) = match Db::open(&db_path()) {
             Ok(db) => (Some(db), None),
             Err(error) => {
@@ -674,6 +703,15 @@ impl App {
             playlist_rename: None,
             show_download: false,
             download_target: String::new(),
+            download_note: String::new(),
+            download_current: None,
+            download_log: Vec::new(),
+            track_sources: HashMap::new(),
+            download_source: String::new(),
+            download_thumbs: HashMap::new(),
+            thumbs_asked: HashSet::new(),
+            thumbs_tx,
+            thumbs_rx,
             download_status: String::new(),
             downloading: false,
             download_platform: 0,
@@ -758,6 +796,7 @@ impl App {
             .iter()
             .map(|track| (track.id, track.clone()))
             .collect();
+        self.track_sources = db.sources();
         self.rebuild_groups();
     }
 
@@ -1724,7 +1763,7 @@ impl App {
             .name("musicol-download-search".into())
             .spawn(move || {
                 crate::app::mark_background_thread();
-                let found = crate::net::search_platform_all(&query, 6, Duration::from_secs(20));
+                let found = crate::net::search_everything(&query, 6, Duration::from_secs(24));
                 let _ = sender.send(NetEvent::DownloadOptions(found));
             })
             .ok();
@@ -1799,6 +1838,8 @@ impl App {
 
     fn begin_download(&mut self, target: String) {
         self.downloading = true;
+        self.download_current = Some(target.clone());
+        self.download_source = platform_of(&target);
         self.download_status = format!(
             "скачиваю…{}",
             if self.download_queue.is_empty() {
@@ -1942,20 +1983,40 @@ impl App {
                         self.similar_done = true;
                     }
                 }
-                NetEvent::DownloadOptions(options) => {
+                NetEvent::DownloadOptions(report) => {
                     self.download_searching = false;
-                    self.download_options = options;
-                    if self.download_options.is_empty() {
-                        self.download_status = "на площадке ничего не нашлось".to_string();
-                    } else {
-                        self.download_status =
-                            format!("нашлось вариантов: {}", self.download_options.len());
+                    self.download_options = report.options;
+                    let mut notes: Vec<&str> = Vec::new();
+                    if report.soundcloud_failed {
+                        notes.push("SoundCloud не ответил");
                     }
+                    if report.yandex_failed {
+                        notes.push("Яндекс.Музыка не ответила");
+                    }
+                    self.download_note = notes.join(", ");
+                    self.download_status = if self.download_options.is_empty() {
+                        "ничего не нашлось".to_string()
+                    } else {
+                        format!("нашлось вариантов: {}", self.download_options.len())
+                    };
                 }
                 NetEvent::Downloaded(result) => match result {
                     Ok(path) => {
                         self.download_status = format!("готово: {}", path.display());
                         self.download_target.clear();
+                        if let Some(target) = self.download_current.take() {
+                            self.download_log.push((target, true));
+                            if self.download_log.len() > 12 {
+                                self.download_log.remove(0);
+                            }
+                        }
+                        if !self.download_source.is_empty() {
+                            if let Some(db) = self.db.as_ref() {
+                                db.set_source(&path, &self.download_source);
+                            }
+                            self.track_sources
+                                .insert(path.clone(), self.download_source.clone());
+                        }
                         if let Some(parent) = path.parent() {
                             if self.db.as_ref().map(|db| db.add_folder(parent)) == Some(0) {
                                 log_line("скачивание: папка не записалась в базу");
@@ -1969,6 +2030,12 @@ impl App {
                         }
                     }
                     Err(error) => {
+                        if let Some(target) = self.download_current.take() {
+                            self.download_log.push((target, false));
+                            if self.download_log.len() > 12 {
+                                self.download_log.remove(0);
+                            }
+                        }
                         log_line(&format!("скачивание: {error}"));
                         self.download_status = format!("не вышло: {error}");
                         if self.download_queue.is_empty() {
@@ -2009,6 +2076,45 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Маленькое превью по адресу: грузится в фоне, пока показывается заглушка.
+    pub fn thumbnail(&mut self, ctx: &egui::Context, url: &str) -> Option<egui::TextureId> {
+        while let Ok((url, image)) = self.thumbs_rx.try_recv() {
+            let texture = ctx.load_texture(
+                format!("thumb-{url}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.download_thumbs.insert(url, texture);
+        }
+        if let Some(texture) = self.download_thumbs.get(url) {
+            return Some(texture.id());
+        }
+        if self.thumbs_asked.insert(url.to_string()) {
+            let sender = self.thumbs_tx.clone();
+            let address = url.to_string();
+            std::thread::Builder::new()
+                .name("musicol-thumb".into())
+                .spawn(move || {
+                    crate::app::mark_background_thread();
+                    let Some(bytes) = crate::net::download_bytes(&address) else {
+                        return;
+                    };
+                    let Ok(image) = image::load_from_memory(&bytes) else {
+                        return;
+                    };
+                    let small = image.resize_to_fill(64, 64, image::imageops::FilterType::Triangle);
+                    let rgba = small.to_rgba8();
+                    let color = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    let _ = sender.send((address, color));
+                })
+                .ok();
+        }
+        None
     }
 
     /// Главный цвет обложки играющего трека; считается один раз на трек.

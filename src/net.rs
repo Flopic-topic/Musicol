@@ -1347,6 +1347,7 @@ pub fn relevance(query: &str, title: &str, author: &str) -> i32 {
 pub enum Platform {
     Youtube,
     Soundcloud,
+    Yandex,
 }
 
 impl Platform {
@@ -1354,6 +1355,7 @@ impl Platform {
         match self {
             Platform::Youtube => "YouTube",
             Platform::Soundcloud => "SoundCloud",
+            Platform::Yandex => "Яндекс",
         }
     }
 
@@ -1369,6 +1371,7 @@ impl Platform {
         match self {
             Platform::Youtube => "ytsearch",
             Platform::Soundcloud => "scsearch",
+            Platform::Yandex => "ytsearch",
         }
     }
 }
@@ -1381,6 +1384,21 @@ pub struct DownloadOption {
     pub title: String,
     pub uploader: String,
     pub duration_s: f64,
+    /// Ссылка на маленькое превью, если площадка её отдала.
+    pub thumbnail: Option<String>,
+}
+
+impl DownloadOption {
+    pub fn new(platform: Platform, url: String, title: String, duration_s: f64) -> Self {
+        Self {
+            platform,
+            url,
+            title,
+            uploader: String::new(),
+            duration_s,
+            thumbnail: None,
+        }
+    }
 }
 
 /// Подтягивает к файлу название, автора, альбом и обложку с площадок и пишет их в теги.
@@ -1555,52 +1573,151 @@ pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     }
 }
 
-/// Ищет варианты сразу на YouTube и SoundCloud: площадки не мешают друг другу.
-pub fn search_platform_all(query: &str, limit: usize, budget: Duration) -> Vec<DownloadOption> {
-    let query = query.trim();
-    if query.is_empty() {
+/// Что нашлось для скачивания и кто не ответил.
+pub struct DownloadSearch {
+    pub options: Vec<DownloadOption>,
+    pub soundcloud_failed: bool,
+    pub yandex_failed: bool,
+}
+
+/// Яндекс.Музыка: треки по токену аккаунта, с обложками.
+pub fn yandex_search_options(query: &str, token: &str, limit: usize) -> Result<Vec<DownloadOption>, String> {
+    let url = format!(
+        "https://api.music.yandex.net/search?text={}&type=track&page=0",
+        escape(query.trim())
+    );
+    let body = browser_get(&url, Some(&format!("OAuth {}", token.trim())))?;
+    let json: Value = serde_json::from_str(&body).map_err(|error| error.to_string())?;
+    Ok(yandex_options_json(&json, limit))
+}
+
+pub fn yandex_options_json(json: &Value, limit: usize) -> Vec<DownloadOption> {
+    let Some(items) = json
+        .get("result")
+        .and_then(|result| result.get("tracks"))
+        .and_then(|tracks| tracks.get("results"))
+        .and_then(Value::as_array)
+    else {
         return Vec::new();
+    };
+    items
+        .iter()
+        .take(limit.max(1))
+        .filter_map(|item| {
+            let title = item.get("title").and_then(Value::as_str)?;
+            let artist = item
+                .get("artists")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|artist| artist.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let duration_s = item
+                .get("durationMs")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as f64
+                / 1000.0;
+            let thumbnail = item
+                .get("albums")
+                .and_then(Value::as_array)
+                .and_then(|list| list.first())
+                .and_then(|album| album.get("coverUri"))
+                .and_then(Value::as_str)
+                .map(|uri| format!("https://{}", uri.replace("%%", "400x400")));
+            let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+            Some(DownloadOption {
+                platform: Platform::Yandex,
+                url: format!("https://music.yandex.ru/track/{id}"),
+                title: title.to_string(),
+                uploader: artist.to_string(),
+                duration_s,
+                thumbnail,
+            })
+        })
+        .collect()
+}
+
+/// Ищет варианты сразу на YouTube и SoundCloud: площадки не мешают друг другу.
+pub fn search_everything(query: &str, limit: usize, budget: Duration) -> DownloadSearch {
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        return DownloadSearch {
+            options: Vec::new(),
+            soundcloud_failed: false,
+            yandex_failed: false,
+        };
     }
     let (sender, receiver) = channel();
     let started = Instant::now();
-    let mut running = 0;
-    for platform in [Platform::Youtube, Platform::Soundcloud] {
+    let mut running = 0usize;
+
+    {
         let sender = sender.clone();
-        let query = query.to_string();
+        let query = query.clone();
         std::thread::Builder::new()
-            .name(match platform {
-                Platform::Youtube => "musicol-search-yt".to_string(),
-                Platform::Soundcloud => "musicol-search-sc".to_string(),
-            })
+            .name("musicol-search-yt".into())
             .spawn(move || {
-                let found = search_platform(&query, platform, limit);
-                let _ = sender.send(found);
+                let found = search_platform(&query, Platform::Youtube, limit);
+                let _ = sender.send((0usize, !found.is_empty(), found));
             })
             .ok();
         running += 1;
     }
+    {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-search-sc".into())
+            .spawn(move || {
+                let found = search_platform(&query, Platform::Soundcloud, limit);
+                let _ = sender.send((1usize, !found.is_empty(), found));
+            })
+            .ok();
+        running += 1;
+    }
+    if let Some(token) = crate::cookies::load_token("yandex") {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-search-ya".into())
+            .spawn(move || {
+                match yandex_search_options(&query, &token, limit) {
+                    Ok(found) => {
+                        let ok = !found.is_empty();
+                        let _ = sender.send((2usize, ok, found));
+                    }
+                    Err(error) => {
+                        crate::app::log_line(&format!("поиск Яндекс.Музыки: {error}"));
+                        let _ = sender.send((2usize, false, Vec::new()));
+                    }
+                }
+            })
+            .ok();
+        running += 1;
+    }
+
     let mut youtube: Vec<DownloadOption> = Vec::new();
     let mut soundcloud: Vec<DownloadOption> = Vec::new();
+    let mut yandex: Vec<DownloadOption> = Vec::new();
+    let mut soundcloud_failed = false;
+    let mut yandex_failed = false;
     while running > 0 {
         let left = budget.saturating_sub(started.elapsed());
         if left.is_zero() {
             break;
         }
         match receiver.recv_timeout(left.min(Duration::from_millis(200))) {
-            Ok(list) => {
+            Ok((source, ok, list)) => {
                 running -= 1;
-                for option in list {
-                    match option.platform {
-                        Platform::Youtube => {
-                            if !youtube.iter().any(|existing| existing.url == option.url) {
-                                youtube.push(option);
-                            }
-                        }
-                        Platform::Soundcloud => {
-                            if !soundcloud.iter().any(|existing| existing.url == option.url) {
-                                soundcloud.push(option);
-                            }
-                        }
+                match source {
+                    0 => youtube = list,
+                    1 => {
+                        soundcloud_failed = !ok;
+                        soundcloud = list;
+                    }
+                    _ => {
+                        yandex_failed = !ok;
+                        yandex = list;
                     }
                 }
             }
@@ -1609,15 +1726,23 @@ pub fn search_platform_all(query: &str, limit: usize, budget: Duration) -> Vec<D
         }
     }
     crate::app::log_line(&format!(
-        "поиск скачивания: YouTube {}, SoundCloud {} за {} мс",
+        "поиск скачивания: YouTube {}, SoundCloud {}, Яндекс {} за {} мс",
         youtube.len(),
         soundcloud.len(),
+        yandex.len(),
         started.elapsed().as_millis()
     ));
+    // Порядок: сначала то, что можно скачать (YouTube, SoundCloud), потом Яндекс для справки.
+    youtube.sort_by_key(|option| -relevance(&query, &option.title, &option.uploader));
+    yandex.sort_by_key(|option| -relevance(&query, &option.title, &option.uploader));
+    soundcloud.sort_by_key(|option| -relevance(&query, &option.title, &option.uploader));
     youtube.extend(soundcloud);
-    // Первыми идут варианты, где слова запроса есть в названии и канале.
-    youtube.sort_by_key(|option| -relevance(query, &option.title, &option.uploader));
-    youtube
+    youtube.extend(yandex);
+    DownloadSearch {
+        options: youtube,
+        soundcloud_failed,
+        yandex_failed,
+    }
 }
 
 /// Треки чужого плейлиста по ссылке: SoundCloud set или плейлист YouTube.
@@ -1728,6 +1853,38 @@ pub fn parse_platform_json(json: &Value, platform: Platform) -> Vec<DownloadOpti
             } else {
                 format!("https://www.youtube.com/watch?v={raw}")
             };
+            let thumbnail = entry
+                .get("thumbnails")
+                .and_then(Value::as_array)
+                .and_then(|list| {
+                    list.iter()
+                        .filter_map(|item| {
+                            let url = item.get("url").and_then(Value::as_str)?;
+                            let width = item.get("width").and_then(Value::as_u64).unwrap_or(0);
+                            Some((width, url.to_string()))
+                        })
+                        .min_by_key(|(width, _)| *width)
+                        .map(|(_, url)| url)
+                })
+                .or_else(|| {
+                    entry
+                        .get("thumbnail")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                });
+            // В плоском списке превью нет — для YouTube собираем адрес по номеру ролика.
+            let thumbnail = thumbnail.or_else(|| {
+                if platform != Platform::Youtube {
+                    return None;
+                }
+                let id = url
+                    .split("watch?v=")
+                    .nth(1)
+                    .or_else(|| url.split("youtu.be/").nth(1))?
+                    .split(|character: char| !character.is_alphanumeric() && character != '_' && character != '-')
+                    .next()?;
+                Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
+            });
             Some(DownloadOption {
                 platform,
                 url,
@@ -1742,6 +1899,7 @@ pub fn parse_platform_json(json: &Value, platform: Platform) -> Vec<DownloadOpti
                     .get("duration")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0),
+                thumbnail,
             })
         })
         .collect()
@@ -2165,7 +2323,7 @@ mod tests {
     #[ignore]
     fn live_search_relevance() {
         let started = Instant::now();
-        let found = search_platform_all("envel кошка", 5, Duration::from_secs(20));
+        let found = search_everything("envel кошка", 5, Duration::from_secs(20)).options;
         println!("вариантов {} за {:?}", found.len(), started.elapsed());
         for option in found.iter().take(5) {
             println!(
@@ -2187,6 +2345,7 @@ mod tests {
             title: title.to_string(),
             uploader: uploader.to_string(),
             duration_s: 0.0,
+            thumbnail: None,
         };
         let right = option("envel — кошка", "envel");
         let wrong = option("кошка", "face2face");

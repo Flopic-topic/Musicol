@@ -99,6 +99,12 @@ impl Db {
         if !self.has_column("tracks", "favorite")? {
             added.push("ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0");
         }
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS track_sources (
+                path TEXT PRIMARY KEY,
+                source TEXT NOT NULL
+            );",
+        )?;
         if !self.has_column("tracks", "lyrics")? {
             added.push("ALTER TABLE tracks ADD COLUMN lyrics TEXT");
         }
@@ -344,6 +350,32 @@ impl Db {
             "UPDATE tracks SET favorite = ?1 WHERE id = ?2",
             params![favorite as i64, id],
         );
+    }
+
+    /// Запоминает, с какой площадки пришёл файл (по пути).
+    pub fn set_source(&self, path: &Path, source: &str) {
+        let _ = self.conn.execute(
+            "INSERT INTO track_sources (path, source) VALUES (?1, ?2)
+             ON CONFLICT(path) DO UPDATE SET source = excluded.source",
+            params![path.to_string_lossy().to_string(), source],
+        );
+    }
+
+    /// Все известные источники файлов: путь → площадка.
+    pub fn sources(&self) -> std::collections::HashMap<std::path::PathBuf, String> {
+        let mut result = std::collections::HashMap::new();
+        let Ok(mut statement) = self.conn.prepare("SELECT path, source FROM track_sources") else {
+            return result;
+        };
+        let Ok(rows) = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }) else {
+            return result;
+        };
+        for row in rows.flatten() {
+            result.insert(std::path::PathBuf::from(row.0), row.1);
+        }
+        result
     }
 
     pub fn set_lyrics(&self, id: i64, lyrics: &str) {

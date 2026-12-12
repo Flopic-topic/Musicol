@@ -791,6 +791,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut play: Option<i64> = None;
     let mut pending: Option<(i64, TrackAction)> = None;
     let playing_id = app.playing;
+    let sources = app.track_sources.clone();
     let art = &mut app.art;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -803,6 +804,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
                 let cover = if settings.show_covers { art.get(&key) } else { None };
                 let playing = playing_id == Some(track.id);
+                let source = sources.get(&track.path).map(|value| value.as_str());
                 match track_row(
                     ui,
                     track,
@@ -812,6 +814,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     cover,
                     &playlists,
                     current_playlist,
+                    source,
                     palette,
                 ) {
                     Some(TrackAction::Play) => play = Some(track.id),
@@ -846,6 +849,7 @@ fn track_row(
     cover: Option<&egui::TextureHandle>,
     playlists: &[(i64, String, usize)],
     current_playlist: Option<i64>,
+    source: Option<&str>,
     palette: &Palette,
 ) -> Option<TrackAction> {
     let width = ui.available_width();
@@ -909,13 +913,44 @@ fn track_row(
                 .unwrap_or_default(),
         };
         let color = if key == "title" { text_color } else { palette.muted };
-        ui.painter().text(
-            Pos2::new(rect.left() + left, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            ellipsize(&value, width - px(12.0), 13.0),
-            font.clone(),
-            color,
-        );
+        if key == "title" {
+            if let Some(source) = source {
+                // Источник показываем серым сразу после названия.
+                let small = egui::FontId::proportional(px(11.0));
+                let tag = ui
+                    .painter()
+                    .layout_no_wrap(source.to_string(), small.clone(), palette.muted);
+                let reserve = tag.size().x + px(8.0);
+                let title = ellipsize(&value, width - px(12.0) - reserve, 13.0);
+                let galley = ui.painter().layout_no_wrap(title, font.clone(), color);
+                let origin = Pos2::new(rect.left() + left, rect.center().y - galley.size().y * 0.5);
+                ui.painter().galley(origin, galley.clone(), color);
+                ui.painter().galley(
+                    Pos2::new(
+                        origin.x + galley.size().x + px(8.0),
+                        rect.center().y - tag.size().y * 0.5,
+                    ),
+                    tag,
+                    palette.muted,
+                );
+            } else {
+                ui.painter().text(
+                    Pos2::new(rect.left() + left, rect.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    ellipsize(&value, width - px(12.0), 13.0),
+                    font.clone(),
+                    color,
+                );
+            }
+        } else {
+            ui.painter().text(
+                Pos2::new(rect.left() + left, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                ellipsize(&value, width - px(12.0), 13.0),
+                font.clone(),
+                color,
+            );
+        }
     }
     if let (Some(left), Some(width)) = (layout.left_of("duration"), layout.width_of("duration")) {
         ui.painter().text(
@@ -3723,9 +3758,59 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 ui.add_space(px(4.0));
                 ui.label(
                     egui::RichText::new(&app.download_status)
-                        .size(px(11.0))
+                        .size(px(11.5))
                         .color(palette.muted),
                 );
+            }
+            if !app.download_note.is_empty() {
+                ui.label(
+                    egui::RichText::new(&app.download_note)
+                        .size(px(11.0))
+                        .color(palette.accent.gamma_multiply(0.8)),
+                );
+            }
+            if app.downloading || !app.download_log.is_empty() {
+                ui.add_space(px(6.0));
+                ui.label(
+                    egui::RichText::new("Очередь")
+                        .strong()
+                        .size(px(12.5))
+                        .color(palette.text),
+                );
+                if let Some(current) = &app.download_current {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(px(12.0)));
+                        ui.label(
+                            egui::RichText::new(ellipsize(current, px(420.0), 11.5))
+                                .size(px(11.5))
+                                .color(palette.text),
+                        );
+                    });
+                }
+                if !app.download_queue.is_empty() {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "ждёт своей очереди: {}",
+                            app.download_queue.len()
+                        ))
+                        .size(px(11.5))
+                        .color(palette.muted),
+                    );
+                }
+                for (name, ok) in app.download_log.iter().rev().take(5) {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(if *ok { "готово" } else { "ошибка" })
+                                .size(px(11.0))
+                                .color(if *ok { palette.muted } else { palette.accent }),
+                        );
+                        ui.label(
+                            egui::RichText::new(ellipsize(name, px(380.0), 11.0))
+                                .size(px(11.0))
+                                .color(palette.muted),
+                        );
+                    });
+                }
             }
             ui.add_space(px(10.0));
             ui.separator();
@@ -3803,50 +3888,79 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.add_space(px(8.0));
             egui::ScrollArea::vertical()
                 .id_salt("download-options")
-                .max_height(px(300.0))
+                .max_height(px(320.0))
                 .show(ui, |ui| {
-                    for (index, option) in app.download_options.iter().enumerate() {
-                        ui.group(|ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(ellipsize(
-                                            &option.title,
-                                            px(330.0),
-                                            12.0,
-                                        ))
-                                        .size(px(12.0))
+                    for index in 0..app.download_options.len() {
+                        let title = app.download_options[index].title.clone();
+                        let uploader = app.download_options[index].uploader.clone();
+                        let platform = app.download_options[index].platform;
+                        let duration = app.download_options[index].duration_s;
+                        let thumbnail = app.download_options[index].thumbnail.clone();
+                        ui.horizontal(|ui| {
+                            // Превью площадки: грузится в фоне, до этого — знак ноты.
+                            let side = px(40.0);
+                            let (area, _) =
+                                ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                            ui.painter().rect_filled(area, px(8.0), palette.card);
+                            let texture = thumbnail
+                                .as_deref()
+                                .and_then(|url| app.thumbnail(ui.ctx(), url));
+                            match texture {
+                                Some(texture) => {
+                                    rounded_image(ui.painter(), area, px(8.0), texture)
+                                }
+                                None => draw_glyph(
+                                    ui.painter(),
+                                    area.center(),
+                                    px(14.0),
+                                    Glyph::Note,
+                                    palette.muted,
+                                ),
+                            }
+                            ui.vertical(|ui| {
+                                ui.label(
+                                    egui::RichText::new(ellipsize(&title, px(300.0), 12.5))
+                                        .size(px(12.5))
                                         .color(palette.text),
-                                    );
-                                    let details = if option.uploader.is_empty() {
-                                        format!(
-                                            "{} · {}",
-                                            option.platform.name(),
-                                            format_duration((option.duration_s * 1000.0) as u64)
-                                        )
-                                    } else {
-                                        format!(
-                                            "{} · {} · {}",
-                                            option.platform.name(),
-                                            option.uploader,
-                                            format_duration((option.duration_s * 1000.0) as u64)
-                                        )
-                                    };
-                                    ui.label(
-                                        egui::RichText::new(ellipsize(&details, px(330.0), 10.0))
-                                            .size(px(10.0))
-                                            .color(palette.muted),
-                                    );
-                                });
+                                );
+                                let details = if uploader.is_empty() {
+                                    format!(
+                                        "{} · {}",
+                                        platform.name(),
+                                        format_duration((duration * 1000.0) as u64)
+                                    )
+                                } else {
+                                    format!(
+                                        "{} · {} · {}",
+                                        platform.name(),
+                                        uploader,
+                                        format_duration((duration * 1000.0) as u64)
+                                    )
+                                };
+                                ui.label(
+                                    egui::RichText::new(ellipsize(&details, px(300.0), 10.5))
+                                        .size(px(10.5))
+                                        .color(palette.muted),
+                                );
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let yandex = platform == crate::net::Platform::Yandex;
+                                let button = if yandex { "Найти" } else { "Скачать" };
                                 if ui
-                                    .add_enabled(!app.downloading, egui::Button::new("Скачать"))
+                                    .add_enabled(!app.downloading, egui::Button::new(button))
+                                    .on_hover_text(if yandex {
+                                        "С Яндекс.Музыки не скачать — ищем этот трек на площадках"
+                                    } else {
+                                        "Скачать этот вариант"
+                                    })
                                     .clicked()
                                 {
                                     pick = Some(index);
                                 }
                             });
                         });
-                        ui.add_space(px(4.0));
+                        ui.add_space(px(2.0));
+                        ui.separator();
                     }
                 });
         });
@@ -3860,7 +3974,20 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         app.search_download_options();
     }
     if let Some(index) = pick {
-        app.download_option(index);
+        let yandex = app
+            .download_options
+            .get(index)
+            .map(|option| option.platform == crate::net::Platform::Yandex)
+            .unwrap_or(false);
+        if yandex {
+            if let Some(option) = app.download_options.get(index) {
+                app.download_target = format!("{} {}", option.uploader, option.title);
+            }
+            app.download_options.clear();
+            app.search_download_options();
+        } else {
+            app.download_option(index);
+        }
     }
     if start {
         app.start_download();
@@ -4197,6 +4324,19 @@ pub(crate) fn icon_button(ui: &mut Ui, glyph: Glyph, size: f32, active: bool, pa
     let color = if active { palette.accent } else { palette.text };
     draw_glyph(ui.painter(), rect.center(), size, glyph, color);
     response
+}
+
+/// Картинка по идентификатору текстуры со скруглением.
+pub(crate) fn rounded_image(painter: &egui::Painter, rect: Rect, radius: f32, texture: egui::TextureId) {
+    let shape = egui::epaint::RectShape::new(
+        rect,
+        radius,
+        Color32::WHITE,
+        egui::Stroke::NONE,
+        egui::StrokeKind::Inside,
+    )
+    .with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+    painter.add(egui::Shape::Rect(shape));
 }
 
 /// Обложка со скруглёнными углами: картинка рисуется как скруглённый прямоугольник.
