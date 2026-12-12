@@ -4,8 +4,8 @@
 к файлам и к аудиоустройству). Полный прогон обычных — обязателен перед каждым ответом.
 
 ```bash
-export PATH="/c/Users/Ivan/Desktop/musicol/tools/mingw64/bin:$PATH"
-cargo test                                    # ~2 секунды, 135 тестов
+export PATH="/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
+cargo test                                    # ~1 секунда, 152 теста
 cargo test -- --ignored --nocapture <имя>     # один живой тест с выводом
 ```
 
@@ -13,10 +13,15 @@ cargo test -- --ignored --nocapture <имя>     # один живой тест 
 
 | Модуль | Проверяет |
 | --- | --- |
-| `audio::tests` | темп и позиция источника, реверс, конверсия скорости, WAV-генератор |
+| `audio::tests` | темп и позиция источника, реверс, конверсия скорости, плавное начало, кроссфейд (живой), WAV-генератор |
 | `names::tests` | разбор «Исполнитель — Название», чистка мусорных хвостов, поиск известного артиста |
-| `net::tests`, `net::helpers_tests` | варианты запроса, релевантность, разбор HTML/JSON, urlencode, ошибки yt-dlp |
+| `net::tests`, `net::helpers_tests` | варианты запроса, релевантность и порядок вариантов, разбор HTML/JSON, urlencode, ошибки yt-dlp, прогресс загрузки, превью, подбор текста по автору и длительности, разбор Яндекс.Музыки |
 | `lyrics::tests` | разбор LRC (включая несколько меток на строку) |
+| `decor::color_tests` | главный цвет обложки: насыщенный оттенок, серая обложка без цвета, подъём тёмного |
+| `decor::background_tests` | подготовка фона: уменьшение картинки и размытие |
+| `model::sort_tests`, `model::similar_tests` | сортировка списка по ключам и направлению, похожие треки из библиотеки |
+| `m3u::tests` | разбор и запись плейлистов, сравнение путей без учёта регистра |
+| `ui::settings_tests` | выбор подстраницы настроек по поиску, слова для поиска |
 | `db::tests` | миграции схемы, плейлисты, избранное |
 | `library::tests` | длительность и битрейт из файла, разбор имён |
 | `tags::tests` | запись тегов и обложек в m4a/mp3 |
@@ -27,7 +32,17 @@ cargo test -- --ignored --nocapture <имя>     # один живой тест 
 
 ## Живые тесты (`--ignored`)
 
-### Звук
+### Звук и сеть
+
+- `live_crossfade_switches_track` — после кроссфейда играет новый трек с ненулевой позицией.
+- `live_media_info_and_embed` — yt-dlp отдаёт название, канал и превью, теги и обложка пишутся в файл.
+- `live_download_with_progress` — скачивание с прогрессом 100 %, теги и обложка на месте.
+- `live_repair_file` — дооформление файла: автор, альбом и обложка.
+- `live_cover_color` — главный цвет обложки реального файла.
+- `live_lyrics_search`, `live_metadata_search`, `live_similar_search`, `live_platform_search` — сетевые поиски.
+- `live_yandex_download_search` — Яндекс.Музыка по сохранённому токену.
+
+### Прочее
 
 ```bash
 cargo test -- --ignored --nocapture live_engine_tempo_matches_clock
