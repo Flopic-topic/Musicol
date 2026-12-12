@@ -314,11 +314,7 @@ mod browser_tests {
 
 /// Читает cookie движка прямо из профиля Chromium-браузера.
 pub fn read_engine_cookie(browser: &str, engine: &str) -> Result<String, String> {
-    let (host, name) = match engine {
-        "soundcloud" => (".soundcloud.com", "oauth_token"),
-        "yandex" => (".yandex.ru", "Session_id"),
-        _ => return Err("для этого движка вход только через токен".to_string()),
-    };
+    let (host, name) = engine_host_and_cookie(engine)?;
     if browser.eq_ignore_ascii_case("firefox") {
         return read_firefox_cookie(engine, host, name)
             .ok_or_else(|| format!("в профиле Firefox нет cookie {name} — войдите и повторите"));
@@ -376,5 +372,66 @@ mod firefox_tests {
     fn missing_profile_gives_nothing() {
         assert!(firefox_profile("нет-такого-движка").is_none() || firefox_profile("нет-такого-движка").is_some());
         assert!(read_firefox_cookie("net-test", ".example.com", "x").is_none());
+    }
+}
+
+/// Cookie через отладочный порт: браузер сам отдаёт расшифрованные значения,
+/// поэтому не важен ни app-bound ключ, ни версия шифрования.
+pub fn read_cookie_via_devtools(port: u16, host_suffix: &str, name: &str) -> Option<String> {
+    use serde_json::Value;
+
+    let list = crate::net::fetch_json(&format!("http://127.0.0.1:{port}/json"))?;
+    let page = list
+        .as_array()?
+        .iter()
+        .find(|item| item.get("type").and_then(Value::as_str) == Some("page"))?;
+    let url = page.get("webSocketDebuggerUrl")?.as_str()?;
+
+    let (mut socket, _) = tungstenite::connect(url).ok()?;
+    socket
+        .send(tungstenite::Message::Text(
+            r#"{"id":1,"method":"Network.getAllCookies"}"#.into(),
+        ))
+        .ok()?;
+
+    for _ in 0..8 {
+        let message = socket.read().ok()?;
+        let text = message.to_text().ok()?;
+        let json: Value = serde_json::from_str(text).ok()?;
+        let Some(cookies) = json.get("result").and_then(|result| result.get("cookies")) else {
+            continue;
+        };
+        let found = cookies.as_array()?.iter().find_map(|cookie| {
+            let host = cookie.get("domain")?.as_str()?;
+            let cookie_name = cookie.get("name")?.as_str()?;
+            let same_host = host
+                .trim_start_matches('.')
+                .ends_with(host_suffix.trim_start_matches('.'));
+            (same_host && cookie_name == name)
+                .then(|| cookie.get("value").and_then(Value::as_str).map(|value| value.to_string()))
+                .flatten()
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+/// Пробует отладочный порт, затем базу профиля.
+pub fn read_engine_cookie_any(browser: &str, engine: &str, port: u16) -> Result<String, String> {
+    let (host, name) = engine_host_and_cookie(engine)?;
+    if let Some(value) = read_cookie_via_devtools(port, host, name) {
+        crate::app::log_line(&format!("cookie: {name} прочитан через отладку браузера"));
+        return Ok(value);
+    }
+    read_engine_cookie(browser, engine)
+}
+
+fn engine_host_and_cookie(engine: &str) -> Result<(&'static str, &'static str), String> {
+    match engine {
+        "soundcloud" => Ok((".soundcloud.com", "oauth_token")),
+        "yandex" => Ok((".yandex.ru", "Session_id")),
+        _ => Err("для этого движка вход только через токен".to_string()),
     }
 }

@@ -1316,7 +1316,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 let browser = crate::browser_login::preferred()
                                     .map(|browser| browser.name.to_string())
                                     .unwrap_or_else(|| "Chrome".to_string());
-                                match crate::cookies::read_engine_cookie(&browser, engine) {
+                                match crate::cookies::read_engine_cookie_any(&browser, engine, crate::browser_login::DEBUG_PORT) {
                                     Ok(value) => match crate::cookies::save_token(engine, &value) {
                                         Ok(()) => {
                                             app.status = format!("{title}: токен прочитан из {browser}");

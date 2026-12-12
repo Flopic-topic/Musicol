@@ -910,8 +910,11 @@ impl App {
                 let result = (|| -> Result<String, String> {
                     let started = std::time::Instant::now();
                     while started.elapsed() < Duration::from_secs(300) {
-                        if let Ok(value) =
-                            crate::cookies::read_engine_cookie(&browser, &engine_name)
+                        if let Ok(value) = crate::cookies::read_engine_cookie_any(
+                            &browser,
+                            &engine_name,
+                            crate::browser_login::DEBUG_PORT,
+                        )
                         {
                             crate::cookies::save_token(&engine_name, &value)?;
                             return Ok(browser.clone());
