@@ -476,6 +476,8 @@ pub struct App {
     pub show_duplicates: bool,
     pub karaoke: bool,
     pub settings_tab: usize,
+    /// Подстраница внутри раздела настроек: «Цвета»/«Фон», «Общие»/«Клавиши»/«Аккаунты».
+    pub settings_page: usize,
     pub show_search: bool,
     pub found: Option<SearchResults>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
@@ -548,6 +550,7 @@ impl App {
             show_duplicates: false,
             karaoke: false,
             settings_tab: 0,
+            settings_page: 0,
             show_search: false,
             found: None,
             net_sender,

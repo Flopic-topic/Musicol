@@ -946,41 +946,87 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
 }
 
+/// Верхние разделы настроек; у «Оформления» и «Системы» есть подстраницы.
+const SETTINGS_TABS: [&str; 5] = ["Оформление", "Плеер", "Интерфейс", "Источники", "Система"];
+
+/// Подписи подстраниц; у разделов без подстраниц — одна запись.
+const SETTINGS_PAGES: [&[&str]; 5] = [
+    &["Цвета", "Фон"],
+    &["Звук"],
+    &["Список"],
+    &["Источники"],
+    &["Общие", "Клавиши", "Аккаунты"],
+];
+
+/// Слова для поиска в шапке: по ним открывается нужная подстраница.
+const SETTINGS_KEYWORDS: [&[&[&str]]; 5] = [
+    &[
+        &["цвет", "акцент", "палитр", "контраст", "стил"],
+        &["фон", "градиент", "размытие", "затемнение", "украш", "картин", "прозрачн"],
+    ],
+    &[&["буфер", "replaygain", "скорость", "плеер", "клик", "звук", "плейлист", "эквалайзер"]],
+    &[&[
+        "строка", "список", "шрифт", "панель", "масштаб", "интерфейс", "обложк", "навигац", "карточк",
+    ]],
+    &[&[
+        "источник", "itunes", "deezer", "musicbrainz", "spotify", "скачив", "допуск", "папк", "загруз",
+    ]],
+    &[
+        &["трей", "автозапуск", "дубликат", "систем", "данные", "крестик"],
+        &["клавиш", "сочетани", "горяч"],
+        &["аккаунт", "вход", "браузер", "токен", "яндекс", "soundcloud"],
+    ],
+];
+
+/// Подходит ли подстраница под поисковый запрос (уже в нижнем регистре).
+fn settings_matches(tab: usize, page: usize, query: &str) -> bool {
+    SETTINGS_KEYWORDS[tab][page]
+        .iter()
+        .any(|word| word.contains(query) || query.contains(word))
+}
+
+/// Согласует раздел и подстраницу: устаревшие номера сбрасываются, а поисковый
+/// запрос открывает первую подходящую подстраницу.
+fn settings_target(tab: usize, page: usize, search: &str) -> (usize, usize) {
+    let tab = if tab < SETTINGS_TABS.len() { tab } else { 0 };
+    let page = if page < SETTINGS_PAGES[tab].len() {
+        page
+    } else {
+        0
+    };
+    let query = search.trim().to_lowercase();
+    if query.is_empty() || settings_matches(tab, page, &query) {
+        return (tab, page);
+    }
+    for (index, pages) in SETTINGS_PAGES.iter().enumerate() {
+        for candidate in 0..pages.len() {
+            if settings_matches(index, candidate, &query) {
+                return (index, candidate);
+            }
+        }
+    }
+    (tab, page)
+}
+
 fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(10.0));
     let mut settings = theme::settings();
     let mut changed = false;
 
-    // Поиск в шапке фильтрует вкладки настроек по ключевым словам.
+    let (tab, page) = settings_target(app.settings_tab, app.settings_page, &app.search);
+    app.settings_tab = tab;
+    app.settings_page = page;
+
     let query = app.search.trim().to_lowercase();
-    let keywords: [&[&str]; 8] = [
-        &["цвет", "акцент", "палитр", "контраст"],
-        &["буфер", "replaygain", "скорость", "плеер", "клик"],
-        &["строка", "шрифт", "панель", "масштаб", "интерфейс"],
-        &["источник", "itunes", "deezer", "musicbrainz", "spotify", "скачив", "допуск", "папка"],
-        &["фон", "градиент", "размытие", "затемнение", "украш", "картин"],
-        &["клавиш", "сочетани", "горяч"],
-        &["аккаунт", "вход", "браузер", "токен", "яндекс", "soundcloud"],
-        &["трей", "автозапуск", "дубликат", "система"],
-    ];
-    let visible = |index: usize| {
-        query.is_empty() || keywords[index].iter().any(|word| word.contains(&query) || query.contains(word))
+    let matches = |tab: usize, page: usize| {
+        query.is_empty() || settings_matches(tab, page, &query)
     };
-    if !query.is_empty() && !visible(app.settings_tab) {
-        if let Some(first) = (0..keywords.len()).find(|index| visible(*index)) {
-            app.settings_tab = first;
-        }
-    }
+    let tab_visible = |tab: usize| (0..SETTINGS_PAGES[tab].len()).any(|page| matches(tab, page));
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        for (index, name) in [
-            "Оформление", "Плеер", "Интерфейс", "Источники", "Фон и градиент", "Клавиши", "Аккаунты", "Система",
-        ]
-            .iter()
-            .enumerate()
-        {
-            if !visible(index) {
+        for (index, name) in SETTINGS_TABS.iter().enumerate() {
+            if !tab_visible(index) {
                 continue;
             }
             let selected = app.settings_tab == index;
@@ -989,479 +1035,60 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             } else {
                 palette.muted
             });
-            if ui.selectable_label(selected, text).clicked() {
+            if ui.selectable_label(selected, text).clicked() && app.settings_tab != index {
                 app.settings_tab = index;
+                app.settings_page = 0;
             }
         }
     });
+
+    let pages = SETTINGS_PAGES[app.settings_tab];
+    if pages.len() > 1 {
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            for (index, name) in pages.iter().enumerate() {
+                if !matches(app.settings_tab, index) {
+                    continue;
+                }
+                let selected = app.settings_page == index;
+                let text = egui::RichText::new(*name)
+                    .size(px(11.0))
+                    .color(if selected {
+                        palette.accent
+                    } else {
+                        palette.muted.gamma_multiply(0.8)
+                    });
+                if ui.selectable_label(selected, text).clicked() {
+                    app.settings_page = index;
+                }
+            }
+        });
+    }
     ui.add_space(px(8.0));
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(px(4.0));
-            let titles = [
-                "Оформление: цвета", "Плеер", "Интерфейс", "Источники", "Оформление: фон", "Клавиши", "Аккаунты", "Система",
-            ];
-            let title = titles.get(app.settings_tab).copied().unwrap_or("Настройки");
-            settings_card(ui, palette, title, |ui| {
-            match app.settings_tab {
-                0 => {
-                    style_picker(ui, &mut settings, &mut changed, palette);
-                    ui.add_space(px(6.0));
-                    color_row(ui, "Акцент", &mut settings.accent, &mut changed);
-                    color_row(ui, "Фон", &mut settings.bg, &mut changed);
-                    color_row(ui, "Карточки", &mut settings.card, &mut changed);
-                    color_row(ui, "Текст", &mut settings.text, &mut changed);
-                    color_row(ui, "Второй план", &mut settings.muted, &mut changed);
+            let page = app.settings_page;
+            let title = if pages.len() > 1 {
+                format!(
+                    "{}: {}",
+                    SETTINGS_TABS[app.settings_tab],
+                    pages[page].to_lowercase()
+                )
+            } else {
+                SETTINGS_TABS[app.settings_tab].to_string()
+            };
+            settings_card(ui, palette, &title, |ui| {
+                match app.settings_tab {
+                    0 => section_appearance(ui, palette, page, &mut settings, &mut changed),
+                    1 => section_player(app, ui, palette, &mut settings, &mut changed),
+                    2 => section_interface(ui, palette, &mut settings, &mut changed),
+                    3 => section_library(app, ui, palette, &mut settings, &mut changed),
+                    _ => section_system(app, ui, palette, page, &mut settings, &mut changed),
                 }
-                1 => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Буфер звука, мс");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
-                            .changed();
-                    });
-                    caption(ui, "меньше — отзывчивее, больше — устойчивее при нагрузке", palette);
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("ReplayGain");
-                        let mut rg = app.config.rg.clone();
-                        egui::ComboBox::from_id_salt("rg-mode")
-                            .selected_text(rg_name(&rg))
-                            .show_ui(ui, |ui| {
-                                for (value, name) in [
-                                    ("Off", "Выключен"),
-                                    ("Track", "По треку"),
-                                    ("Album", "По альбому"),
-                                ] {
-                                    if ui.selectable_value(&mut rg, value.to_string(), name).clicked()
-                                    {
-                                        changed = true;
-                                    }
-                                }
-                            });
-                        if app.config.rg != rg {
-                            app.config.rg = rg;
-                            app.mark_dirty();
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Скорость");
-                        if ui
-                            .add(
-                                egui::Slider::new(&mut app.config.playback_speed, 0.5..=2.0)
-                                    .suffix("x"),
-                            )
-                            .drag_stopped()
-                        {
-                            app.restart_current();
-                            app.mark_dirty();
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.click_plays, "Клик по строке запускает трек")
-                            .changed();
-                    });
-                }
-                2 => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Высота строки");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui.checkbox(&mut settings.show_covers, "Обложки в списке").changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui.checkbox(&mut settings.list_compact, "Компактный список").changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Размер шрифта списка");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.list_font, 11.0..=18.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Ширина навигации");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.sidebar_width, 160.0..=320.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Ширина карточки");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Масштаб интерфейса");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
-                            .changed();
-                    });
-                }
-                3 => {
-                    for (label, value) in [
-                        ("Яндекс.Музыка", &mut settings.src_yandex),
-                        ("yt-dlp (SoundCloud и видео)", &mut settings.src_ytdlp),
-                        ("MusicBrainz", &mut settings.src_musicbrainz),
-                        ("Deezer", &mut settings.src_deezer),
-                        ("iTunes", &mut settings.src_itunes),
-                    ] {
-                        ui.horizontal(|ui| {
-                            ui.add_space(px(16.0));
-                            changed |= ui.checkbox(value, label).changed();
-                        });
-                    }
-                    ui.add_space(px(8.0));
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Spotify Client ID");
-                        changed |= ui
-                            .add(
-                                egui::TextEdit::singleline(&mut settings.spotify_id)
-                                    .desired_width(px(220.0)),
-                            )
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Spotify Secret");
-                        changed |= ui
-                            .add(
-                                egui::TextEdit::singleline(&mut settings.spotify_secret)
-                                    .password(true)
-                                    .desired_width(px(220.0)),
-                            )
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Допуск длительности, с");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.duration_tolerance_s, 1..=30))
-                            .changed();
-                    });
-                    caption(ui, "если скачанный трек длиннее или короче — он отклоняется", palette);
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Папка загрузок");
-                        changed |= ui
-                            .add(
-                                egui::TextEdit::singleline(&mut app.config.download_dir)
-                                    .hint_text("по умолчанию папка Музыка/Musicol")
-                                    .desired_width(px(240.0)),
-                            )
-                            .changed();
-                    });
-                }
-                4 => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.gradient_enabled, "Градиент на панелях")
-                            .changed();
-                    });
-                    color_row(ui, "Цвет градиента", &mut settings.gradient_color, &mut changed);
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Сила");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.gradient_strength, 0.0..=1.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Длина, px");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.gradient_length, 80.0..=900.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.gradient_diagonal, "По диагонали")
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Масштаб текста");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.text_scale, 0.85..=1.35))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Прозрачность панелей");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        if ui.button("Выбрать картинку фона").clicked() {
-                            if let Some(file) = rfd::FileDialog::new()
-                                .add_filter("картинки", &["png", "jpg", "jpeg", "webp", "bmp"])
-                                .pick_file()
-                            {
-                                settings.background_image = file.to_string_lossy().to_string();
-                                changed = true;
-                            }
-                        }
-                        if !settings.background_image.is_empty() && ui.button("Убрать").clicked() {
-                            settings.background_image.clear();
-                            changed = true;
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Размытие фона");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.background_blur, 0.0..=40.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Затемнение фона");
-                        changed |= ui
-                            .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label("Сезонные украшения");
-                        let mut decor = settings.decor.clone();
-                        egui::ComboBox::from_id_salt("decor")
-                            .selected_text(decor.clone())
-                            .show_ui(ui, |ui| {
-                                for name in ["Авто", "Без украшений"] {
-                                    if ui.selectable_value(&mut decor, name.to_string(), name).clicked() {
-                                        changed = true;
-                                    }
-                                }
-                            });
-                        settings.decor = decor;
-                    });
-                }
-                6 => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
-                            if let View::PlaylistDetail(id) = app.view {
-                                app.pin_playlist_settings(id);
-                            } else {
-                                app.status =
-                                    "откройте плейлист — настройки привязываются к нему".to_string();
-                            }
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "Браузеры: {}",
-                                crate::browser_login::summary()
-                            ))
-                            .size(px(11.0))
-                            .color(palette.muted),
-                        );
-                    });
-                    ui.add_space(px(6.0));
-                    for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
-                        let saved = crate::cookies::has_token(engine);
-                        ui.horizontal(|ui| {
-                            ui.add_space(px(16.0));
-                            ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title));
-                            ui.label(
-                                egui::RichText::new(if saved { "вход сохранён" } else { "не сохранён" })
-                                    .size(px(11.0))
-                                    .color(if saved { palette.accent } else { palette.muted }),
-                            );
-                            if ui.button("Войти в браузере").clicked() {
-                                if engine == "yandex" {
-                                    app.connect_yandex();
-                                } else if !crate::cookies::has_token(engine) {
-                                    // SoundCloud: свой профиль Musicol, окно запоминается,
-                                    // чтобы закрыть его после удачного чтения cookie.
-                                    app.open_login_window(engine);
-                                } else {
-                                match crate::browser_login::open(
-                                    crate::accounts::login_url(engine),
-                                    engine,
-                                ) {
-                                    Ok(name) => {
-                                        app.status = format!(
-                                            "открыл {name}: войдите и вставьте токен ниже"
-                                        )
-                                    }
-                                    Err(error) => app.status = error,
-                                }
-                                }
-                            }
-                        });
-                        let mut field = app.config.settings.hotkeys_bg
-                            .get(&format!("token_{engine}"))
-                            .cloned()
-                            .unwrap_or_default();
-                        ui.horizontal(|ui| {
-                            ui.add_space(px(16.0));
-                            if ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut field)
-                                        .hint_text("вставьте токен или cookie")
-                                        .password(true)
-                                        .desired_width(px(220.0)),
-                                )
-                                .changed()
-                            {
-                                app.config.settings.hotkeys_bg
-                                    .insert(format!("token_{engine}"), field.clone());
-                            }
-                            if ui.button("Сохранить").clicked() && !field.trim().is_empty() {
-                                let value = crate::accounts::extract_cookie(
-                                    &field,
-                                    crate::accounts::session_cookie_name(engine),
-                                );
-                                match crate::cookies::save_token(engine, &value) {
-                                    Ok(()) => {
-                                        app.status = format!("{title}: токен сохранён");
-                                        if let Some(parent) = std::path::Path::new("").parent() {}
-                                    }
-                                    Err(error) => app.status = error,
-                                }
-                                app.mark_dirty();
-                            }
-                            if ui.button("Прочитать из браузера").clicked() {
-                                let browser = crate::browser_login::preferred()
-                                    .map(|browser| browser.name.to_string())
-                                    .unwrap_or_else(|| "Chrome".to_string());
-                                match crate::cookies::read_engine_cookie_any(&browser, engine, crate::browser_login::DEBUG_PORT) {
-                                    Ok(value) => match crate::cookies::save_token(engine, &value) {
-                                        Ok(()) => {
-                                            app.status = format!("{title}: токен прочитан из {browser}");
-                                            app.close_login_window();
-                                        }
-                                        Err(error) => app.status = error,
-                                    },
-                                    Err(error) => app.status = error,
-                                }
-                            }
-                            if saved && ui.button("Забыть").clicked() {
-                                crate::cookies::forget_token(engine);
-                                app.status = format!("{title}: вход забыт");
-                            }
-                        });
-                    }
-                }
-                _6_removed => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        if ui.button("Показать дубликаты").clicked() {
-                            app.show_duplicates = true;
-                        }
-                        ui.label(
-                            egui::RichText::new("поиск одинаковых треков в разных папках")
-                                .size(px(11.0))
-                                .color(palette.muted),
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.autostart, "Автозапуск с Windows")
-                            .changed();
-                    });
-                }
-                _5_removed => {
-                    let mut new_binding: Option<(String, String)> = None;
-                    for (action, label) in crate::keys::ACTIONS {
-                        let value = app
-                            .config
-                            .settings
-                            .hotkeys_bg
-                            .get(action)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                crate::keys::defaults()
-                                    .get(action)
-                                    .cloned()
-                                    .unwrap_or_default()
-                            });
-                        let mut text = value;
-                        ui.horizontal(|ui| {
-                            ui.add_space(px(16.0));
-                            ui.add_sized([px(170.0), px(20.0)], egui::Label::new(label));
-                            if ui
-                                .add(egui::TextEdit::singleline(&mut text).desired_width(px(160.0)))
-                                .lost_focus()
-                            {
-                                new_binding = Some((action.to_string(), text.clone()));
-                            }
-                        });
-                    }
-                    if let Some((action, text)) = new_binding {
-                        app.set_hotkey(&action, &text);
-                    }
-                }
-                _ => {
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
-                            .changed();
-                    });
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        changed |= ui
-                            .checkbox(&mut settings.autostart, "Автозапуск с Windows")
-                            .changed();
-                    });
-                    ui.add_space(px(10.0));
-                    ui.horizontal(|ui| {
-                        ui.add_space(px(16.0));
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "Данные: {}",
-                                crate::app::data_dir().display()
-                            ))
-                            .size(px(11.0))
-                            .color(palette.muted),
-                        );
-                    });
-                }
-            }
-            ui.add_space(px(4.0));
+                ui.add_space(px(4.0));
             });
             ui.add_space(px(16.0));
         });
@@ -1470,6 +1097,490 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         theme::apply(&settings);
         app.config.settings = settings;
         app.mark_dirty();
+    }
+}
+
+/// Оформление: «Цвета» — готовые стили и палитра, «Фон» — градиент, картинка и украшения.
+fn section_appearance(
+    ui: &mut Ui,
+    palette: &Palette,
+    page: usize,
+    settings: &mut theme::Settings,
+    changed: &mut bool,
+) {
+    if page == 0 {
+        style_picker(ui, settings, changed, palette);
+        ui.add_space(px(6.0));
+        color_row(ui, "Акцент", &mut settings.accent, changed);
+        color_row(ui, "Фон", &mut settings.bg, changed);
+        color_row(ui, "Карточки", &mut settings.card, changed);
+        color_row(ui, "Текст", &mut settings.text, changed);
+        color_row(ui, "Второй план", &mut settings.muted, changed);
+        return;
+    }
+
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.gradient_enabled, "Градиент на панелях")
+            .changed();
+    });
+    color_row(ui, "Цвет градиента", &mut settings.gradient_color, changed);
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Сила");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.gradient_strength, 0.0..=1.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Длина, px");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.gradient_length, 80.0..=900.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.gradient_diagonal, "По диагонали")
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Масштаб текста");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.text_scale, 0.85..=1.35))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Прозрачность панелей");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("Выбрать картинку фона").clicked() {
+            if let Some(file) = rfd::FileDialog::new()
+                .add_filter("картинки", &["png", "jpg", "jpeg", "webp", "bmp"])
+                .pick_file()
+            {
+                settings.background_image = file.to_string_lossy().to_string();
+                *changed = true;
+            }
+        }
+        if !settings.background_image.is_empty() && ui.button("Убрать").clicked() {
+            settings.background_image.clear();
+            *changed = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Размытие фона");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.background_blur, 0.0..=40.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Затемнение фона");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Сезонные украшения");
+        let mut decor = settings.decor.clone();
+        egui::ComboBox::from_id_salt("decor")
+            .selected_text(decor.clone())
+            .show_ui(ui, |ui| {
+                for name in ["Авто", "Без украшений"] {
+                    if ui.selectable_value(&mut decor, name.to_string(), name).clicked() {
+                        *changed = true;
+                    }
+                }
+            });
+        settings.decor = decor;
+    });
+}
+
+/// Плеер: буфер звука, ReplayGain, скорость и поведение по клику.
+fn section_player(
+    app: &mut App,
+    ui: &mut Ui,
+    palette: &Palette,
+    settings: &mut theme::Settings,
+    changed: &mut bool,
+) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Буфер звука, мс");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
+            .changed();
+    });
+    caption(
+        ui,
+        "меньше — отзывчивее, больше — устойчивее при нагрузке",
+        palette,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("ReplayGain");
+        let mut rg = app.config.rg.clone();
+        egui::ComboBox::from_id_salt("rg-mode")
+            .selected_text(rg_name(&rg))
+            .show_ui(ui, |ui| {
+                for (value, name) in [
+                    ("Off", "Выключен"),
+                    ("Track", "По треку"),
+                    ("Album", "По альбому"),
+                ] {
+                    if ui.selectable_value(&mut rg, value.to_string(), name).clicked() {
+                        *changed = true;
+                    }
+                }
+            });
+        if app.config.rg != rg {
+            app.config.rg = rg;
+            app.mark_dirty();
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Скорость");
+        if ui
+            .add(egui::Slider::new(&mut app.config.playback_speed, 0.5..=2.0).suffix("x"))
+            .drag_stopped()
+        {
+            app.restart_current();
+            app.mark_dirty();
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.click_plays, "Клик по строке запускает трек")
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
+            if let View::PlaylistDetail(id) = app.view {
+                app.pin_playlist_settings(id);
+            } else {
+                app.status = "откройте плейлист — настройки привязываются к нему".to_string();
+            }
+        }
+    });
+}
+
+/// Интерфейс: строки списка, панели и масштаб.
+fn section_interface(
+    ui: &mut Ui,
+    _palette: &Palette,
+    settings: &mut theme::Settings,
+    changed: &mut bool,
+) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Высота строки");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui.checkbox(&mut settings.show_covers, "Обложки в списке").changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.list_compact, "Компактный список")
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Размер шрифта списка");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.list_font, 11.0..=18.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Ширина навигации");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.sidebar_width, 160.0..=320.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Ширина карточки");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Масштаб интерфейса");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
+            .changed();
+    });
+}
+
+/// Источники: включение сервисов, ключи Spotify, допуск длительности и папка загрузок.
+fn section_library(
+    app: &mut App,
+    ui: &mut Ui,
+    palette: &Palette,
+    settings: &mut theme::Settings,
+    changed: &mut bool,
+) {
+    for (label, value) in [
+        ("Яндекс.Музыка", &mut settings.src_yandex),
+        ("yt-dlp (SoundCloud и видео)", &mut settings.src_ytdlp),
+        ("MusicBrainz", &mut settings.src_musicbrainz),
+        ("Deezer", &mut settings.src_deezer),
+        ("iTunes", &mut settings.src_itunes),
+    ] {
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            *changed |= ui.checkbox(value, label).changed();
+        });
+    }
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Spotify Client ID");
+        *changed |= ui
+            .add(egui::TextEdit::singleline(&mut settings.spotify_id).desired_width(px(220.0)))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Spotify Secret");
+        *changed |= ui
+            .add(
+                egui::TextEdit::singleline(&mut settings.spotify_secret)
+                    .password(true)
+                    .desired_width(px(220.0)),
+            )
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Допуск длительности, с");
+        *changed |= ui
+            .add(egui::Slider::new(&mut settings.duration_tolerance_s, 1..=30))
+            .changed();
+    });
+    caption(
+        ui,
+        "если скачанный трек длиннее или короче — он отклоняется",
+        palette,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label("Папка загрузок");
+        *changed |= ui
+            .add(
+                egui::TextEdit::singleline(&mut app.config.download_dir)
+                    .hint_text("по умолчанию папка Музыка/Musicol")
+                    .desired_width(px(240.0)),
+            )
+            .changed();
+    });
+}
+
+/// Система: поведение окна и трея, горячие клавиши и вход в аккаунты.
+fn section_system(
+    app: &mut App,
+    ui: &mut Ui,
+    palette: &Palette,
+    page: usize,
+    settings: &mut theme::Settings,
+    changed: &mut bool,
+) {
+    match page {
+        // Подстраница «Клавиши»: у каждого действия своё сочетание.
+        1 => {
+            let mut new_binding: Option<(String, String)> = None;
+            for (action, label) in crate::keys::ACTIONS {
+                let value = app
+                    .config
+                    .settings
+                    .hotkeys_bg
+                    .get(action)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        crate::keys::defaults()
+                            .get(action)
+                            .cloned()
+                            .unwrap_or_default()
+                    });
+                let mut text = value;
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.add_sized([px(170.0), px(20.0)], egui::Label::new(label));
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut text).desired_width(px(160.0)))
+                        .lost_focus()
+                    {
+                        new_binding = Some((action.to_string(), text.clone()));
+                    }
+                });
+            }
+            if let Some((action, text)) = new_binding {
+                app.set_hotkey(&action, &text);
+            }
+        }
+        // Подстраница «Аккаунты»: вход через браузер и токен вручную.
+        2 => {
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(
+                    egui::RichText::new(format!("Браузеры: {}", crate::browser_login::summary()))
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            });
+            ui.add_space(px(6.0));
+            for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
+                let saved = crate::cookies::has_token(engine);
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title));
+                    ui.label(
+                        egui::RichText::new(if saved { "вход сохранён" } else { "не сохранён" })
+                            .size(px(11.0))
+                            .color(if saved { palette.accent } else { palette.muted }),
+                    );
+                    if ui.button("Войти в браузере").clicked() {
+                        if engine == "yandex" {
+                            app.connect_yandex();
+                        } else if !crate::cookies::has_token(engine) {
+                            // SoundCloud: свой профиль Musicol, окно запоминается,
+                            // чтобы закрыть его после удачного чтения cookie.
+                            app.open_login_window(engine);
+                        } else {
+                            match crate::browser_login::open(
+                                crate::accounts::login_url(engine),
+                                engine,
+                            ) {
+                                Ok(name) => {
+                                    app.status =
+                                        format!("открыл {name}: войдите и вставьте токен ниже")
+                                }
+                                Err(error) => app.status = error,
+                            }
+                        }
+                    }
+                });
+                let mut field = app
+                    .config
+                    .settings
+                    .hotkeys_bg
+                    .get(&format!("token_{engine}"))
+                    .cloned()
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    if ui
+                        .add(
+                            egui::TextEdit::singleline(&mut field)
+                                .hint_text("вставьте токен или cookie")
+                                .password(true)
+                                .desired_width(px(220.0)),
+                        )
+                        .changed()
+                    {
+                        app.config
+                            .settings
+                            .hotkeys_bg
+                            .insert(format!("token_{engine}"), field.clone());
+                    }
+                    if ui.button("Сохранить").clicked() && !field.trim().is_empty() {
+                        let value = crate::accounts::extract_cookie(
+                            &field,
+                            crate::accounts::session_cookie_name(engine),
+                        );
+                        match crate::cookies::save_token(engine, &value) {
+                            Ok(()) => app.status = format!("{title}: токен сохранён"),
+                            Err(error) => app.status = error,
+                        }
+                        app.mark_dirty();
+                    }
+                    if ui.button("Прочитать из браузера").clicked() {
+                        let browser = crate::browser_login::preferred()
+                            .map(|browser| browser.name.to_string())
+                            .unwrap_or_else(|| "Chrome".to_string());
+                        match crate::cookies::read_engine_cookie_any(
+                            &browser,
+                            engine,
+                            crate::browser_login::DEBUG_PORT,
+                        ) {
+                            Ok(value) => match crate::cookies::save_token(engine, &value) {
+                                Ok(()) => {
+                                    app.status = format!("{title}: токен прочитан из {browser}");
+                                    app.close_login_window();
+                                }
+                                Err(error) => app.status = error,
+                            },
+                            Err(error) => app.status = error,
+                        }
+                    }
+                    if saved && ui.button("Забыть").clicked() {
+                        crate::cookies::forget_token(engine);
+                        app.status = format!("{title}: вход забыт");
+                    }
+                });
+            }
+        }
+        // Подстраница «Общие»: окно, трей, автозапуск и где лежат данные.
+        _ => {
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui.button("Показать дубликаты").clicked() {
+                    app.show_duplicates = true;
+                }
+                ui.label(
+                    egui::RichText::new("поиск одинаковых треков в разных папках")
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                *changed |= ui
+                    .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
+                    .changed();
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                *changed |= ui
+                    .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
+                    .changed();
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                *changed |= ui
+                    .checkbox(&mut settings.autostart, "Автозапуск с Windows")
+                    .changed();
+            });
+            ui.add_space(px(10.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(
+                    egui::RichText::new(format!("Данные: {}", crate::app::data_dir().display()))
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            });
+        }
     }
 }
 
@@ -2447,4 +2558,40 @@ fn ellipsize(text: &str, width: f32, size: f32) -> String {
 #[allow(dead_code)]
 pub fn pick_folder() -> Option<PathBuf> {
     rfd::FileDialog::new().pick_folder()
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn у_каждой_подстраницы_есть_слова_для_поиска() {
+        for (tab, pages) in SETTINGS_PAGES.iter().enumerate() {
+            assert_eq!(SETTINGS_KEYWORDS[tab].len(), pages.len());
+        }
+    }
+
+    #[test]
+    fn поиск_открывает_подстраницу_фона() {
+        assert_eq!(settings_target(1, 0, "градиент"), (0, 1));
+        assert_eq!(settings_target(4, 2, "размытие"), (0, 1));
+    }
+
+    #[test]
+    fn поиск_открывает_клавиши_и_аккаунты() {
+        assert_eq!(settings_target(0, 0, "клавиши"), (4, 1));
+        assert_eq!(settings_target(0, 0, "soundcloud"), (4, 2));
+    }
+
+    #[test]
+    fn устаревшие_номера_сбрасываются() {
+        assert_eq!(settings_target(9, 9, ""), (0, 0));
+        assert_eq!(settings_target(0, 1, ""), (0, 1));
+        assert_eq!(settings_target(4, 7, ""), (4, 0));
+    }
+
+    #[test]
+    fn посторонний_запрос_не_двигает_страницу() {
+        assert_eq!(settings_target(1, 0, "zzz"), (1, 0));
+    }
 }
