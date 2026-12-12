@@ -18,8 +18,8 @@ use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
 
-pub const VERSION: &str = "0.1r-1.1";
-pub const TITLE: &str = "Musicol v0.1r-1.1";
+pub const VERSION: &str = "0.1-1.2R";
+pub const TITLE: &str = "Musicol v0.1-1.2R";
 
 /// Всё, что Musicol помнит между запусками.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -401,7 +401,13 @@ pub fn load_config() -> Config {
             std::fs::read_to_string(backup).unwrap_or_default()
         }
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    match serde_json::from_str(&text) {
+        Ok(config) => config,
+        Err(error) => {
+            log_line(&format!("конфиг не прочитался ({error}), беру значения по умолчанию"));
+            Config::default()
+        }
+    }
 }
 
 /// Пишет конфиг через временный файл, чтобы обрыв не оставил половину.
@@ -561,6 +567,8 @@ pub struct App {
     /// Что качается сейчас и что уже закончилось.
     pub download_current: Option<String>,
     pub download_log: Vec<(String, bool)>,
+    /// Когда последний раз переоткрывали файл из-за настроек звука.
+    last_restart: Instant,
     /// Откуда взят каждый файл: путь → площадка.
     pub track_sources: HashMap<PathBuf, String>,
     /// Площадка текущей загрузки.
@@ -706,6 +714,7 @@ impl App {
             download_note: String::new(),
             download_current: None,
             download_log: Vec::new(),
+            last_restart: Instant::now(),
             track_sources: HashMap::new(),
             download_source: String::new(),
             download_thumbs: HashMap::new(),
@@ -1988,9 +1997,11 @@ impl App {
                     self.download_options = report.options;
                     let mut notes: Vec<&str> = Vec::new();
                     if report.soundcloud_failed {
-                        notes.push("SoundCloud не ответил");
+                        notes.push("SoundCloud не ответил — проверьте сеть");
                     }
-                    if report.yandex_failed {
+                    if report.yandex_missing {
+                        notes.push("Яндекс.Музыка: войдите в аккаунт");
+                    } else if report.yandex_failed {
                         notes.push("Яндекс.Музыка не ответила");
                     }
                     self.download_note = notes.join(", ");
@@ -2340,6 +2351,16 @@ impl App {
     pub fn set_eq_settings(&mut self, eq: crate::eq::EqSettings) {
         self.config.eq = eq;
         self.dirty = true;
+        self.restart_throttled();
+    }
+
+    /// Перезапускает текущий трек, но не чаще пяти раз в секунду: эквалайзер и
+    /// скорость слышны сразу, а файл не переоткрывается на каждый пиксель.
+    pub fn restart_throttled(&mut self) {
+        if self.last_restart.elapsed() < Duration::from_millis(180) {
+            return;
+        }
+        self.last_restart = Instant::now();
         self.restart_current();
     }
 

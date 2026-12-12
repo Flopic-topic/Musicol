@@ -159,8 +159,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .frame(egui::Frame::NONE)
         .resizable(true)
         .show_separator_line(false)
-        .default_size(px(settings.transport_height.max(138.0)))
-        .size_range(px(134.0)..=px(260.0))
+        .default_size(px(settings.transport_height.clamp(108.0, 120.0)))
+        .size_range(px(104.0)..=px(200.0))
         .show(ui, |ui| transport(app, ui, &palette));
     // Если под панелью осталась щель до края окна, закрашиваем её тем же цветом.
     let panel_bottom = bottom.response.rect.bottom();
@@ -2512,6 +2512,17 @@ fn section_library(
     }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        if icon_tip(ui, Glyph::Folder, px(16.0), false, palette, "Выбрать папку загрузок")
+            .clicked()
+        {
+            if let Some(folder) = rfd::FileDialog::new()
+                .set_title("Папка для скачанной музыки")
+                .pick_folder()
+            {
+                app.config.download_dir = folder.to_string_lossy().to_string();
+                app.mark_dirty();
+            }
+        }
         ui.label("Папка загрузок");
         *changed |= ui
             .add(
@@ -3212,6 +3223,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     for (name, bands) in all {
                         if ui.selectable_value(&mut preset, name.clone(), name).clicked() {
                             eq.bands = bands;
+                            eq.enabled = true;
                             apply = true;
                         }
                     }
@@ -3249,10 +3261,19 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     let slider = ui.add(
                         egui::Slider::new(&mut eq.bands[index], -12.0..=12.0).show_value(true),
                     );
-                    if slider.drag_stopped() {
+                    if slider.changed() {
+                        // Двинули полосу — эквалайзер включаем сам и слышим сразу.
+                        eq.enabled = true;
                         apply = true;
                     }
                 });
+            }
+            if !eq.enabled {
+                ui.label(
+                    egui::RichText::new("эквалайзер выключен — поставьте галочку «Включён»")
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
             }
             let _ = palette;
         });

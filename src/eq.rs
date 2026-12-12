@@ -10,7 +10,22 @@ pub struct EqSettings {
     /// Усиление до эквалайзера, дБ.
     pub preamp_db: f32,
     /// Усиление каждой полосы, дБ.
+    #[serde(default, deserialize_with = "bands_any")]
     pub bands: [f32; 10],
+}
+
+/// Старый конфиг мог хранить меньше десяти полос — добиваем нулями, а не теряем файл.
+fn bands_any<'de, D>(deserializer: D) -> Result<[f32; 10], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize;
+    let values: Vec<f32> = Vec::deserialize(deserializer)?;
+    let mut bands = [0.0f32; 10];
+    for (index, value) in values.into_iter().take(10).enumerate() {
+        bands[index] = value;
+    }
+    Ok(bands)
 }
 
 impl Default for EqSettings {
@@ -54,6 +69,7 @@ pub struct StoredPreset {
 pub struct TrackEq {
     pub track_id: i64,
     pub name: String,
+    #[serde(default, deserialize_with = "bands_any")]
     pub bands: [f32; 10],
 }
 

@@ -1578,6 +1578,8 @@ pub struct DownloadSearch {
     pub options: Vec<DownloadOption>,
     pub soundcloud_failed: bool,
     pub yandex_failed: bool,
+    /// Аккаунт Яндекс.Музыки не подключён.
+    pub yandex_missing: bool,
 }
 
 /// Яндекс.Музыка: треки по токену аккаунта, с обложками.
@@ -1645,6 +1647,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
             options: Vec::new(),
             soundcloud_failed: false,
             yandex_failed: false,
+            yandex_missing: false,
         };
     }
     let (sender, receiver) = channel();
@@ -1657,8 +1660,11 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
         std::thread::Builder::new()
             .name("musicol-search-yt".into())
             .spawn(move || {
-                let found = search_platform(&query, Platform::Youtube, limit);
-                let _ = sender.send((0usize, !found.is_empty(), found));
+                let Ok(found) = search_platform_result(&query, Platform::Youtube, limit) else {
+                    let _ = sender.send((0usize, false, Vec::new()));
+                    return;
+                };
+                let _ = sender.send((0usize, true, found));
             })
             .ok();
         running += 1;
@@ -1669,13 +1675,18 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
         std::thread::Builder::new()
             .name("musicol-search-sc".into())
             .spawn(move || {
-                let found = search_platform(&query, Platform::Soundcloud, limit);
-                let _ = sender.send((1usize, !found.is_empty(), found));
+                let Ok(found) = search_platform_result(&query, Platform::Soundcloud, limit) else {
+                    let _ = sender.send((1usize, false, Vec::new()));
+                    return;
+                };
+                let _ = sender.send((1usize, true, found));
             })
             .ok();
         running += 1;
     }
-    if let Some(token) = crate::cookies::load_token("yandex") {
+    let yandex_token = crate::cookies::load_token("yandex");
+    let yandex_missing = yandex_token.is_none();
+    if let Some(token) = yandex_token {
         let sender = sender.clone();
         let query = query.clone();
         std::thread::Builder::new()
@@ -1683,8 +1694,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
             .spawn(move || {
                 match yandex_search_options(&query, &token, limit) {
                     Ok(found) => {
-                        let ok = !found.is_empty();
-                        let _ = sender.send((2usize, ok, found));
+                        let _ = sender.send((2usize, true, found));
                     }
                     Err(error) => {
                         crate::app::log_line(&format!("поиск Яндекс.Музыки: {error}"));
@@ -1742,6 +1752,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
         options: youtube,
         soundcloud_failed,
         yandex_failed,
+        yandex_missing,
     }
 }
 
@@ -1791,13 +1802,20 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
 
 /// Ищет варианты на площадке через yt-dlp: один вызов, без скачивания.
 pub fn search_platform(query: &str, platform: Platform, limit: usize) -> Vec<DownloadOption> {
+    search_platform_result(query, platform, limit).unwrap_or_default()
+}
+
+/// То же, но с отличием «ничего не нашлось» от «площадка не ответила».
+pub fn search_platform_result(
+    query: &str,
+    platform: Platform,
+    limit: usize,
+) -> Result<Vec<DownloadOption>, String> {
     let query = query.trim();
     if query.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let Ok(ytdlp) = ensure_ytdlp() else {
-        return Vec::new();
-    };
+    let ytdlp = ensure_ytdlp()?;
     let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
     let output = hidden(&ytdlp)
         .args([
@@ -1810,17 +1828,12 @@ pub fn search_platform(query: &str, platform: Platform, limit: usize) -> Vec<Dow
             &target,
         ])
         .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
+    let output = output.map_err(|error| error.to_string())?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
-        crate::app::log_line(&format!(
-            "поиск на {}: {}",
-            platform.name(),
-            error.lines().last().unwrap_or("ошибка")
-        ));
-        return Vec::new();
+        let error = error.lines().last().unwrap_or("ошибка").to_string();
+        crate::app::log_line(&format!("поиск на {}: {error}", platform.name()));
+        return Err(error);
     }
     let found = serde_json::from_slice::<Value>(&output.stdout)
         .map(|json| parse_platform_json(&json, platform))
@@ -1830,7 +1843,7 @@ pub fn search_platform(query: &str, platform: Platform, limit: usize) -> Vec<Dow
         platform.name(),
         found.len()
     ));
-    found
+    Ok(found)
 }
 
 /// Разбирает ответ yt-dlp: в плоском списке есть адрес, название и длина.
@@ -2503,5 +2516,41 @@ mod tests {
         let found = lyrics_options_for(&query);
         println!("текстов: {}", found.len());
         assert!(!found.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod yandex_live_tests {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn live_yandex_download_search() {
+        crate::theme::apply(&crate::theme::Settings::default());
+        match crate::cookies::load_token("yandex") {
+            Some(token) => println!("токен длиной {}", token.len()),
+            None => {
+                println!("токена нет");
+                return;
+            }
+        }
+        let token = crate::cookies::load_token("yandex").unwrap();
+        let url = format!(
+            "https://api.music.yandex.net/search?text={}&type=track&page=0",
+            escape("radiohead creep")
+        );
+        match browser_get(&url, Some(&format!("OAuth {}", token.trim()))) {
+            Ok(body) => println!("ответ: {}", &body[..body.len().min(400)]),
+            Err(error) => println!("ответ: ошибка {error}"),
+        }
+        match yandex_search_options("radiohead creep", &token, 5) {
+            Ok(list) => {
+                println!("яндекс: вариантов {}", list.len());
+                for item in list.iter().take(3) {
+                    println!("{} — {} ({:.0} с)", item.uploader, item.title, item.duration_s);
+                }
+            }
+            Err(error) => println!("яндекс: ошибка {error}"),
+        }
     }
 }
