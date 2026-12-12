@@ -1156,7 +1156,13 @@ impl App {
             self.background_texture = None;
             if let Ok(bytes) = std::fs::read(path) {
                 if let Ok(image) = image::load_from_memory(&bytes) {
-                    let rgba = image.to_rgba8();
+                    let radius = self.config.settings.background_blur.max(0.0) as u32;
+                    let blurred = if radius > 0 {
+                        image::imageops::blur(&image, radius as f32 / 2.0)
+                    } else {
+                        image.to_rgba8()
+                    };
+                    let rgba = blurred;
                     let color = egui::ColorImage::from_rgba_unmultiplied(
                         [rgba.width() as usize, rgba.height() as usize],
                         rgba.as_raw(),
@@ -1254,6 +1260,24 @@ impl App {
         self.restart_current();
     }
 
+    /// Запоминает текущие скорость и полосы эквалайзера за плейлистом.
+    pub fn pin_playlist_settings(&mut self, playlist_id: i64) {
+        let speed = self.config.playback_speed;
+        let bands = self.config.eq.bands;
+        self.config
+            .settings
+            .playlist_speed
+            .retain(|(id, _)| *id != playlist_id);
+        self.config.settings.playlist_speed.push((playlist_id, speed));
+        self.config
+            .settings
+            .playlist_eq
+            .retain(|(id, _)| *id != playlist_id);
+        self.config.settings.playlist_eq.push((playlist_id, bands));
+        self.mark_dirty();
+        self.status = "скорость и эквалайзер закреплены за плейлистом".to_string();
+    }
+
     pub fn play_config(&self) -> PlaybackConfig {
         // Пресет, закреплённый за треком, важнее общего эквалайзера.
         let mut eq = self.config.eq.clone();
@@ -1266,6 +1290,24 @@ impl App {
                 .find(|preset| preset.track_id == id)
             {
                 eq.bands = preset.bands;
+            }
+        }
+        if let View::PlaylistDetail(playlist) = self.view {
+            if self.playing.is_some_and(|id| {
+                self.db
+                    .as_ref()
+                    .map(|db| db.playlist_tracks(playlist).contains(&id))
+                    .unwrap_or(false)
+            }) {
+                if let Some((_, preset)) = self
+                    .config
+                    .settings
+                    .playlist_eq
+                    .iter()
+                    .find(|(id, _)| *id == playlist)
+                {
+                    eq.bands = *preset;
+                }
             }
         }
         PlaybackConfig {

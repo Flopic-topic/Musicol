@@ -1148,6 +1148,13 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     });
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));
+                        ui.label("Размытие фона");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.background_blur, 0.0..=40.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
                         ui.label("Затемнение фона");
                         changed |= ui
                             .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
@@ -1170,6 +1177,17 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     });
                 }
                 6 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        if ui.button("Закрепить скорость и эквалайзер за плейлистом").clicked() {
+                            if let View::PlaylistDetail(id) = app.view {
+                                app.pin_playlist_settings(id);
+                            } else {
+                                app.status =
+                                    "откройте плейлист — настройки привязываются к нему".to_string();
+                            }
+                        }
+                    });
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));
                         ui.label(
