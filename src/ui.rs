@@ -397,7 +397,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     let ids: Vec<i64> = tracks.iter().map(|track| track.id).collect();
     let settings = theme::settings();
-    let row_height = px(settings.row_height.max(28.0));
+    let row_height = px(settings.row_height.max(28.0) * if settings.list_compact { 0.78 } else { 1.0 });
     let available = (ui.available_width() - px(24.0)).max(px(120.0));
     let layout = columns::layout(available, &settings.columns);
     let playlists = app.playlists_snapshot();
@@ -416,10 +416,10 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             for index in range {
                 let track = &tracks[index];
                 let key = crate::art::track_key(track.id);
-                if track.has_art {
+                if track.has_art && settings.show_covers {
                     art.ensure(&key, Some(&track.path));
                 }
-                let cover = art.get(&key);
+                let cover = if settings.show_covers { art.get(&key) } else { None };
                 let playing = playing_id == Some(track.id);
                 match track_row(
                     ui,
@@ -1075,6 +1075,14 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         changed |= ui
                             .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
                             .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui.checkbox(&mut settings.show_covers, "Обложки в списке").changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui.checkbox(&mut settings.list_compact, "Компактный список").changed();
                     });
                     ui.horizontal(|ui| {
                         ui.add_space(px(16.0));

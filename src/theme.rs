@@ -29,6 +29,10 @@ pub struct Settings {
     pub show_rg: bool,
     pub show_eq_button: bool,
     pub show_play_count: bool,
+    /// Обложки в списке треков.
+    pub show_covers: bool,
+    /// Компактный список: строки ниже, шрифт мельче.
+    pub list_compact: bool,
     pub show_path: bool,
     pub gradient_enabled: bool,
     pub gradient_color: String,
@@ -108,6 +112,8 @@ impl Default for Settings {
             show_rg: true,
             show_eq_button: true,
             show_play_count: true,
+            show_covers: true,
+            list_compact: false,
             show_path: false,
             gradient_enabled: true,
             gradient_color: "#1ED760".to_string(),
