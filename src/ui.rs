@@ -31,6 +31,7 @@ enum Glyph {
     Equalizer,
     Mini,
     Expand,
+    Disc,
     Note,
 }
 
@@ -588,15 +589,21 @@ fn folders_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
 fn albums_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     page_header(app, ui, palette);
-    let albums: Vec<(String, String, String, usize)> = app
+    let albums: Vec<(String, String, String, usize, Option<std::path::PathBuf>)> = app
         .albums
         .iter()
         .map(|album| {
+            let source = album
+                .track_ids
+                .first()
+                .and_then(|id| app.track_index.get(id))
+                .map(|track| track.path.clone());
             (
                 album.key.clone(),
                 album.title.clone(),
                 album.artist.clone(),
                 album.track_ids.len(),
+                source,
             )
         })
         .collect();
@@ -604,38 +611,80 @@ fn albums_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         empty_state(app, ui, palette);
         return;
     }
-    for (key, title, artist, count) in albums {
-        let height = px(40.0);
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
-        if response.hovered() {
-            ui.painter()
-                .rect_filled(rect.shrink2(Vec2::new(px(8.0), 0.0)), px(6.0), palette.card);
-        }
-        ui.painter().text(
-            Pos2::new(rect.left() + px(16.0), rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            title,
-            egui::FontId::proportional(px(14.0)),
-            palette.text,
-        );
-        ui.painter().text(
-            Pos2::new(rect.center().x, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            artist,
-            egui::FontId::proportional(px(12.0)),
-            palette.muted,
-        );
-        ui.painter().text(
-            Pos2::new(rect.right() - px(16.0), rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            format!("{count}"),
-            egui::FontId::proportional(px(12.0)),
-            palette.muted,
-        );
-        if response.clicked() {
-            app.view = View::AlbumDetail(key);
-        }
+
+    let tile = px(150.0);
+    let columns = ((ui.available_width() - px(24.0)) / (tile + px(12.0))).max(1.0) as usize;
+    let mut open: Option<String> = None;
+    let art = &mut app.art;
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(px(4.0));
+            for row in albums.chunks(columns) {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    for (key, title, artist, count, source) in row {
+                        ui.vertical(|ui| {
+                            let art_key = crate::art::album_key(key);
+                            if let Some(path) = source {
+                                art.ensure(&art_key, Some(path));
+                            }
+                            let (cover_rect, response) = ui.allocate_exact_size(
+                                Vec2::splat(tile),
+                                Sense::click(),
+                            );
+                            ui.painter().rect_filled(cover_rect, px(8.0), palette.card);
+                            if let Some(texture) = art.get(&art_key) {
+                                ui.painter().image(
+                                    texture.id(),
+                                    cover_rect,
+                                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                    Color32::WHITE,
+                                );
+                            } else {
+                                draw_glyph(
+                                    ui.painter(),
+                                    cover_rect.center(),
+                                    px(36.0),
+                                    Glyph::Disc,
+                                    palette.muted,
+                                );
+                            }
+                            if response.hovered() {
+                                ui.painter().rect_stroke(
+                                    cover_rect,
+                                    px(8.0),
+                                    Stroke::new(1.0, palette.accent),
+                                    StrokeKind::Inside,
+                                );
+                            }
+                            if response.clicked() {
+                                open = Some(key.clone());
+                            }
+                            ui.label(
+                                egui::RichText::new(ellipsize(title, tile, 12.0))
+                                    .size(px(12.0))
+                                    .color(palette.text),
+                            );
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{} · {count}",
+                                    ellipsize(artist, tile, 10.0)
+                                ))
+                                .size(px(10.0))
+                                .color(palette.muted),
+                            );
+                        });
+                        ui.add_space(px(12.0));
+                    }
+                });
+                ui.add_space(px(10.0));
+            }
+        });
+
+    if let Some(key) = open {
+        app.view = View::AlbumDetail(key);
     }
 }
 
@@ -1722,6 +1771,10 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::Disc => {
+            painter.circle_stroke(center, half * 0.95, stroke);
+            painter.circle_stroke(center, half * 0.3, Stroke::new(stroke.width * 0.7, color));
         }
         Glyph::Mini => {
             painter.rect_stroke(
