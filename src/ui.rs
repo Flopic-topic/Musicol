@@ -6,6 +6,7 @@ use egui::{Align, Color32, Layout, Pos2, Rect, Response, Sense, Stroke, StrokeKi
 
 use crate::app::{App, View};
 use crate::columns;
+use crate::eq;
 use crate::model::{format_duration, Track};
 use crate::theme::{self, px, Palette};
 
@@ -25,6 +26,7 @@ enum Glyph {
     Folder,
     Search,
     Settings,
+    Equalizer,
     Note,
 }
 
@@ -42,6 +44,14 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .exact_size(px(76.0))
         .show_inside(ui, |ui| transport(app, ui, &palette));
 
+    if app.view != View::Settings {
+        egui::Panel::right("musicol-right")
+            .frame(egui::Frame::NONE)
+            .exact_size(px(theme::settings().right_width.max(240.0)))
+            .resizable(false)
+            .show_inside(ui, |ui| right_panel(app, ui, &palette));
+    }
+
     egui::Panel::left("musicol-nav")
         .frame(egui::Frame::NONE)
         .exact_size(px(theme::settings().sidebar_width))
@@ -49,6 +59,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .show_inside(ui, |ui| sidebar(app, ui, &palette));
 
     egui::CentralPanel::no_frame().show_inside(ui, |ui| content(app, ui, &palette));
+
+    eq_window(app, ui, &palette);
 }
 
 fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -86,6 +98,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 } else {
                     View::Settings
                 };
+            }
+            if icon_button(ui, Glyph::Equalizer, px(18.0), app.show_eq, palette).clicked() {
+                app.show_eq = !app.show_eq;
             }
             if icon_button(ui, Glyph::Plus, px(18.0), false, palette).clicked() {
                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
@@ -201,13 +216,20 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let layout = columns::layout(available, &settings.columns);
 
     let mut play: Option<i64> = None;
+    let playing_id = app.playing;
+    let art = &mut app.art;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_rows(ui, row_height, tracks.len(), |ui, range| {
             for index in range {
                 let track = &tracks[index];
-                let playing = app.playing == Some(track.id);
-                if track_row(ui, track, &layout, row_height, playing, palette) {
+                let key = crate::art::track_key(track.id);
+                if track.has_art {
+                    art.ensure(&key, Some(&track.path));
+                }
+                let cover = art.get(&key);
+                let playing = playing_id == Some(track.id);
+                if track_row(ui, track, &layout, row_height, playing, cover, palette) {
                     play = Some(track.id);
                 }
             }
@@ -224,6 +246,7 @@ fn track_row(
     layout: &columns::Layout,
     row_height: f32,
     playing: bool,
+    cover: Option<&egui::TextureHandle>,
     palette: &Palette,
 ) -> bool {
     let width = ui.available_width();
@@ -246,8 +269,22 @@ fn track_row(
     let font = egui::FontId::proportional(px(13.0));
 
     if let Some(left) = layout.left_of("cover") {
-        let center = Pos2::new(rect.left() + left + px(16.0), rect.center().y);
-        draw_glyph(ui.painter(), center, px(14.0), Glyph::Note, palette.muted);
+        let side = (row_height * 0.62).clamp(px(16.0), px(38.0));
+        let cover_rect = Rect::from_center_size(
+            Pos2::new(rect.left() + left + side * 0.5 + px(2.0), rect.center().y),
+            Vec2::splat(side),
+        );
+        match cover {
+            Some(texture) => {
+                ui.painter().image(
+                    texture.id(),
+                    cover_rect,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+            }
+            None => draw_glyph(ui.painter(), cover_rect.center(), px(14.0), Glyph::Note, palette.muted),
+        }
     }
     for key in ["title", "artist", "album", "folder"] {
         let (Some(left), Some(width)) = (layout.left_of(key), layout.width_of(key)) else {
@@ -485,58 +522,367 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     page_header(app, ui, palette);
     let mut settings = theme::settings();
     let mut changed = false;
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        ui.add_space(px(8.0));
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            ui.label("Стиль");
-            let mut style = settings.style.clone();
-            egui::ComboBox::from_id_salt("style")
-                .selected_text(style.clone())
-                .show_ui(ui, |ui| {
-                    for name in ["Изумруд", "Полночь", "Графит", "Вишня", "Песок"] {
-                        if ui.selectable_value(&mut style, name.to_string(), name).clicked() {
-                            changed = true;
-                        }
-                    }
-                });
-            settings.style = style;
-        });
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            ui.label("Высота строки");
-            changed |= ui
-                .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
-                .changed();
-        });
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            ui.label("Буфер звука, мс");
-            changed |= ui
-                .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
-                .changed();
-        });
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            changed |= ui
-                .checkbox(&mut settings.start_in_tray, "Свёрнутым в трей при запуске")
-                .changed();
-        });
-        ui.add_space(px(12.0));
-        ui.horizontal(|ui| {
-            ui.add_space(px(16.0));
-            ui.label(
-                egui::RichText::new(format!("Файлы: {}", crate::app::data_dir().display()))
-                    .size(px(11.0))
-                    .color(palette.muted),
-            );
-        });
+
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        for (index, name) in ["Цвета", "Плеер", "Интерфейс", "Система"].iter().enumerate() {
+            let selected = app.settings_tab == index;
+            let text = egui::RichText::new(*name).color(if selected {
+                palette.accent
+            } else {
+                palette.muted
+            });
+            if ui.selectable_label(selected, text).clicked() {
+                app.settings_tab = index;
+            }
+        }
     });
+    ui.add_space(px(8.0));
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(px(4.0));
+            match app.settings_tab {
+                0 => {
+                    color_row(ui, "Акцент", &mut settings.accent, &mut changed);
+                    color_row(ui, "Фон", &mut settings.bg, &mut changed);
+                    color_row(ui, "Карточки", &mut settings.card, &mut changed);
+                    color_row(ui, "Текст", &mut settings.text, &mut changed);
+                    color_row(ui, "Второй план", &mut settings.muted, &mut changed);
+                }
+                1 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Буфер звука, мс");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("ReplayGain");
+                        let mut rg = app.config.rg.clone();
+                        egui::ComboBox::from_id_salt("rg-mode")
+                            .selected_text(rg_name(&rg))
+                            .show_ui(ui, |ui| {
+                                for (value, name) in [
+                                    ("Off", "Выключен"),
+                                    ("Track", "По треку"),
+                                    ("Album", "По альбому"),
+                                ] {
+                                    if ui.selectable_value(&mut rg, value.to_string(), name).clicked()
+                                    {
+                                        changed = true;
+                                    }
+                                }
+                            });
+                        if app.config.rg != rg {
+                            app.config.rg = rg;
+                            app.mark_dirty();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Скорость");
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut app.config.playback_speed, 0.5..=2.0)
+                                    .suffix("x"),
+                            )
+                            .drag_stopped()
+                        {
+                            app.restart_current();
+                            app.mark_dirty();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.click_plays, "Клик по строке запускает трек")
+                            .changed();
+                    });
+                }
+                2 => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Высота строки");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Размер шрифта списка");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.list_font, 11.0..=18.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Ширина навигации");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.sidebar_width, 160.0..=320.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Ширина карточки");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Масштаб интерфейса");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
+                            .changed();
+                    });
+                }
+                _ => {
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        changed |= ui
+                            .checkbox(&mut settings.autostart, "Автозапуск с Windows")
+                            .changed();
+                    });
+                    ui.add_space(px(10.0));
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Данные: {}",
+                                crate::app::data_dir().display()
+                            ))
+                            .size(px(11.0))
+                            .color(palette.muted),
+                        );
+                    });
+                }
+            }
+            ui.add_space(px(16.0));
+        });
+
     if changed {
         theme::apply(&settings);
         app.config.settings = settings;
         app.mark_dirty();
     }
+}
+
+fn color_row(ui: &mut Ui, label: &str, value: &mut String, changed: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.add_sized([px(110.0), px(20.0)], egui::Label::new(label));
+        *changed |= ui
+            .add(egui::TextEdit::singleline(value).desired_width(px(110.0)))
+            .changed();
+        let color = theme::parse_hex(value);
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(px(20.0)), Sense::hover());
+        ui.painter().rect_filled(rect, px(4.0), color);
+    });
+}
+
+fn rg_name(value: &str) -> &'static str {
+    match value {
+        "Track" => "По треку",
+        "Album" => "По альбому",
+        _ => "Выключен",
+    }
+}
+
+fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    ui.add_space(px(12.0));
+    let Some(track) = app.current_track().cloned() else {
+        ui.vertical_centered(|ui| {
+            ui.add_space(px(60.0));
+            ui.label(
+                egui::RichText::new("Трек не выбран")
+                    .size(px(13.0))
+                    .color(palette.muted),
+            );
+        });
+        return;
+    };
+
+    let key = crate::art::track_key(track.id);
+    if track.has_art {
+        app.art.ensure(&key, Some(&track.path));
+    }
+    let side = (ui.available_width() - px(32.0)).clamp(px(80.0), px(320.0));
+    let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), side), Sense::hover());
+    let cover_rect = Rect::from_center_size(area.center(), Vec2::splat(side));
+    ui.painter().rect_filled(cover_rect, px(10.0), palette.card);
+    if let Some(texture) = app.art.get(&key) {
+        ui.painter().image(
+            texture.id(),
+            cover_rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    } else {
+        draw_glyph(ui.painter(), cover_rect.center(), px(40.0), Glyph::Note, palette.muted);
+    }
+
+    ui.add_space(px(12.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.vertical(|ui| {
+            ui.set_max_width(ui.available_width() - px(30.0));
+            ui.label(
+                egui::RichText::new(&track.title)
+                    .size(px(16.0))
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.label(
+                egui::RichText::new(track.artist_or_unknown())
+                    .size(px(12.0))
+                    .color(palette.muted),
+            );
+            let mut line = track.album_or_unknown().to_string();
+            if let Some(year) = track.year {
+                line.push_str(&format!(" · {year}"));
+            }
+            ui.label(egui::RichText::new(line).size(px(11.0)).color(palette.muted));
+        });
+        ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+            let glyph = if track.favorite {
+                Glyph::HeartFilled
+            } else {
+                Glyph::Heart
+            };
+            if icon_button(ui, glyph, px(15.0), track.favorite, palette).clicked() {
+                app.toggle_favorite(track.id);
+            }
+            ui.add_space(px(12.0));
+        });
+    });
+
+    ui.add_space(px(10.0));
+    ui.separator();
+    ui.add_space(px(6.0));
+
+    let raw = track.lyrics.clone().unwrap_or_default();
+    if raw.trim().is_empty() {
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            ui.label(
+                egui::RichText::new("Текста пока нет")
+                    .size(px(12.0))
+                    .color(palette.muted),
+            );
+        });
+        return;
+    }
+    let doc = crate::lyrics::LyricsDoc::parse(&raw);
+    let current = doc.line_at(app.position_ms);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(px(4.0));
+            if doc.is_synced() {
+                for (index, (_, text)) in doc.synced.iter().enumerate() {
+                    let active = current == Some(index);
+                    lyric_line(ui, text, active, palette);
+                }
+            } else {
+                for text in doc.plain.lines() {
+                    lyric_line(ui, text, false, palette);
+                }
+            }
+        });
+}
+
+fn lyric_line(ui: &mut Ui, text: &str, active: bool, palette: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new(text)
+                .size(px(if active { 14.0 } else { 13.0 }))
+                .color(if active { palette.accent } else { palette.muted }),
+        );
+    });
+}
+
+fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if !app.show_eq {
+        return;
+    }
+    let mut open = app.show_eq;
+    let mut eq = app.config.eq.clone();
+    let mut apply = false;
+    let mut close_after = false;
+    egui::Window::new("Эквалайзер")
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .default_width(px(380.0))
+        .show(ui.ctx(), |ui| {
+            if ui.checkbox(&mut eq.enabled, "Включён").changed() {
+                apply = true;
+            }
+            ui.add_space(px(4.0));
+            let mut preset = eq::PRESETS
+                .iter()
+                .find(|preset| preset.bands == eq.bands)
+                .map(|preset| preset.name.to_string())
+                .unwrap_or_else(|| "Свои".to_string());
+            egui::ComboBox::from_id_salt("eq-preset")
+                .selected_text(preset.clone())
+                .show_ui(ui, |ui| {
+                    for item in eq::PRESETS {
+                        if ui
+                            .selectable_value(&mut preset, item.name.to_string(), item.name)
+                            .clicked()
+                        {
+                            eq.bands = item.bands;
+                            apply = true;
+                        }
+                    }
+                });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.label("Предусиление");
+                if ui
+                    .add(egui::Slider::new(&mut eq.preamp_db, -12.0..=12.0).suffix(" дБ"))
+                    .drag_stopped()
+                {
+                    apply = true;
+                }
+            });
+            ui.add_space(px(6.0));
+            for (index, label) in eq::BAND_LABELS.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_sized([px(40.0), px(18.0)], egui::Label::new(*label));
+                    let slider = ui.add(
+                        egui::Slider::new(&mut eq.bands[index], -12.0..=12.0).show_value(true),
+                    );
+                    if slider.drag_stopped() {
+                        apply = true;
+                    }
+                });
+            }
+            let _ = close_after;
+            let _ = palette;
+        });
+    if apply {
+        app.set_eq_settings(eq);
+    }
+    app.show_eq = open;
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -781,6 +1127,16 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
         Glyph::Settings => {
             painter.circle_stroke(center, half * 0.55, stroke);
             painter.circle_stroke(center, half * 0.95, Stroke::new(stroke.width * 0.6, color));
+        }
+        Glyph::Equalizer => {
+            for index in 0..4 {
+                let x = center.x - half + size * 0.28 * index as f32;
+                let top = center.y - half * (0.9 - 0.35 * (index as f32 % 2.0));
+                painter.line_segment(
+                    [Pos2::new(x, top), Pos2::new(x, center.y + half * 0.5)],
+                    stroke,
+                );
+            }
         }
         Glyph::Note => {
             painter.circle_filled(

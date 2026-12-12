@@ -450,6 +450,8 @@ pub struct App {
     saved_at: Instant,
     pub status: String,
     pub engine_error: Option<String>,
+    pub show_eq: bool,
+    pub settings_tab: usize,
 }
 
 impl App {
@@ -501,6 +503,8 @@ impl App {
             saved_at: Instant::now(),
             status: String::new(),
             engine_error: None,
+            show_eq: false,
+            settings_tab: 0,
         };
         app.reload();
         app.restore_queue();
@@ -754,6 +758,25 @@ impl App {
                 Vec::new()
             }
         }
+    }
+
+    pub fn current_track(&self) -> Option<&Track> {
+        self.playing.and_then(|id| self.track_index.get(&id))
+    }
+
+    /// Перезапускает текущий трек с той же позиции: так применяются настройки,
+    /// которые вшиты в источник звука (эквалайзер, ReplayGain).
+    pub fn restart_current(&mut self) {
+        if self.playing.is_some() {
+            let position = self.position_ms;
+            self.seek(position);
+        }
+    }
+
+    pub fn set_eq_settings(&mut self, eq: crate::eq::EqSettings) {
+        self.config.eq = eq;
+        self.dirty = true;
+        self.restart_current();
     }
 
     pub fn play_config(&self) -> PlaybackConfig {
