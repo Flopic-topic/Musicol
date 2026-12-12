@@ -231,7 +231,14 @@ pub fn read_chromium_cookie(
     host_suffix: &str,
     name: &str,
 ) -> Option<String> {
-    let key = chromium_key(profile)?;
+    let key = match chromium_key(profile) {
+        Some(key) => key,
+        None => {
+            crate::app::log_line("cookie: ключ из Local State не расшифровался");
+            return None;
+        }
+    };
+    crate::app::log_line(&format!("cookie: ключ AES {} байт", key.len()));
     let source = cookies_db(profile)?;
     let copy = crate::model::temp_sub("cookies").join("Cookies");
     std::fs::create_dir_all(copy.parent()?) .ok()?;
@@ -242,17 +249,33 @@ pub fn read_chromium_cookie(
         .prepare("SELECT host_key, name, encrypted_value FROM cookies")
         .ok()?;
     let mut rows = statement.query([]).ok()?;
+    let mut seen: Vec<String> = Vec::new();
     while let Ok(Some(row)) = rows.next() {
         let host: String = row.get(0).ok()?;
         let cookie_name: String = row.get(1).ok()?;
+        if host.ends_with(host_suffix) {
+            seen.push(cookie_name.clone());
+        }
         if !host.ends_with(host_suffix) || cookie_name != name {
             continue;
         }
         let encrypted: Vec<u8> = row.get(2).ok()?;
-        if let Some(value) = decrypt_cookie(&encrypted, &key) {
-            return Some(value);
+        match decrypt_cookie(&encrypted, &key) {
+            Some(value) => return Some(value),
+            None => {
+                crate::app::log_line(&format!(
+                    "cookie: {cookie_name} не расшифровалась ({} байт, префикс {:?})",
+                    encrypted.len(),
+                    String::from_utf8_lossy(&encrypted[..3.min(encrypted.len())])
+                ));
+            }
         }
     }
+    crate::app::log_line(&format!(
+        "cookie: для {host_suffix} найдено {} cookie: {:?}",
+        seen.len(),
+        seen.iter().take(12).collect::<Vec<_>>()
+    ));
     None
 }
 
