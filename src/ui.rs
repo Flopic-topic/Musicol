@@ -837,7 +837,6 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = app.show_eq;
     let mut eq = app.config.eq.clone();
     let mut apply = false;
-    let mut close_after = false;
     egui::Window::new("Эквалайзер")
         .open(&mut open)
         .resizable(false)
@@ -888,7 +887,6 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     }
                 });
             }
-            let _ = close_after;
             let _ = palette;
         });
     if apply {

@@ -201,6 +201,7 @@ pub fn spawn_scan(
     std::thread::Builder::new()
         .name("musicol-scan".into())
         .spawn(move || {
+            crate::app::mark_background_thread();
             let result = scan(request, &progress);
             let _ = tx.send(result);
         })

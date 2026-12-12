@@ -14,6 +14,7 @@ use crate::db::Db;
 use crate::library::{ScanProgress, ScanRequest, ScanResult};
 use crate::model::{QueueItem, RepeatMode, Track};
 use crate::net::{CoverCandidate, LyricsCandidate, Sources};
+use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
 
 pub const VERSION: &str = "0.2-1.0";
@@ -474,6 +475,9 @@ pub struct App {
     pub found: Option<SearchResults>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
     net_receiver: std::sync::mpsc::Receiver<NetEvent>,
+    pub system: Option<System>,
+    /// Окно спрятано в трей, а не закрыто.
+    pub hidden_to_tray: bool,
 }
 
 impl App {
@@ -532,6 +536,8 @@ impl App {
             found: None,
             net_sender,
             net_receiver,
+            system: None,
+            hidden_to_tray: false,
         };
         app.reload();
         app.restore_queue();
@@ -879,6 +885,90 @@ impl App {
         self.show_search = false;
     }
 
+    /// Создаёт связь с системой при первом кадре: нужен хэндл окна.
+    fn ensure_system(&mut self, frame: &eframe::Frame) {
+        if self.system.is_some() {
+            return;
+        }
+        let hwnd = frame.winit_window().and_then(|window| {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            match window.window_handle().ok()?.as_raw() {
+                RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as *mut std::ffi::c_void),
+                _ => None,
+            }
+        });
+        let system = System::start(hwnd);
+        log_line(&format!(
+            "система: трей {}, медиа-клавиши {}",
+            if system.tray_available() { "есть" } else { "нет" },
+            if system.media_available() { "есть" } else { "нет" }
+        ));
+        self.system = Some(system);
+    }
+
+    fn poll_system(&mut self, ctx: &egui::Context) {
+        let Some(system) = self.system.as_mut() else {
+            return;
+        };
+        for event in system.poll() {
+            match event {
+                SysEvent::Show | SysEvent::Raise => {
+                    self.hidden_to_tray = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                SysEvent::Quit => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                SysEvent::Toggle => self.toggle_pause(),
+                SysEvent::Play => {
+                    if !self.is_playing() {
+                        self.toggle_pause();
+                    }
+                }
+                SysEvent::Pause => {
+                    if self.is_playing() {
+                        self.toggle_pause();
+                    }
+                }
+                SysEvent::Next => self.next_track(),
+                SysEvent::Prev => self.prev_track(),
+                SysEvent::Stop => {
+                    if let Some(engine) = self.engine.as_mut() {
+                        engine.pause();
+                    }
+                }
+                SysEvent::SeekTo(ms) => self.seek(ms),
+                SysEvent::SeekBy(delta) => {
+                    let target = self.position_ms as i64 + delta;
+                    self.seek(target.max(0) as u64);
+                }
+            }
+            ctx.request_repaint();
+        }
+    }
+
+    fn update_system(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            return;
+        };
+        let playing = self.is_playing();
+        let position = self.position_ms;
+        let duration = self.duration_ms;
+        if let Some(system) = self.system.as_mut() {
+            system.update(NowPlaying {
+                track_id: track.id,
+                title: &track.title,
+                artist: track.artist_or_unknown(),
+                album: track.album_or_unknown(),
+                duration: Duration::from_millis(duration),
+                position: Duration::from_millis(position),
+                playing,
+                cover: Some(track.path.as_path()),
+            });
+        }
+    }
+
     fn poll_net(&mut self) {
         while let Ok(event) = self.net_receiver.try_recv() {
             match event {
@@ -1189,7 +1279,10 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.ensure_system(frame);
+        self.poll_system(ctx);
+        self.update_system();
         self.poll_scan();
         self.poll_engine();
         self.poll_net();
@@ -1201,6 +1294,14 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
+            // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden_to_tray = true;
+            self.save_now();
+        }
         crate::ui::draw(self, ui);
     }
 
@@ -1209,6 +1310,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(system) = self.system.as_mut() {
+            system.hide_tray();
+        }
         self.shutdown();
     }
 }
