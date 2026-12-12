@@ -483,6 +483,10 @@ enum NetEvent {
     Playlist(Vec<DownloadOption>),
     /// Плейлисты аккаунта, в которых лежит трек.
     PlaylistMatches(i64, Vec<String>),
+    /// Один трек дооформлен (или не получилось).
+    Repaired(usize, usize, Result<String, String>),
+    /// Дооформление закончилось: сколько треков прошло.
+    RepairFinished(usize),
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
@@ -537,6 +541,12 @@ pub struct App {
     pub download_platform: usize,
     pub download_options: Vec<DownloadOption>,
     pub download_searching: bool,
+    /// Сколько треков уже прошло дооформление и сколько всего намечено.
+    pub repair_done: usize,
+    pub repair_total: usize,
+    /// Дооформление идёт.
+    pub repairing: bool,
+    repair_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Результат поиска по плейлистам аккаунта.
     pub playlist_matches: Vec<String>,
     pub playlist_matches_done: bool,
@@ -641,6 +651,10 @@ impl App {
             download_platform: 0,
             download_options: Vec::new(),
             download_searching: false,
+            repair_done: 0,
+            repair_total: 0,
+            repairing: false,
+            repair_cancel: None,
             playlist_matches: Vec::new(),
             playlist_matches_done: false,
             playlist_matches_for: None,
@@ -1491,6 +1505,66 @@ impl App {
             .unwrap_or_else(|| data_dir().join("downloads"))
     }
 
+    /// Треки, которым есть что дооформить: нет автора или обложки.
+    pub fn tracks_needing_repair(&self, limit: usize) -> Vec<crate::model::Track> {
+        self.tracks
+            .iter()
+            .filter(|track| track.artist.trim().is_empty() || !track.has_art)
+            .take(limit)
+            .cloned()
+            .collect()
+    }
+
+    /// Дооформляет треки без обложки и автора: ищет сведения на площадках и пишет в теги.
+    pub fn start_repair(&mut self) {
+        if self.repairing {
+            return;
+        }
+        let needs = self.tracks_needing_repair(60);
+        if needs.is_empty() {
+            self.status = "всем трекам уже есть что показать".to_string();
+            return;
+        }
+        self.repairing = true;
+        self.repair_done = 0;
+        self.repair_total = needs.len();
+        self.status = format!("дооформляю треки: 0 из {}", needs.len());
+        log_line(&format!("дооформление: треков {}", needs.len()));
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.repair_cancel = Some(cancel.clone());
+        let sources = Sources::from_settings(&self.config.settings);
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-repair".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let total = needs.len();
+                let mut done = 0usize;
+                for track in needs.iter() {
+                    if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                        break;
+                    }
+                    let result = crate::net::repair_file(track, sources, Duration::from_secs(8));
+                    if let Err(error) = &result {
+                        log_line(&format!("дооформление «{}»: {error}", track.title));
+                    }
+                    done += 1;
+                    let _ = sender.send(NetEvent::Repaired(done, total, result));
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                let _ = sender.send(NetEvent::RepairFinished(done));
+            })
+            .ok();
+    }
+
+    /// Останавливает дооформление после текущего трека.
+    pub fn stop_repair(&mut self) {
+        if let Some(cancel) = self.repair_cancel.as_ref() {
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            self.status = "дооформление остановится после текущего трека".to_string();
+        }
+    }
+
     /// Ищет, в каких плейлистах аккаунта лежит играющий трек.
     pub fn find_in_playlists(&mut self) {
         let Some(track) = self.current_track().cloned() else {
@@ -1760,6 +1834,22 @@ impl App {
                         log_line(&format!("вход: {engine} не подключён: {error}"));
                     }
                 },
+                NetEvent::Repaired(done, total, result) => {
+                    self.repair_done = done;
+                    self.repair_total = total;
+                    self.status = match &result {
+                        Ok(what) => format!("дооформлено {done} из {total}: {what}"),
+                        Err(_) => format!("дооформлено {done} из {total}"),
+                    };
+                }
+                NetEvent::RepairFinished(done) => {
+                    self.repairing = false;
+                    self.repair_cancel = None;
+                    self.repair_done = done;
+                    self.status = format!("дооформление закончено: {done} треков");
+                    self.scan_library();
+                    log_line(&format!("дооформление: закончено, треков {done}"));
+                }
                 NetEvent::PlaylistMatches(id, playlists) => {
                     if self.playlist_matches_for == Some(id) {
                         self.playlist_matches = playlists;

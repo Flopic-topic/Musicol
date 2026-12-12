@@ -1737,6 +1737,32 @@ fn section_library(
             )
             .changed();
     });
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        let busy = app.repairing;
+        if ui
+            .add_enabled(!busy, egui::Button::new("Дооформить треки"))
+            .clicked()
+        {
+            app.start_repair();
+        }
+        if busy && ui.button("Остановить").clicked() {
+            app.stop_repair();
+        }
+    });
+    caption(
+        ui,
+        "для треков без обложки и автора: ищет сведения на площадках и пишет в теги",
+        palette,
+    );
+    if app.repairing || app.repair_done > 0 {
+        caption(
+            ui,
+            &format!("дооформлено {} из {}", app.repair_done, app.repair_total),
+            palette,
+        );
+    }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Папка загрузок");

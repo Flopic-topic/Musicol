@@ -1332,6 +1332,52 @@ pub struct DownloadOption {
     pub duration_s: f64,
 }
 
+/// Подтягивает к файлу название, автора, альбом и обложку с площадок и пишет их в теги.
+/// Возвращает короткое описание того, что удалось.
+pub fn repair_file(track: &Track, sources: Sources, budget: Duration) -> Result<String, String> {
+    let query = make_query(track);
+    if query.title.trim().is_empty() {
+        return Err("у файла нет названия — искать нечего".to_string());
+    }
+    let mut edit = crate::tags::TagEdit::default();
+    let mut what = Vec::new();
+
+    if let Some(candidate) = metadata_options_for(&query, sources, budget)
+        .into_iter()
+        .find(|candidate| {
+            !candidate.artist.trim().is_empty()
+                && (query.artist.trim().is_empty() || artist_matches(&candidate.artist, &query.artist))
+        })
+    {
+        if track.artist.trim().is_empty() && !candidate.artist.trim().is_empty() {
+            edit.artist = Some(candidate.artist.clone());
+            what.push(format!("автор «{}»", candidate.artist));
+        }
+        if track.album.trim().is_empty() && !candidate.album.trim().is_empty() {
+            edit.album = Some(candidate.album.clone());
+            what.push(format!("альбом «{}»", candidate.album));
+        }
+    }
+
+    if !track.has_art {
+        let covers = cover_options(&query, sources, 4);
+        for candidate in covers.iter().take(3) {
+            if let Some(bytes) = download_bytes(&candidate.url) {
+                if bytes.len() > 1024 {
+                    edit.cover = Some(bytes);
+                    what.push(format!("обложка ({})", candidate.source));
+                    break;
+                }
+            }
+        }
+    }
+
+    if what.is_empty() {
+        return Err("ничего нового не нашлось".to_string());
+    }
+    crate::tags::write_tags(&track.path, &edit).map(|_| what.join(", ")).map_err(|error| error)
+}
+
 /// Почему-то найденный трек так назван: убираем канал и служебные хвосты.
 pub fn clean_channel(value: &str) -> String {
     let mut text = value.trim().to_string();
@@ -1942,6 +1988,25 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].title, "Второй");
         assert_eq!(found[0].platform.name(), "SoundCloud");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_repair_file() {
+        let dir = crate::model::temp_sub("tests/repair");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("creep.wav");
+        let _ = std::fs::remove_file(&path);
+        crate::audio::tests::write_sine(&path, 1.0);
+        let mut item = track("Radiohead", "Creep", "creep.wav");
+        item.path = path.clone();
+        let sources = Sources::from_settings(&Settings::default());
+        let result = repair_file(&item, sources, Duration::from_secs(8));
+        println!("дооформление: {result:?}");
+        assert!(result.is_ok(), "должно что-то найтись");
+        let meta = crate::library::read_meta(&path).expect("метаданные");
+        println!("после: «{}» / {}, обложка {}", meta.title, meta.artist, meta.has_art);
+        assert!(meta.has_art, "обложка должна записаться");
     }
 
     #[test]
