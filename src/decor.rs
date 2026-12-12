@@ -169,54 +169,99 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 }
 
 /// Плавные волны: изогнутые ленты, которые пересекаются и тают к краям.
-pub fn waves(painter: &Painter, rect: Rect, accent: Color32, layers: u32, strength: f32) {
-    // Уровень, амплитуда, частота, наклон, сдвиг, прозрачность, толщина.
+/// Поле волн: считается в четверти разрешения с гауссовым профилем ленты
+/// и размывается, поэтому на экране нет ступенек и мешанины линий.
+pub fn waves_image(
+    width: u32,
+    height: u32,
+    accent: Color32,
+    strength: f32,
+    smooth: u32,
+) -> egui::ColorImage {
+    let scale = 3u32;
+    let w = (width / scale).max(48);
+    let h = (height / scale).max(48);
+    let mut field = vec![0f32; (w * h) as usize];
+
     let ribbons = [
-        (0.30, 0.10, 0.45, -0.18, 0.0, 22u8, 0.014),
-        (0.40, 0.13, 0.70, 0.22, 1.1, 26, 0.020),
-        (0.50, 0.09, 0.52, -0.24, 2.2, 30, 0.016),
-        (0.58, 0.14, 0.85, 0.18, 3.5, 26, 0.024),
-        (0.68, 0.11, 0.60, -0.14, 4.4, 34, 0.018),
-        (0.78, 0.15, 0.90, 0.26, 5.1, 32, 0.028),
-        (0.90, 0.10, 0.55, -0.20, 6.2, 40, 0.020),
+        (0.30f32, 0.10f32, 0.45f32, -0.18f32, 0.0f32, 26f32, 0.014f32),
+        (0.40, 0.13, 0.70, 0.22, 1.1, 30.0, 0.020),
+        (0.50, 0.09, 0.52, -0.24, 2.2, 34.0, 0.016),
+        (0.58, 0.14, 0.85, 0.18, 3.5, 30.0, 0.024),
+        (0.68, 0.11, 0.60, -0.14, 4.4, 38.0, 0.018),
+        (0.78, 0.15, 0.90, 0.26, 5.1, 36.0, 0.028),
+        (0.90, 0.10, 0.55, -0.20, 6.2, 44.0, 0.020),
     ];
-    const STEPS: usize = 120;
-    let layers = layers.clamp(1, 12);
 
     for (level, amplitude, frequency, slope, phase, alpha, thin) in ribbons {
-        let base_y = rect.top() + rect.height() * level;
-        let amplitude = rect.height() * amplitude;
-        let thickness = rect.height() * thin;
-        // Рисуем от широкого слабого слоя к узкому яркому — край получается мягким.
-        for layer in (0..layers).rev() {
-            let spread = 1.0 + layer as f32 * 0.75;
-            let weight = 1.0 / (1.0 + layer as f32 * 1.15);
-            let mut mesh = egui::Mesh::default();
-            for step in 0..=STEPS {
-                let position = step as f32 / STEPS as f32;
-                let x = rect.left() + rect.width() * position;
-                let wave = (position * std::f32::consts::TAU * frequency + phase).sin()
-                    + (position * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin()
-                        * 0.35;
-                let y = base_y
-                    + wave * amplitude
-                    + (position - 0.5) * rect.height() * slope;
-                let taper = (std::f32::consts::PI * position).sin().max(0.04).powf(0.7);
-                let half = thickness * spread * taper;
-                let daylight = 0.35 + 0.65 * level;
-                let amount = alpha as f32 / 255.0 * daylight * weight * strength / layers as f32 * 2.2;
-                let color = accent.linear_multiply(amount.clamp(0.0, 1.0));
-                mesh.colored_vertex(egui::pos2(x, y - half), color);
-                mesh.colored_vertex(egui::pos2(x, y + half), color);
+        for x in 0..w {
+            let t = x as f32 / w as f32;
+            let wave = (t * std::f32::consts::TAU * frequency + phase).sin()
+                + (t * std::f32::consts::TAU * frequency * 2.3 + phase * 1.7).sin() * 0.35;
+            let center = (level + slope * (t - 0.5) + wave * amplitude) * h as f32;
+            let taper = (std::f32::consts::PI * t).sin().max(0.05).powf(0.7);
+            let thickness = (thin * taper * h as f32).max(1.0);
+            let daylight = 0.35 + 0.65 * level;
+            let amount = alpha * daylight * strength;
+            let from = (center - thickness * 3.0).max(0.0) as u32;
+            let to = ((center + thickness * 3.0) as i32).clamp(0, h as i32 - 1) as u32;
+            for y in from..=to {
+                let distance = (y as f32 - center) / thickness;
+                field[(y * w + x) as usize] += amount * (-distance * distance * 0.9).exp();
             }
-            for step in 0..STEPS {
-                let index = step as u32 * 2;
-                mesh.add_triangle(index, index + 1, index + 2);
-                mesh.add_triangle(index + 1, index + 2, index + 3);
-            }
-            painter.add(egui::Shape::mesh(mesh));
         }
     }
+
+    // Размытие: два прохода по горизонтали и вертикали, радиус от «сглаживания».
+    let radius = 1 + smooth.min(100) / 45;
+    for _ in 0..2 {
+        field = blur_axis(&field, w, h, radius as i32, true);
+        field = blur_axis(&field, w, h, radius as i32, false);
+    }
+
+    let mut pixels = Vec::with_capacity((w * h) as usize);
+    for value in field {
+        let alpha = value.clamp(0.0, 255.0) as u8;
+        pixels.push(egui::Color32::from_rgba_unmultiplied(
+            accent.r(),
+            accent.g(),
+            accent.b(),
+            alpha,
+        ));
+    }
+    egui::ColorImage {
+        size: [w as usize, h as usize],
+        pixels,
+        source_size: egui::vec2(w as f32, h as f32),
+    }
+}
+
+/// Размытие по одной оси: простой бегущей суммой, без весов.
+fn blur_axis(field: &[f32], w: u32, h: u32, radius: i32, horizontal: bool) -> Vec<f32> {
+    let mut out = vec![0f32; field.len()];
+    let (outer, inner) = if horizontal { (h, w) } else { (w, h) };
+    for a in 0..outer {
+        for b in 0..inner {
+            let mut sum = 0f32;
+            let mut count = 0f32;
+            for offset in -radius..=radius {
+                let position = b as i32 + offset;
+                if position < 0 || position >= inner as i32 {
+                    continue;
+                }
+                let index = if horizontal {
+                    a * w + position as u32
+                } else {
+                    position as u32 * w + a
+                };
+                sum += field[index as usize];
+                count += 1.0;
+            }
+            let index = if horizontal { a * w + b } else { b * w + a };
+            out[index as usize] = sum / count.max(1.0);
+        }
+    }
+    out
 }
 
 /// Слабое изумрудное свечение у самого низа окна.

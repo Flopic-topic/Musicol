@@ -578,6 +578,8 @@ pub struct App {
     similar_id: Option<i64>,
     login_child: Option<std::process::Child>,
     pub key_watcher: Option<Watcher>,
+    waves_key: String,
+    waves_texture: Option<egui::TextureHandle>,
     background_path: Option<String>,
     /// С каким размытием построена текущая текстура фона.
     background_blur: f32,
@@ -689,6 +691,8 @@ impl App {
             similar_id: None,
             login_child: None,
             key_watcher: None,
+            waves_key: String::new(),
+            waves_texture: None,
             background_path: None,
             background_blur: -1.0,
             background_texture: None,
@@ -1947,6 +1951,36 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Текстура волн: пересобирается только при смене размера или настроек.
+    pub fn waves_texture(
+        &mut self,
+        ctx: &egui::Context,
+        size: [u32; 2],
+        settings: &theme::Settings,
+        palette: &theme::Palette,
+    ) -> Option<egui::TextureId> {
+        let key = format!(
+            "{}x{}:{}:{}:{}",
+            size[0], size[1], settings.waves_strength, settings.waves_smooth, settings.accent
+        );
+        if self.waves_key != key {
+            let image = crate::decor::waves_image(
+                size[0],
+                size[1],
+                palette.accent,
+                settings.waves_strength as f32 / 100.0,
+                settings.waves_smooth as u32,
+            );
+            self.waves_texture = Some(ctx.load_texture(
+                "musicol-waves",
+                image,
+                egui::TextureOptions::LINEAR,
+            ));
+            self.waves_key = key;
+        }
+        self.waves_texture.as_ref().map(|texture| texture.id())
     }
 
     /// Текстура фоновой картинки: читается один раз на путь.

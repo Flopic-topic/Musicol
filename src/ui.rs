@@ -93,14 +93,16 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                 settings.gradient_diagonal,
             );
             if settings.waves_enabled {
-                let layers = 1 + (settings.waves_smooth.min(100) as u32) / 20;
-                decor::waves(
-                    ui.painter(),
-                    area,
-                    palette.accent,
-                    layers,
-                    settings.waves_strength.min(200) as f32 / 100.0,
-                );
+                let size = [area.width().max(1.0) as u32, area.height().max(1.0) as u32];
+                let texture = app.waves_texture(ui.ctx(), size, &settings, &palette);
+                if let Some(texture) = texture {
+                    ui.painter().image(
+                        texture,
+                        area,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
             }
             if settings.glow_enabled {
                 decor::glow_bottom(ui.painter(), area, palette.accent);
@@ -423,11 +425,16 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 );
             }
             if !app.status.is_empty() {
-                ui.label(
-                    egui::RichText::new(ellipsize(&app.status, px(260.0), 11.0))
-                        .size(px(11.0))
-                        .color(palette.muted),
-                );
+                // Статус показываем, только если он не наезжает на поиск.
+                let room = ui.available_width();
+                if room > px(150.0) {
+                    let width = (room - px(24.0)).min(px(260.0));
+                    ui.label(
+                        egui::RichText::new(ellipsize(&app.status, width, 11.0))
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                }
             }
         });
     });
@@ -765,12 +772,12 @@ fn track_row(
 ) -> Option<TrackAction> {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click());
+    let card = rect.shrink2(Vec2::new(px(6.0), px(3.0)));
     let hover = ui.ctx().animate_bool_with_time(
         egui::Id::new(("row-hover", track.id)),
         response.hovered(),
         0.15,
     );
-    let card = rect.shrink2(Vec2::new(px(6.0), px(3.0)));
     if playing {
         ui.painter()
             .rect_filled(card, px(16.0), palette.accent.gamma_multiply(0.16));
@@ -793,10 +800,11 @@ fn track_row(
     let font = egui::FontId::proportional(px(13.0));
 
     if let Some(left) = layout.left_of("cover") {
-        let side = (row_height * 0.66).clamp(px(18.0), px(40.0));
-        let column = layout.width_of("cover").unwrap_or(side);
+        let _ = left;
+        let side = (row_height * 0.52).clamp(px(16.0), px(28.0));
+        // Превью стоит внутри карточки с отступом и ровно по её центру по высоте.
         let cover_rect = Rect::from_center_size(
-            Pos2::new(rect.left() + left + column * 0.5, rect.center().y),
+            Pos2::new(card.left() + px(9.0) + side * 0.5, card.center().y),
             Vec2::splat(side),
         );
         match cover {
@@ -2464,7 +2472,10 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
     );
     let radius = px(theme::settings().panel_radius).max(0.0);
     panel_card_padded(ui, palette, radius, px(10.0), px(18.0), false, 70, 14, |ui| {
-        right_panel_body(app, ui, palette)
+        egui::ScrollArea::vertical()
+            .id_salt("right-panel-scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| right_panel_body(app, ui, palette));
     });
 }
 
