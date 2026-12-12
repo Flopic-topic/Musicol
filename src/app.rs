@@ -484,6 +484,8 @@ pub struct App {
     pub download_status: String,
     pub downloading: bool,
     pub key_watcher: Option<Watcher>,
+    background_path: Option<String>,
+    background_texture: Option<egui::TextureHandle>,
     pub system: Option<System>,
     /// Окно спрятано в трей, а не закрыто.
     pub hidden_to_tray: bool,
@@ -552,6 +554,8 @@ impl App {
             download_status: String::new(),
             downloading: false,
             key_watcher: None,
+            background_path: None,
+            background_texture: None,
             system: None,
             hidden_to_tray: false,
         };
@@ -1139,6 +1143,49 @@ impl App {
         }
     }
 
+    /// Текстура фоновой картинки: читается один раз на путь.
+    pub fn background_texture(
+        &mut self,
+        ctx: &egui::Context,
+        path: &str,
+    ) -> Option<&egui::TextureHandle> {
+        if self.background_path.as_deref() != Some(path) {
+            self.background_path = Some(path.to_string());
+            self.background_texture = None;
+            if let Ok(bytes) = std::fs::read(path) {
+                if let Ok(image) = image::load_from_memory(&bytes) {
+                    let rgba = image.to_rgba8();
+                    let color = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    self.background_texture = Some(ctx.load_texture(
+                        "musicol-background",
+                        color,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+            }
+        }
+        self.background_texture.as_ref()
+    }
+
+    /// Привязывает текущий пресет эквалайзера к треку.
+    pub fn pin_eq_to_track(&mut self, track_id: i64, name: &str) {
+        let bands = self.config.eq.bands;
+        self.config
+            .settings
+            .track_eq
+            .retain(|preset| preset.track_id != track_id);
+        self.config.settings.track_eq.push(crate::eq::TrackEq {
+            track_id,
+            name: name.to_string(),
+            bands,
+        });
+        self.mark_dirty();
+        self.restart_current();
+    }
+
     /// Группы дублей: по названию и исполнителю, с путями для показа.
     pub fn duplicate_groups(&self) -> Vec<Vec<(String, String)>> {
         find_duplicates(&self.tracks)
@@ -1177,8 +1224,21 @@ impl App {
     }
 
     pub fn play_config(&self) -> PlaybackConfig {
+        // Пресет, закреплённый за треком, важнее общего эквалайзера.
+        let mut eq = self.config.eq.clone();
+        if let Some(id) = self.playing {
+            if let Some(preset) = self
+                .config
+                .settings
+                .track_eq
+                .iter()
+                .find(|preset| preset.track_id == id)
+            {
+                eq.bands = preset.bands;
+            }
+        }
         PlaybackConfig {
-            eq: self.config.eq.clone(),
+            eq,
             rg: self.config.rg_mode(),
             speed: self.config.playback_speed,
             rate: 1.0,

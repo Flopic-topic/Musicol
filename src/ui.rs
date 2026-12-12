@@ -39,7 +39,9 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     let palette = theme::palette();
     let settings = theme::settings();
     let area = ui.max_rect();
-    if settings.gradient_enabled {
+    if !settings.background_image.trim().is_empty() {
+        draw_background_image(app, ui, &settings, &palette);
+    } else if settings.gradient_enabled {
         let top = theme::parse_hex(&settings.gradient_color);
         decor::vertical_gradient(ui.painter(), area, palette.bg, top, 28);
     } else {
@@ -162,6 +164,37 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
     );
     if slider.changed() {
         app.seek((position * 1000.0) as u64);
+    }
+}
+
+/// Картинка фона с затемнением: держим одну текстуру и перечитываем по пути.
+fn draw_background_image(app: &mut App, ui: &mut Ui, settings: &theme::Settings, palette: &Palette) {
+    let path = settings.background_image.trim().to_string();
+    let texture = app.background_texture(ui.ctx(), &path);
+    let area = ui.max_rect();
+    match texture {
+        Some(texture) => {
+            let size = texture.size_vec2();
+            let scale = (area.width() / size.x).max(area.height() / size.y);
+            let drawn = Rect::from_center_size(area.center(), size * scale);
+            ui.painter().image(
+                texture.id(),
+                drawn,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            ui.painter().rect_filled(area, 0.0, palette.bg);
+        }
+    }
+    let dim = (settings.background_dim / 100.0).clamp(0.0, 0.95);
+    if dim > 0.0 {
+        ui.painter().rect_filled(
+            area,
+            0.0,
+            Color32::from_rgba_unmultiplied(0, 0, 0, (dim * 255.0) as u8),
+        );
     }
 }
 
@@ -1036,6 +1069,29 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.label("Прозрачность панелей");
                         changed |= ui
                             .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
+                            .changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        if ui.button("Выбрать картинку фона").clicked() {
+                            if let Some(file) = rfd::FileDialog::new()
+                                .add_filter("картинки", &["png", "jpg", "jpeg", "webp", "bmp"])
+                                .pick_file()
+                            {
+                                settings.background_image = file.to_string_lossy().to_string();
+                                changed = true;
+                            }
+                        }
+                        if !settings.background_image.is_empty() && ui.button("Убрать").clicked() {
+                            settings.background_image.clear();
+                            changed = true;
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(px(16.0));
+                        ui.label("Затемнение фона");
+                        changed |= ui
+                            .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
                             .changed();
                     });
                     ui.horizontal(|ui| {
