@@ -76,11 +76,22 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     let area = ui.max_rect();
     if !settings.background_image.trim().is_empty() {
         draw_background_image(app, ui, &settings, &palette);
-    } else if settings.gradient_enabled {
-        let top = theme::parse_hex(&settings.gradient_color);
-        decor::vertical_gradient_dir(ui.painter(), area, palette.bg, top, settings.gradient_diagonal);
     } else {
         ui.painter().rect_filled(area, 0.0, palette.bg);
+        if settings.gradient_enabled {
+            // Не яркая заливка, а мягкое свечение снизу.
+            let glow = palette
+                .bg
+                .lerp_to_gamma(palette.accent, (settings.gradient_strength * 0.55).clamp(0.0, 1.0));
+            decor::vertical_gradient_dir(
+                ui.painter(),
+                area,
+                palette.bg,
+                glow,
+                settings.gradient_diagonal,
+            );
+            decor::waves(ui.painter(), area, palette.accent, ui.ctx().input(|input| input.time));
+        }
     }
     let time = ui.ctx().input(|input| input.time);
     let (month, day) = theme::today_month_day();
@@ -100,8 +111,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .frame(egui::Frame::NONE)
         .resizable(true)
         .show_separator_line(false)
-        .default_size(px(settings.transport_height))
-        .size_range(px(56.0)..=px(220.0))
+        .default_size(px(settings.transport_height.max(122.0)))
+        .size_range(px(118.0)..=px(220.0))
         .show(ui, |ui| transport(app, ui, &palette));
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
@@ -114,8 +125,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                 .frame(egui::Frame::NONE)
             .resizable(true)
             .show_separator_line(false)
-            .default_size(px(settings.right_width.max(220.0)))
-            .size_range(px(200.0)..=px(520.0))
+            .default_size(px(settings.right_width.max(400.0)))
+            .size_range(px(300.0)..=px(560.0))
             .show(ui, |ui| right_panel(app, ui, &palette));
         let right_width = right.response.rect.width() / theme::zoom().max(0.1);
         if (right_width - settings.right_width).abs() > 1.0 {
@@ -126,7 +137,16 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     if app.view != View::Settings {
         let left = egui::Panel::left("musicol-nav")
-            .frame(egui::Frame::NONE)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::translucent(10, 18, 16, 235))
+                    .inner_margin(egui::Margin {
+                        left: px(10.0) as i8,
+                        right: px(10.0) as i8,
+                        top: px(6.0) as i8,
+                        bottom: px(6.0) as i8,
+                    }),
+            )
             .resizable(true)
             .show_separator_line(false)
             .default_size(px(settings.sidebar_width))
@@ -298,13 +318,34 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         );
         ui.add_space(px(16.0));
 
-        let width = px(280.0);
-        ui.allocate_ui(Vec2::new(width, px(32.0)), |ui| {
-            let field = egui::TextEdit::singleline(&mut app.search)
-                .hint_text("Поиск по названию, исполнителю, альбому")
-                .desired_width(width);
-            ui.add(field);
-        });
+        let width = px(360.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(34.0)), Sense::hover());
+        ui.painter()
+            .rect_filled(rect, px(17.0), theme::translucent(255, 255, 255, 14));
+        ui.painter().rect_stroke(
+            rect,
+            px(17.0),
+            egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 18)),
+            egui::StrokeKind::Inside,
+        );
+        draw_glyph(
+            ui.painter(),
+            Pos2::new(rect.left() + px(17.0), rect.center().y),
+            px(13.0),
+            Glyph::Search,
+            palette.muted,
+        );
+        let field_rect = Rect::from_min_max(
+            Pos2::new(rect.left() + px(32.0), rect.top() + px(6.0)),
+            Pos2::new(rect.right() - px(14.0), rect.bottom() - px(6.0)),
+        );
+        let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field_rect));
+        field_ui.add(
+            egui::TextEdit::singleline(&mut app.search)
+                .hint_text("Поиск по названию, исполнителю, альбому…")
+                .background_color(Color32::TRANSPARENT)
+                .desired_width(field_rect.width()),
+        );
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(16.0));
@@ -476,13 +517,22 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
         0.12,
     );
     let background = if active {
-        palette.card
+        theme::translucent(255, 255, 255, 14)
     } else if hover > 0.01 {
-        palette.card.gamma_multiply(0.6 * hover)
+        theme::translucent(255, 255, 255, (10.0 * hover) as u8)
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect.shrink2(Vec2::new(px(8.0), 0.0)), px(8.0), background);
+    let pill = rect.shrink2(Vec2::new(px(2.0), px(3.0)));
+    ui.painter().rect_filled(pill, px(12.0), background);
+    if active {
+        // Тонкая зелёная линия по левому краю активного пункта.
+        let line = Rect::from_min_size(
+            Pos2::new(pill.left() + px(1.0), pill.top() + px(9.0)),
+            Vec2::new(px(3.0), pill.height() - px(18.0)),
+        );
+        ui.painter().rect_filled(line, px(2.0), palette.accent);
+    }
     let color = if active { palette.accent } else { palette.text };
     let icon_center = Pos2::new(rect.left() + px(26.0), rect.center().y);
     draw_glyph(ui.painter(), icon_center, px(16.0), glyph, color);
@@ -681,19 +731,24 @@ fn track_row(
     let hover = ui.ctx().animate_bool_with_time(
         egui::Id::new(("row-hover", track.id)),
         response.hovered(),
-        0.12,
+        0.15,
     );
+    let card = rect.shrink2(Vec2::new(px(6.0), px(2.0)));
     if playing {
-        ui.painter().rect_filled(
-            rect.shrink2(Vec2::new(px(8.0), 0.0)),
-            px(6.0),
-            palette.card,
+        ui.painter()
+            .rect_filled(card, px(14.0), palette.accent.gamma_multiply(0.16));
+        ui.painter().rect_stroke(
+            card,
+            px(14.0),
+            egui::Stroke::new(1.0, palette.accent.gamma_multiply(0.5)),
+            egui::StrokeKind::Inside,
         );
-    } else if hover > 0.01 {
+    } else {
+        let base = 0.06 + 0.12 * hover;
         ui.painter().rect_filled(
-            rect.shrink2(Vec2::new(px(8.0), 0.0)),
-            px(6.0),
-            palette.card.gamma_multiply(0.55 * hover),
+            card,
+            px(14.0),
+            theme::translucent(255, 255, 255, (base * 255.0) as u8),
         );
     }
 
@@ -2186,7 +2241,94 @@ fn rg_name(value: &str) -> &'static str {
     }
 }
 
+/// Главная кнопка плеера: круг с зелёной обводкой и значком внутри.
+fn play_button(ui: &mut Ui, playing: bool, palette: &Palette) -> Response {
+    let side = px(44.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(egui::Id::new("play-button"), response.hovered(), 0.15);
+    let center = rect.center();
+    ui.painter()
+        .circle_filled(center, side * 0.5, theme::translucent(255, 255, 255, 12));
+    ui.painter().circle_stroke(
+        center,
+        side * 0.5 - px(1.5),
+        egui::Stroke::new(
+            px(1.6),
+            palette.accent.gamma_multiply(0.7 + 0.3 * hover),
+        ),
+    );
+    let glyph = if playing { Glyph::Pause } else { Glyph::Play };
+    draw_glyph(ui.painter(), center, px(17.0), glyph, palette.accent);
+    response
+}
+
+/// Мягкое зелёное свечение под панелью плеера.
+fn glow(painter: &egui::Painter, rect: Rect, color: Color32) {
+    for step in 0..4 {
+        let spread = px(2.0 + 4.0 * step as f32);
+        let alpha = 16u8.saturating_sub(step as u8 * 4);
+        painter.rect_filled(
+            rect.expand(spread),
+            px(22.0 + spread * 0.4),
+            color.gamma_multiply(1.0).linear_multiply(alpha as f32 / 255.0),
+        );
+    }
+}
+
+/// Небольшая кнопка-пилюля: полупрозрачная подложка, тонкая граница, зелёный акцент.
+fn pill_button(ui: &mut Ui, text: &str, active: bool, palette: &Palette) -> Response {
+    let font = egui::FontId::proportional(px(11.5));
+    let galley = ui.painter().layout_no_wrap(text.to_string(), font, Color32::WHITE);
+    let size = Vec2::new(galley.size().x + px(22.0), px(26.0));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool_with_time(egui::Id::new(("pill", text)), response.hovered(), 0.15);
+    let fill = if active || hover > 0.5 {
+        palette.accent.gamma_multiply(0.22)
+    } else {
+        theme::translucent(255, 255, 255, 14)
+    };
+    let stroke = if active {
+        egui::Stroke::new(1.0, palette.accent)
+    } else {
+        egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 24))
+    };
+    ui.painter().rect_filled(rect, px(13.0), fill);
+    ui.painter()
+        .rect_stroke(rect, px(13.0), stroke, egui::StrokeKind::Inside);
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        if active { palette.accent } else { palette.text },
+    );
+    response
+}
+
+/// Полупрозрачная карточка панели: скруглённые углы и тонкая граница.
+fn panel_card(ui: &mut Ui, palette: &Palette, radius: f32, inset: f32, body: impl FnOnce(&mut Ui)) {
+    let rect = ui.max_rect().shrink(inset);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    egui::Frame::NONE
+        .fill(palette.card.gamma_multiply(0.9))
+        .corner_radius(px(radius) as u8)
+        .stroke(egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 18)))
+        .inner_margin(egui::Margin {
+            left: px(10.0) as i8,
+            right: px(10.0) as i8,
+            top: px(10.0) as i8,
+            bottom: px(10.0) as i8,
+        })
+        .show(&mut child, |ui| body(ui));
+}
+
 fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    panel_card(ui, palette, 18.0, px(10.0), |ui| right_panel_body(app, ui, palette));
+}
+
+fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(12.0));
     let Some(track) = app.current_track().cloned() else {
         ui.vertical_centered(|ui| {
@@ -2204,12 +2346,22 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if track.has_art {
         app.art.ensure(&key, Some(&track.path));
     }
-    let side = (ui.available_width() - px(32.0)).clamp(px(80.0), px(320.0));
+    let side = (ui.available_width() - px(20.0)).clamp(px(80.0), px(360.0));
     let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), side), Sense::hover());
     let cover_rect = Rect::from_center_size(area.center(), Vec2::splat(side));
-    ui.painter().rect_filled(cover_rect, px(10.0), palette.card);
+    // Мягкая тень: обложка чуть отрывается от панели.
+    for step in 0..3 {
+        let spread = px(2.0 + 3.0 * step as f32);
+        let alpha = 40u8.saturating_sub(step as u8 * 12);
+        ui.painter().rect_filled(
+            cover_rect.translate(Vec2::new(0.0, px(3.0))).expand(spread),
+            px(16.0),
+            Color32::from_black_alpha(alpha),
+        );
+    }
+    ui.painter().rect_filled(cover_rect, px(14.0), palette.card);
     if let Some(texture) = app.art.get(&key) {
-        rounded_cover(ui.painter(), cover_rect, px(10.0), texture);
+        rounded_cover(ui.painter(), cover_rect, px(14.0), texture);
     } else {
         draw_glyph(ui.painter(), cover_rect.center(), px(40.0), Glyph::Note, palette.muted);
     }
@@ -2227,8 +2379,8 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
             );
             ui.label(
                 egui::RichText::new(track.artist_or_unknown())
-                    .size(px(12.0))
-                    .color(palette.muted),
+                    .size(px(12.5))
+                    .color(palette.accent),
             );
             let mut line = track.album_or_unknown().to_string();
             if let Some(year) = track.year {
@@ -2263,15 +2415,15 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 
     ui.add_space(px(8.0));
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        if ui.button("Найти трек").clicked() {
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(px(6.0));
+        if pill_button(ui, "Найти трек", false, palette).clicked() {
             app.search_for_current();
         }
-        if ui.button("Похожие").clicked() {
+        if pill_button(ui, "Похожие", false, palette).clicked() {
             app.search_similar();
         }
-        if ui.button("В каких плейлистах").clicked() {
+        if pill_button(ui, "В каких плейлистах", false, palette).clicked() {
             app.find_in_playlists();
         }
     });
@@ -2291,7 +2443,7 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
         } else {
             "Текст песни"
         };
-        if ui.button(label).clicked() {
+        if pill_button(ui, label, app.karaoke, palette).clicked() {
             app.karaoke = !app.karaoke;
         }
         if !has_lyrics {
@@ -2302,11 +2454,17 @@ fn right_panel(app: &mut App, ui: &mut Ui, palette: &Palette) {
             );
         }
     });
-    caption(
-        ui,
-        "текст открывается на центральном экране, с подсветкой по ходу песни",
-        palette,
-    );
+    ui.horizontal(|ui| {
+        ui.add_space(px(6.0));
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new("текст открывается на центральном экране")
+                    .size(px(10.5))
+                    .color(palette.muted),
+            )
+            .wrap(),
+        );
+    });
 }
 
 fn caption(ui: &mut Ui, text: &str, palette: &Palette) {
@@ -3147,6 +3305,11 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    glow(ui.painter(), ui.max_rect().shrink2(Vec2::new(px(10.0), px(10.0))), palette.accent);
+    panel_card(ui, palette, 20.0, px(8.0), |ui| transport_body(app, ui, palette));
+}
+
+fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let palette = *palette;
     let item = app.queue.current().cloned();
     let mut position = app.position_ms as f32 / 1000.0;
@@ -3211,21 +3374,12 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     app.prev_track();
                 }
                 let playing = app.is_playing();
-                let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-                if icon_tip(
-                    ui,
-                    glyph,
-                    px(22.0),
-                    playing,
-                    &palette,
-                    if playing {
-                        "Пауза (пробел)"
-                    } else {
-                        "Играть (пробел)"
-                    },
-                )
-                .clicked()
-                {
+                let tip = if playing {
+                    "Пауза (пробел)"
+                } else {
+                    "Играть (пробел)"
+                };
+                if play_button(ui, playing, &palette).on_hover_text(tip).clicked() {
                     app.toggle_pause();
                 }
                 if icon_tip(

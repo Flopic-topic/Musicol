@@ -168,6 +168,42 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
     vertical_gradient_dir(painter, rect, top, bottom, false);
 }
 
+/// Плавные волны на фоне: несколько полос акцента с прозрачностью к краям.
+pub fn waves(painter: &Painter, rect: Rect, accent: Color32, time: f64) {
+    let bands = [
+        (0.62, 0.045, 0.9, 0.5, 26u8),
+        (0.74, 0.06, 1.3, 1.4, 20),
+        (0.86, 0.05, 0.7, 2.6, 26),
+        (0.95, 0.035, 1.6, 0.8, 34),
+    ];
+    for (level, amplitude, frequency, phase, alpha) in bands {
+        let base_y = rect.top() + rect.height() * level;
+        let amp = rect.height() * amplitude;
+        let shift = (time as f32 * 0.06 + phase).sin() * amp * 0.35;
+        let steps = 48usize;
+        let mut mesh = egui::Mesh::default();
+        for step in 0..=steps {
+            let t = step as f32 / steps as f32;
+            let x = rect.left() + rect.width() * t;
+            let y = base_y
+                + shift
+                + (t * std::f32::consts::TAU * frequency + phase).sin() * amp;
+            // К центру полоса заметнее, к краям растворяется.
+            let edge = (1.0 - (t - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+            let color = accent.gamma_multiply(1.0).linear_multiply(alpha as f32 / 255.0 * edge);
+            let thin = egui::vec2(0.0, rect.height() * 0.06);
+            mesh.colored_vertex(egui::pos2(x, y - thin.y), color);
+            mesh.colored_vertex(egui::pos2(x, y + thin.y), color.gamma_multiply(0.2));
+        }
+        for step in 0..steps {
+            let index = step as u32 * 2;
+            mesh.add_triangle(index, index + 1, index + 2);
+            mesh.add_triangle(index + 1, index + 2, index + 3);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
 /// Тот же градиент, но с выбором направления: сверху вниз или по диагонали.
 pub fn vertical_gradient_dir(painter: &Painter, rect: Rect, top: Color32, bottom: Color32, diagonal: bool) {
     let mut mesh = egui::Mesh::default();

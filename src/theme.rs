@@ -97,11 +97,11 @@ fn default_true() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            accent: "#8B5CF6".to_string(),
-            bg: "#0F1014".to_string(),
-            card: "#191B22".to_string(),
-            text: "#EDEFF5".to_string(),
-            muted: "#98A0B0".to_string(),
+            accent: "#24D98A".to_string(),
+            bg: "#080D0C".to_string(),
+            card: "#0D1714".to_string(),
+            text: "#F2F5F3".to_string(),
+            muted: "#899590".to_string(),
             font: DEFAULT_FONT.to_string(),
             lyrics_size: 16.0,
             row_height: 48.0,
@@ -111,9 +111,9 @@ impl Default for Settings {
             spotify_id: String::new(),
             spotify_secret: String::new(),
             zoom: 1.0,
-            sidebar_width: 236.0,
+            sidebar_width: 230.0,
             transport_height: 88.0,
-            right_width: 344.0,
+            right_width: 400.0,
             nav_order: Vec::new(),
             nav_hidden: Vec::new(),
             columns: Vec::new(),
@@ -124,8 +124,8 @@ impl Default for Settings {
             list_compact: false,
             show_path: false,
             gradient_enabled: true,
-            gradient_color: "#1ED760".to_string(),
-            gradient_strength: 0.35,
+            gradient_color: "#24D98A".to_string(),
+            gradient_strength: 0.6,
             gradient_length: 320.0,
             gradient_hue: 0.0,
             gradient_contrast: 1.0,
@@ -297,6 +297,45 @@ pub fn playlist_pin(settings: &Settings, playlists: &[i64]) -> Option<(f32, Opti
         }
     }
     None
+}
+
+/// Общий вид приложения: тёмная основа, скругления и полупрозрачные элементы.
+pub fn design_visuals(palette: &Palette) -> egui::Visuals {
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = palette.bg;
+    visuals.window_fill = palette.card;
+    visuals.extreme_bg_color = palette.card;
+    visuals.override_text_color = Some(palette.text);
+    visuals.faint_bg_color = palette.card.gamma_multiply(0.6);
+    visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
+    visuals.selection.stroke = egui::Stroke::new(1.0, palette.accent);
+    visuals.hyperlink_color = palette.accent;
+    visuals.window_corner_radius = egui::CornerRadius::same(px(16.0) as u8);
+    visuals.window_stroke = egui::Stroke::new(1.0, translucent(255, 255, 255, 20));
+    visuals.widgets.noninteractive.bg_stroke =
+        egui::Stroke::new(1.0, translucent(255, 255, 255, 14));
+    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.inactive.weak_bg_fill = translucent(255, 255, 255, 12);
+    visuals.widgets.inactive.bg_fill = translucent(255, 255, 255, 12);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, translucent(255, 255, 255, 20));
+    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.hovered.weak_bg_fill = translucent(255, 255, 255, 24);
+    visuals.widgets.hovered.bg_fill = translucent(255, 255, 255, 24);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, palette.accent.gamma_multiply(0.7));
+    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.active.weak_bg_fill = palette.accent.gamma_multiply(0.28);
+    visuals.widgets.active.bg_fill = palette.accent.gamma_multiply(0.28);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, palette.accent);
+    visuals.widgets.active.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.open.weak_bg_fill = translucent(255, 255, 255, 18);
+    visuals.widgets.open.bg_fill = translucent(255, 255, 255, 18);
+    visuals.widgets.open.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals
+}
+
+/// Полупрозрачный белый: границы и подложки поверх тёмного фона.
+pub fn translucent(red: u8, green: u8, blue: u8, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(red, green, blue, alpha)
 }
 
 pub fn apply(settings: &Settings) {

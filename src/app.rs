@@ -600,12 +600,12 @@ impl App {
         let config = load_config();
         theme::apply(&config.settings);
         let palette = theme::palette();
-        cc.egui_ctx.set_visuals(egui::Visuals {
-            panel_fill: palette.bg,
-            window_fill: palette.card,
-            extreme_bg_color: palette.card,
-            override_text_color: Some(palette.text),
-            ..egui::Visuals::dark()
+        cc.egui_ctx.set_visuals(crate::theme::design_visuals(&palette));
+        cc.egui_ctx.all_styles_mut(|style| {
+            style.spacing.item_spacing =
+                egui::vec2(crate::theme::px(8.0), crate::theme::px(8.0));
+            style.spacing.button_padding =
+                egui::vec2(crate::theme::px(10.0), crate::theme::px(6.0));
         });
         log_line(&format!(
             "запуск {TITLE}, данных в {}",
