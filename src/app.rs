@@ -1207,11 +1207,17 @@ impl App {
 
     /// Ставит выбранный в настройках шрифт, если он сменился.
     fn apply_font(&mut self, ctx: &egui::Context) {
-        let font = self.config.settings.font.clone();
+        // Пустое значение в старом конфиге значит «шрифт по умолчанию».
+        let font = if self.config.settings.font.trim().is_empty() {
+            crate::theme::DEFAULT_FONT.to_string()
+        } else {
+            self.config.settings.font.trim().to_string()
+        };
         if self.font_applied == font {
             return;
         }
         crate::theme::install_fonts(ctx, &font);
+        log_line(&format!("шрифт интерфейса: {font}"));
         self.font_applied = font;
     }
 

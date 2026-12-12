@@ -2570,13 +2570,13 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .color(if app.playing.is_some() {
                             palette.text
                         } else {
-                            palette.muted
+                            palette.text.gamma_multiply(0.7)
                         }),
                 );
                 ui.label(
                     egui::RichText::new(format_duration(app.position_ms))
                         .size(px(11.0))
-                        .color(palette.muted),
+                        .color(palette.text.gamma_multiply(0.75)),
                 );
             });
         });
@@ -2635,7 +2635,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 format_duration(app.duration_ms)
             ))
             .size(px(11.0))
-            .color(palette.muted),
+            .color(palette.text.gamma_multiply(0.75)),
         );
 
         ui.add_space(px(8.0));

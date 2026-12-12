@@ -245,7 +245,13 @@ fn read_system_font(file: &str) -> Option<Vec<u8>> {
 /// он уходит в конец списка запасным, чтобы ни один символ не пропал.
 pub fn install_fonts(ctx: &egui::Context, font: &str) {
     let mut definitions = egui::FontDefinitions::default();
-    if let Some(bytes) = font_file(font).and_then(read_system_font) {
+    let wanted = font_file(font);
+    if wanted.is_some() && read_system_font(wanted.unwrap_or_default()).is_none() {
+        crate::app::log_line(&format!(
+            "шрифт «{font}»: файла нет, остаётся встроенный"
+        ));
+    }
+    if let Some(bytes) = wanted.and_then(read_system_font) {
         definitions.font_data.insert(
             "musicol-ui".to_owned(),
             std::sync::Arc::new(egui::FontData::from_owned(bytes)),
