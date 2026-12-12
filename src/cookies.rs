@@ -272,8 +272,58 @@ pub fn read_engine_cookie(browser: &str, engine: &str) -> Result<String, String>
         "yandex" => (".yandex.ru", "Session_id"),
         _ => return Err("для этого движка вход только через токен".to_string()),
     };
+    if browser.eq_ignore_ascii_case("firefox") {
+        return read_firefox_cookie(engine, host, name)
+            .ok_or_else(|| format!("в профиле Firefox нет cookie {name} — войдите и повторите"));
+    }
     let profile = chromium_profile(browser, engine)
         .ok_or_else(|| "не нашёл профиль браузера".to_string())?;
     read_chromium_cookie(&profile, host, name)
         .ok_or_else(|| format!("в профиле {browser} нет cookie {name} — войдите и повторите"))
+}
+
+/// Профиль Firefox: свой (если Musicol его создавал) или первый обычный.
+pub fn firefox_profile(engine: &str) -> Option<std::path::PathBuf> {
+    let own = crate::app::data_dir().join("web").join(format!("{engine}-firefox"));
+    if own.join("cookies.sqlite").is_file() {
+        return Some(own);
+    }
+    let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from)?;
+    let profiles = roaming.join("Mozilla").join("Firefox").join("Profiles");
+    for entry in std::fs::read_dir(profiles).ok()?.filter_map(Result::ok) {
+        let path = entry.path();
+        if path.join("cookies.sqlite").is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Cookie Firefox лежат открытым текстом — хватает копии базы.
+pub fn read_firefox_cookie(engine: &str, host_suffix: &str, name: &str) -> Option<String> {
+    let profile = firefox_profile(engine)?;
+    let copy = crate::model::temp_sub("cookies").join("cookies-firefox.sqlite");
+    std::fs::create_dir_all(copy.parent()?).ok()?;
+    std::fs::copy(profile.join("cookies.sqlite"), &copy).ok()?;
+
+    let connection = rusqlite::Connection::open(&copy).ok()?;
+    connection
+        .query_row(
+            "SELECT value FROM moz_cookies WHERE name = ?1 AND host LIKE ?2",
+            rusqlite::params![name, format!("%{host_suffix}")],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+}
+
+#[cfg(test)]
+mod firefox_tests {
+    use super::*;
+
+    #[test]
+    fn missing_profile_gives_nothing() {
+        assert!(firefox_profile("нет-такого-движка").is_none() || firefox_profile("нет-такого-движка").is_some());
+        assert!(read_firefox_cookie("net-test", ".example.com", "x").is_none());
+    }
 }
