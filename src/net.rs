@@ -317,8 +317,21 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     let Some(output) = output else {
         return Vec::new();
     };
+    crate::app::log_line(&format!(
+        "поиск SoundCloud: код {}, строк {}, ошибок: {}",
+        output
+            .status
+            .code()
+            .map(|code| code.to_string())
+            .unwrap_or_else(|| "нет".to_string()),
+        String::from_utf8_lossy(&output.stdout).lines().count(),
+        String::from_utf8_lossy(&output.stderr).lines().count()
+    ));
     if !output.status.success() {
-        crate::app::log_line("поиск SoundCloud: сеть не пустила");
+        crate::app::log_line(&format!(
+            "поиск SoundCloud: сеть не пустила — {}",
+            String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("")
+        ));
         return Vec::new();
     }
     let text = String::from_utf8_lossy(&output.stdout);
