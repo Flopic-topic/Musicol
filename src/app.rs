@@ -2809,7 +2809,16 @@ impl App {
                             }
                         }
                         log_line(&format!("скачивание: {error}"));
-                        self.download_status = format!("не вышло: {error}");
+                        let network = error.contains("10054")
+                            || error.contains("Connection")
+                            || error.contains("timed out")
+                            || error.contains("Timeout");
+                        self.download_status = if network {
+                            // Частая причина: VPN включён только для Musicol, а качает yt-dlp.
+                            format!("не вышло: {error} — если включён режим VPN «для отдельных программ», добавьте туда yt-dlp.exe из папки %LOCALAPPDATA%/Musicol")
+                        } else {
+                            format!("не вышло: {error}")
+                        };
                         if self.download_queue.is_empty() {
                             self.downloading = false;
                         } else {

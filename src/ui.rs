@@ -3877,7 +3877,7 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Общая подсказка про заблокированные площадки.
-const BLOCKED_HINT: &str = "В России SoundCloud не открывается напрямую — поиск и скачивание с него идут, только если включён VPN для всей системы (браузерный не помогает). YouTube работает, но медленно; Яндекс.Музыке нужен вход в аккаунт.";
+const BLOCKED_HINT: &str = "SoundCloud в России блокируется: нужен VPN. Браузерный не помогает — приложению нужен либо системный VPN, либо режим «только для программ», где в списке не только Musicol, но и yt-dlp.exe и ffmpeg.exe: скачивание идёт через них отдельными процессами.";
 
 fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if !app.show_download {
