@@ -2235,10 +2235,10 @@ fn section_interface(
         ui.add_space(px(16.0));
         ui.label("Размер шрифта, %");
         let mut percent = (settings.text_scale * 100.0).round();
-        if ui
-            .add(egui::Slider::new(&mut percent, 85.0..=135.0).suffix("%"))
-            .changed()
-        {
+        let response = ui.add(egui::Slider::new(&mut percent, 85.0..=135.0).suffix("%"));
+        // Применяем только когда отпустили ползунок: на каждом пикселе вся
+        // раскладка пересчитывалась, и окно дёргалось.
+        if response.drag_stopped() || (response.changed() && !response.dragged()) {
             settings.text_scale = percent / 100.0;
             *changed = true;
         }
@@ -2329,9 +2329,10 @@ fn section_interface(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Масштаб интерфейса");
-        *changed |= ui
-            .add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6))
-            .changed();
+        let response = ui.add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6));
+        if response.drag_stopped() || (response.changed() && !response.dragged()) {
+            *changed = true;
+        }
     });    }
 
 
