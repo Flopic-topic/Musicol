@@ -2588,7 +2588,11 @@ impl App {
                 }
                 NetEvent::Downloaded(result) => match result {
                     Ok(path) => {
-                        self.download_status = format!("готово: {}", path.display());
+                        let name = path
+                            .file_name()
+                            .map(|value| value.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.display().to_string());
+                        self.download_status = format!("готово: {name}");
                         self.download_target.clear();
                         if let Some(target) = self.download_current.take() {
                             self.download_log.push((target, true));
