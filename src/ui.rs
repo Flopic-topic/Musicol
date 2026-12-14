@@ -2858,14 +2858,15 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 settings.gradient_colors = vec![bg.to_string(), accent.to_string()];
                 settings.gradient_source = "Свои цвета".to_string();
                 // Праздничная схема сама включает подходящие украшения.
-                settings.decor = match *name {
-                    "Новый год" => "Снег",
-                    "Хэллоуин" => "Паутина",
-                    "9 Мая" => "Салют",
-                    "Влюблённые" => "Сердца",
-                    _ => settings.decor.clone(),
+                if let Some(decor) = match *name {
+                    "Новый год" => Some("Снег"),
+                    "Хэллоуин" => Some("Паутина"),
+                    "9 Мая" => Some("Салют"),
+                    "Влюблённые" => Some("Сердца"),
+                    _ => None,
+                } {
+                    settings.decor = decor.to_string();
                 }
-                .to_string();
                 *changed = true;
             }
             }
