@@ -533,12 +533,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .or_else(|| app.download_percent().map(|percent| ("скачивание", percent)))
                 .or_else(|| app.repair_percent().map(|percent| ("дооформление", percent)));
             if let Some((what, percent)) = busy {
-                ui.add(egui::Spinner::new().size(px(12.0)));
-                ui.label(
-                    egui::RichText::new(format!("{what} {percent}%"))
-                        .size(px(11.0))
-                        .color(palette.text),
-                );
+                // Только спиннер: подпись с процентами наезжала на поиск.
+                ui.add(egui::Spinner::new().size(px(13.0)))
+                    .on_hover_text(format!("{what} {percent}%"));
             }
         });
     });
@@ -1311,6 +1308,9 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         empty_state(app, ui, palette);
         return;
     }
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
     for (name, tracks, albums) in artists {
         let height = px(38.0);
         let (rect, response) =
@@ -1337,6 +1337,7 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             app.view = View::ArtistDetail(name);
         }
     }
+        });
 }
 
 fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -1451,29 +1452,25 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Верхние разделы настроек; у «Оформления» и «Системы» есть подстраницы.
-const SETTINGS_TABS: [&str; 5] = ["Оформление", "Интерфейс", "Плеер", "Источники", "Система"];
+const SETTINGS_TABS: [&str; 4] = ["Оформление", "Плеер", "Источники", "Система"];
 
 /// Подписи подстраниц; у разделов без подстраниц — одна запись.
-const SETTINGS_PAGES: [&[&str]; 5] = [
-    &["Стили", "Фон", "Эффекты"],
-    &["Цвета", "Шрифты", "Треки", "Панели"],
+const SETTINGS_PAGES: [&[&str]; 4] = [
+    &["Стили", "Фон", "Эффекты", "Шрифты", "Треки", "Панели"],
     &["Звук", "Переходы"],
     &["Сервисы", "Загрузки", "Тексты"],
     &["Общие", "Клавиши", "Аккаунты"],
 ];
 
 /// Слова для поиска в шапке: по ним открывается нужная подстраница.
-const SETTINGS_KEYWORDS: [&[&[&str]]; 5] = [
+const SETTINGS_KEYWORDS: [&[&[&str]]; 4] = [
     &[
         &["стил", "схем", "палитр", "цвет", "акцент", "праздник", "новый год", "хэллоуин", "мая", "влюблён"],
         &["фон", "градиент", "размытие", "затемнение", "картин"],
-        &["волн", "эффект", "свечен", "украш", "прозрачн", "скруглен"],
-    ],
-    &[
-        &["цвет", "акцент", "палитр", "контраст", "стил", "схем"],
+        &["волн", "эффект", "свечен", "прозрачн"],
         &["шрифт", "размер шрифта", "текст песни"],
         &["строка", "список", "плотност", "обложк", "колонк", "треки", "имена"],
-        &["панел", "навигац", "карточк", "масштаб интерфейса", "разделы слева"],
+        &["панел", "навигац", "карточк", "масштаб интерфейса", "разделы слева", "скруглен"],
     ],
     &[
         &["буфер", "replaygain", "скорость", "плеер", "клик", "звук", "похож"],
@@ -1645,10 +1642,17 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .id_salt("settings-scroll")
         .auto_shrink([false, false])
         .show(&mut card, |ui| match app.settings_tab {
-            0 => section_appearance(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            1 => section_interface(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            2 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            3 => section_library(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            0 => {
+                if app.settings_page >= 3 {
+                    // «Шрифты», «Треки» и «Панели» — бывший раздел «Интерфейс».
+                    let page = app.settings_page - 2;
+                    section_interface(app, ui, palette, page, &mut settings, &mut changed);
+                } else {
+                    section_appearance(app, ui, palette, app.settings_page, &mut settings, &mut changed);
+                }
+            }
+            1 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            2 => section_library(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             _ => section_system(app, ui, palette, app.settings_page, &mut settings, &mut changed),
         });
 
@@ -2354,6 +2358,24 @@ fn section_interface(
 
     ui.add_space(px(10.0));
     if page == 3 {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        let mut rounded = settings.radius > 0 || settings.panel_radius > 0.0;
+        if ui
+            .checkbox(&mut rounded, "Скругления")
+            .on_hover_text("если выключить — все углы станут прямыми")
+            .changed()
+        {
+            if rounded {
+                settings.radius = 12;
+                settings.panel_radius = 14.0;
+            } else {
+                settings.radius = 0;
+                settings.panel_radius = 0.0;
+            }
+            *changed = true;
+        }
+    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
@@ -3900,13 +3922,38 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut load_playlist = false;
     let mut download_picked = false;
     let mut pick: Option<usize> = None;
-    egui::Window::new("Скачать трек")
+    // Заголовок рисуем сами: стандартный прижимает подпись влево.
+    let mut close_window = false;
+    let mut window = egui::Window::new("Скачать трек")
         .open(&mut open)
         .resizable(true)
-        .collapsible(true)
+        .collapsible(false)
+        .title_bar(false)
         .default_size(Vec2::new(px(680.0), px(700.0)))
-        .min_size(Vec2::new(px(560.0), px(420.0)))
+        .min_size(Vec2::new(px(560.0), px(420.0)));
+    window
         .show(ui.ctx(), |ui| {
+            // Свой заголовок: подпись по центру, крестик справа.
+            ui.horizontal(|ui| {
+                let width = ui.available_width();
+                let galley = ui.painter().layout_no_wrap(
+                    "Скачать трек".to_string(),
+                    egui::FontId::proportional(px(14.0)),
+                    palette.text,
+                );
+                ui.add_space(((width - galley.size().x) / 2.0 - px(16.0)).max(px(0.0)));
+                ui.label(
+                    egui::RichText::new("Скачать трек")
+                        .size(px(14.0))
+                        .color(palette.text),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("✕").clicked() {
+                        close_window = true;
+                    }
+                });
+            });
+            ui.add_space(px(4.0));
             ui.label(
                 egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
                     .size(px(11.0))
@@ -4211,6 +4258,9 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     if start {
         app.start_download();
+    }
+    if close_window {
+        open = false;
     }
     app.show_download = open;
 }
@@ -5062,8 +5112,8 @@ mod settings_tests {
 
     #[test]
     fn поиск_открывает_клавиши_и_аккаунты() {
-        assert_eq!(settings_target(0, 0, "клавиши"), (4, 1));
-        assert_eq!(settings_target(0, 0, "soundcloud"), (4, 2));
+        assert_eq!(settings_target(0, 0, "клавиши"), (3, 1));
+        assert_eq!(settings_target(0, 0, "soundcloud"), (3, 2));
     }
 
     #[test]
@@ -5082,7 +5132,8 @@ mod settings_tests {
     fn устаревшие_номера_сбрасываются() {
         assert_eq!(settings_target(9, 9, ""), (0, 0));
         assert_eq!(settings_target(0, 1, ""), (0, 1));
-        assert_eq!(settings_target(4, 7, ""), (4, 0));
+        assert_eq!(settings_target(3, 7, ""), (3, 0));
+        assert_eq!(settings_target(4, 7, ""), (0, 0));
     }
 
     #[test]
