@@ -708,7 +708,8 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
                 // Исполнитель с площадки должен совпасть, если он известен.
                 let artist_ok = query.artist.trim().is_empty()
                     || candidate.artist.trim().is_empty()
-                    || artist_matches(&candidate.artist, &query.artist);
+                    || artist_matches(&candidate.artist, &query.artist)
+                    || artists_overlap(&candidate.artist, &query.artist);
                 if !artist_ok {
                     return None;
                 }
@@ -1206,6 +1207,22 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
 }
 
 /// Совпадает ли имя исполнителя с искомым (одно входит в другое).
+/// Совпадает ли хоть один исполнитель: «5opka MellSher» и «MellSher, 5opka» —
+/// это один и тот же список авторов, записанный в разном порядке.
+pub fn artists_overlap(found: &str, wanted: &str) -> bool {
+    let tokens = |value: &str| -> Vec<String> {
+        value
+            .to_lowercase()
+            .split(|symbol: char| !symbol.is_alphanumeric())
+            .filter(|word| word.chars().count() >= 3)
+            .map(|word| word.to_string())
+            .collect()
+    };
+    let left = tokens(found);
+    let right = tokens(wanted);
+    !left.is_empty() && left.iter().any(|word| right.contains(word))
+}
+
 pub fn artist_matches(found: &str, wanted: &str) -> bool {
     let found = crate::names::clean_text(found).to_lowercase();
     let wanted = crate::names::clean_text(wanted).to_lowercase();
