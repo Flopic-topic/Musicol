@@ -3121,6 +3121,27 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if pill_button(ui, "В каких плейлистах", false, palette).clicked() {
             app.find_in_playlists();
         }
+        ui.menu_button(
+            egui::RichText::new("В плейлист").size(px(10.5)).color(palette.text),
+            |ui| {
+                let playlists = app.playlists_snapshot();
+                if playlists.is_empty() {
+                    ui.label("Плейлистов пока нет");
+                }
+                for (id, name, _) in playlists {
+                    if ui.button(name).clicked() {
+                        app.add_to_playlist(track.id, id);
+                        ui.close();
+                    }
+                }
+            },
+        );
+        if pill_button(ui, "Показать файл", false, palette).clicked() {
+            app.show_in_explorer(track.id);
+        }
+        if pill_button(ui, "Эквалайзер", false, palette).clicked() {
+            app.open_eq_target(crate::app::EqTarget::Track(track.id));
+        }
     });
 
     ui.add_space(px(8.0));
@@ -3233,12 +3254,19 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut apply = false;
     let mut eq_name = String::new();
     let mut save_preset: Option<String> = None;
+    let mut pin_track: Option<(i64, String)> = None;
     egui::Window::new("Эквалайзер")
         .open(&mut open)
-        .resizable(false)
+        .resizable(true)
         .collapsible(false)
-        .default_width(px(380.0))
+        .default_size(Vec2::new(px(400.0), px(720.0)))
+        .min_size(Vec2::new(px(360.0), px(420.0)))
         .show(ui.ctx(), |ui| {
+            // Ползунков много: если окно ниже, прокручиваем, а не обрезаем.
+            egui::ScrollArea::vertical()
+                .id_salt("eq-scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             if ui.checkbox(&mut eq.enabled, "Включён").changed() {
                 apply = true;
             }
@@ -3293,6 +3321,22 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     save_preset = Some(eq_name.clone());
                 }
             });
+            ui.horizontal(|ui| {
+                let track = app.playing;
+                let button = ui.add_enabled(
+                    track.is_some(),
+                    egui::Button::new("Сохранить на трек"),
+                );
+                if button
+                    .on_hover_text("этот набор полос будет включаться с этим треком")
+                    .clicked()
+                {
+                    pin_track = track.map(|id| (id, preset.clone()));
+                }
+                if track.is_none() {
+                    hint(ui, "у трека — когда что-то играет", palette);
+                }
+            });
             for (index, label) in eq::BAND_LABELS.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_sized([px(40.0), px(18.0)], egui::Label::new(*label));
@@ -3314,9 +3358,14 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 );
             }
             let _ = palette;
+                });
         });
     if apply {
         app.set_eq_settings(eq);
+    }
+    if let Some((track_id, name)) = pin_track {
+        app.pin_eq_to_track(track_id, &name);
+        app.status = format!("эквалайзер «{name}» сохранён на трек");
     }
     app.show_eq = open;
 }
@@ -3797,16 +3846,10 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     egui::Window::new("Скачать трек")
         .open(&mut open)
         .resizable(true)
-        .collapsible(false)
-        .default_size(Vec2::new(px(640.0), px(660.0)))
-        .min_size(Vec2::new(px(560.0), px(520.0)))
+        .collapsible(true)
+        .default_size(Vec2::new(px(680.0), px(700.0)))
+        .min_size(Vec2::new(px(560.0), px(420.0)))
         .show(ui.ctx(), |ui| {
-            // Всё окно прокручивается: содержимого больше, чем любая высота,
-            // и раньше нижние кнопки просто обрезались краем окна.
-            egui::ScrollArea::vertical()
-                .id_salt("download-scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
             ui.label(
                 egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
                     .size(px(11.0))
@@ -3988,9 +4031,10 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 return;
             }
             ui.add_space(px(8.0));
+            let list_height = ui.available_height().max(px(160.0));
             egui::ScrollArea::vertical()
                 .id_salt("download-options")
-                .max_height(px(320.0))
+                .max_height(list_height)
                 .show(ui, |ui| {
                     for index in 0..app.download_options.len() {
                         let title = app.download_options[index].title.clone();
@@ -4064,7 +4108,6 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.add_space(px(2.0));
                         ui.separator();
                     }
-                });
                 });
         });
     if load_playlist {
@@ -4253,6 +4296,16 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .size(px(11.0))
                         .color(palette.text.gamma_multiply(0.7)),
                 );
+                // У трека может быть свой набор полос: пусть это будет видно.
+                if let Some(id) = app.playing {
+                    if let Some(preset) = app.track_eq_name(id) {
+                        ui.label(
+                            egui::RichText::new(format!("эквалайзер: {preset}"))
+                                .size(px(10.0))
+                                .color(palette.text.gamma_multiply(0.85)),
+                        );
+                    }
+                }
             });
         });
 

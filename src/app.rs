@@ -2942,6 +2942,16 @@ impl App {
         }
     }
 
+    /// Название пресета эквалайзера, сохранённого на трек, если он есть.
+    pub fn track_eq_name(&self, track_id: i64) -> Option<String> {
+        self.config
+            .settings
+            .track_eq
+            .iter()
+            .find(|preset| preset.track_id == track_id)
+            .map(|preset| preset.name.clone())
+    }
+
     /// Привязывает текущий пресет эквалайзера к треку.
     pub fn pin_eq_to_track(&mut self, track_id: i64, name: &str) {
         let bands = self.config.eq.bands;
