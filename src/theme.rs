@@ -362,6 +362,16 @@ pub fn apply_text_styles(ctx: &egui::Context) {
 }
 
 /// Общий вид приложения: тёмная основа, скругления и полупрозрачные элементы.
+/// Радиус с учётом настройки «Скругления»: выключено — углы прямые.
+pub fn corner(value: f32) -> f32 {
+    let settings = crate::sync::read(state());
+    if settings.radius == 0 && settings.panel_radius <= 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
 pub fn design_visuals(palette: &Palette) -> egui::Visuals {
     let mut visuals = egui::Visuals::dark();
     // Выключенные скругления дают прямые углы везде: у окон, меню, кнопок,

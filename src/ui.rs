@@ -410,10 +410,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
         ui.painter()
-            .rect_filled(rect, px(21.0), theme::translucent(255, 255, 255, 14));
+            .rect_filled(rect, px(theme::corner(21.0)), theme::translucent(255, 255, 255, 14));
         ui.painter().rect_stroke(
             rect,
-            px(21.0),
+            px(theme::corner(21.0)),
             egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 18)),
             egui::StrokeKind::Inside,
         );
@@ -662,7 +662,7 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
         Color32::TRANSPARENT
     };
     let pill = rect.shrink2(Vec2::new(px(2.0), px(3.0)));
-    ui.painter().rect_filled(pill, px(12.0), background);
+    ui.painter().rect_filled(pill, px(theme::corner(12.0)), background);
     let color = if active { palette.accent } else { palette.text };
     let icon_center = Pos2::new(rect.left() + px(26.0), rect.center().y);
     draw_glyph(ui.painter(), icon_center, px(16.0), glyph, color);
@@ -892,7 +892,7 @@ fn track_row(
     );
     if playing {
         ui.painter()
-            .rect_filled(card, px(16.0), palette.accent.gamma_multiply(0.16));
+            .rect_filled(card, px(theme::corner(16.0)), palette.accent.gamma_multiply(0.16));
         ui.painter().rect_stroke(
             card,
             px(16.0),
@@ -3060,6 +3060,7 @@ fn panel_card_padded(
         ui.max_rect().min + Vec2::splat(inset),
         ui.max_rect().max - Vec2::new(inset, inset_bottom),
     );
+    let radius = px(theme::corner(radius / px(1.0)).max(0.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     // Стекло: полупрозрачная подложка и тонкая светлая граница.
     if shadow {
@@ -4780,6 +4781,7 @@ pub(crate) fn rounded_cover(
     radius: f32,
     texture: &egui::TextureHandle,
 ) {
+    let radius = px(theme::corner(radius / px(1.0)).max(0.0));
     let shape = egui::epaint::RectShape::new(
         rect,
         radius,
