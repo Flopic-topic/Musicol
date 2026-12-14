@@ -395,8 +395,12 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.add_space(px(16.0));
 
         // Сначала оставляем место значкам, остальное отдаём поиску.
+        // Поле поиска тянется на всю свободную ширину: раньше оно упиралось
+        // в 460 точек, и между ним и значками оставалась пустая полоса.
         let room = ui.available_width();
-        let width = (room - px(250.0)).clamp(px(150.0), px(460.0));
+        // Оставляем место всем значкам шапки (их семь), иначе последний
+        // в ряду не помещается и просто исчезает.
+        let width = (room - px(340.0)).clamp(px(150.0), px(1400.0));
         let (rect, pill) = ui.allocate_exact_size(Vec2::new(width, px(42.0)), Sense::click());
         if pill.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
