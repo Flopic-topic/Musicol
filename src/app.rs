@@ -1715,6 +1715,22 @@ impl App {
             .ok();
     }
 
+    /// Отдельный журнал действий: по нему видно, что именно нажали и что записали.
+    pub fn action_log(&self, what: &str) {
+        let path = data_dir().join("actions.log");
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_secs())
+            .unwrap_or(0);
+        let line = format!("{stamp} {what}
+");
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+    }
+
     /// Заранее готовит yt-dlp: иначе первая же кнопка YouTube ждёт загрузки.
     pub fn prefetch_ytdlp(&self) {
         if crate::net::ytdlp_path().exists() {
@@ -2639,6 +2655,14 @@ impl App {
                         log_line(&format!("теги трека {id}: записаны"));
                         if let Some((track_id, artist, title, album)) = self.pending_meta.take() {
                             if track_id == id {
+                                // Пишем и в базу сразу: сканирование может занять время
+                                // и до него список показывал старые значения.
+                                if let Some(db) = self.db.as_ref() {
+                                    db.update_track_fields(id, &artist, &title, &album);
+                                }
+                                self.action_log(&format!(
+                                    "теги: «{artist}» — «{title}» записаны в {id}"
+                                ));
                                 if let Some(track) = self.track_index.get_mut(&id) {
                                     if !artist.trim().is_empty() {
                                         track.artist = artist;
@@ -2668,7 +2692,7 @@ impl App {
                     Err(error) => {
                         log_line(&format!("теги трека {id}: {error}"));
                         self.status = format!("теги не записались: {error}");
-                        self.meta_error = Some(error);
+                        self.action_log(&format!("теги: ошибка на {id}: {error}"));
                     }
                 },
                 NetEvent::Connected(engine, result) => match result {

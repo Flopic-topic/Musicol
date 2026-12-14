@@ -2709,6 +2709,14 @@ fn section_system(
         _ => {
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
+                if ui
+                    .button("Открыть журнал действий")
+                    .on_hover_text("что нажимали и что записалось: теги, скачивание, поиск")
+                    .clicked()
+                {
+                    let log = crate::app::data_dir().join("actions.log");
+                    let _ = std::process::Command::new("notepad").arg(&log).spawn();
+                }
                 if ui.button("Показать дубликаты").clicked() {
                     app.show_duplicates = true;
                 }
@@ -3544,11 +3552,12 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 if ui.button(label).clicked() {
                     app.search_expanded = !app.search_expanded;
                 }
-                if let Some(error) = app.meta_error.clone() {
+                if let Some(preset) = app.meta_error.clone() {
+                    // Саму ошибку подробно пишем в actions.log, тут — коротко.
                     ui.label(
-                        egui::RichText::new(format!("теги не записались: {error}"))
-                            .size(px(11.0))
-                            .color(palette.accent),
+                        egui::RichText::new(format!("ошибка записи: {preset}"))
+                            .size(px(10.5))
+                            .color(palette.muted),
                     );
                 }
             });
