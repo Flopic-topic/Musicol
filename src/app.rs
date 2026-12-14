@@ -756,6 +756,7 @@ impl App {
                 egui::vec2(crate::theme::px(10.0), crate::theme::px(6.0));
         });
         crate::theme::apply_text_styles(&cc.egui_ctx);
+        crate::icons::preload(&cc.egui_ctx);
         log_line(&format!(
             "запуск {TITLE}, данных в {}",
             data_dir().display()
@@ -1207,6 +1208,30 @@ impl App {
         self.reload();
         self.status = format!("имена обновлены у {updated} треков");
         log_line(&format!("имена: перечитано {updated}"));
+    }
+
+    /// Переводит латинские названия треков в кириллицу по кнопке — только те,
+    /// где это похоже на транслит («dinastija», «negorka»), а не английские слова.
+    pub fn transliterate_titles(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut changed = 0usize;
+        for track in self.tracks.clone() {
+            if !crate::names::has_latin(&track.title)
+                || !crate::names::should_transliterate(&track.title)
+            {
+                continue;
+            }
+            let cyrillic = crate::names::to_cyrillic(&track.title);
+            if cyrillic != track.title {
+                db.update_names(track.id, &track.artist, &cyrillic);
+                changed += 1;
+            }
+        }
+        self.reload();
+        self.status = format!("названий переведено: {changed}");
+        log_line(&format!("имена: переведено в кириллицу {changed}"));
     }
 
     pub fn set_sort(&mut self, key: crate::model::SortKey, descending: bool) {

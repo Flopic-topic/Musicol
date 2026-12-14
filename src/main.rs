@@ -10,6 +10,7 @@ mod art;
 mod audio;
 mod db;
 mod eq;
+mod icons;
 mod library;
 mod m3u;
 mod logo;

@@ -13,6 +13,7 @@ use crate::theme::{self, px, Palette};
 
 /// Значки транспорта и панелей. Рисуются кодом, без картинок.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Glyph {
     Play,
     Pause,
@@ -38,6 +39,36 @@ pub(crate) enum Glyph {
     Note,
     Speaker,
     Refresh,
+}
+
+impl Glyph {
+    /// Все значки: по этому списку они загружаются при старте.
+    pub(crate) const ALL: [Glyph; 24] = [
+        Glyph::Play,
+        Glyph::Pause,
+        Glyph::Prev,
+        Glyph::Next,
+        Glyph::Shuffle,
+        Glyph::Repeat,
+        Glyph::RepeatOne,
+        Glyph::Heart,
+        Glyph::HeartFilled,
+        Glyph::Plus,
+        Glyph::Folder,
+        Glyph::Search,
+        Glyph::Settings,
+        Glyph::Download,
+        Glyph::Equalizer,
+        Glyph::Mini,
+        Glyph::Expand,
+        Glyph::Disc,
+        Glyph::Mic,
+        Glyph::List,
+        Glyph::User,
+        Glyph::Note,
+        Glyph::Speaker,
+        Glyph::Refresh,
+    ];
 }
 
 /// Остановки градиента: свои цвета или оттенок обложки, если он выбран.
@@ -1646,7 +1677,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .show(&mut card, |ui| match app.settings_tab {
             0 => section_appearance(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             1 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            2 => section_interface(ui, palette, app.settings_page, &mut settings, &mut changed),
+            2 => section_interface(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             3 => section_library(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             _ => section_system(app, ui, palette, app.settings_page, &mut settings, &mut changed),
         });
@@ -2141,6 +2172,7 @@ fn section_player(
 
 /// Интерфейс: строки списка, панели и масштаб.
 fn section_interface(
+    app: &mut App,
     ui: &mut Ui,
     palette: &Palette,
     page: usize,
@@ -2205,6 +2237,21 @@ fn section_interface(
     });    }
 
     if page == 0 {
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui
+            .button("Названия по-русски")
+            .on_hover_text("перевести латинские названия, похожие на транслит, в кириллицу")
+            .clicked()
+        {
+            app.transliterate_titles();
+        }
+        ui.label(
+            egui::RichText::new("dinastija → династия; английские слова не трогаются")
+                .size(px(11.0))
+                .color(palette.muted),
+        );
+    });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Высота строки");
@@ -2987,16 +3034,6 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let side = (ui.available_width() - px(8.0)).clamp(px(96.0), px(430.0));
     let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), side), Sense::hover());
     let cover_rect = Rect::from_center_size(area.center(), Vec2::splat(side));
-    // Мягкая тень: обложка чуть отрывается от панели.
-    for step in 0..3 {
-        let spread = px(2.0 + 3.0 * step as f32);
-        let alpha = 40u8.saturating_sub(step as u8 * 12);
-        ui.painter().rect_filled(
-            cover_rect.translate(Vec2::new(0.0, px(3.0))).expand(spread),
-            px(16.0),
-            Color32::from_black_alpha(alpha),
-        );
-    }
     ui.painter().rect_filled(cover_rect, px(14.0), palette.card);
     if let Some(texture) = app.art.get(&key) {
         rounded_cover(ui.painter(), cover_rect, px(14.0), texture);
@@ -4441,6 +4478,18 @@ pub(crate) fn rounded_cover(
 }
 
 fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, color: Color32) {
+    // Готовые иконки из assets/icons: белые PNG, цвет задаётся затемнением.
+    if let Some(texture) = crate::icons::texture_id(glyph) {
+        let side = size * 1.7;
+        let rect = Rect::from_center_size(center, Vec2::splat(side));
+        painter.image(
+            texture,
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            color,
+        );
+        return;
+    }
     let half = size * 0.5;
     let stroke = Stroke::new((size * 0.14).clamp(1.2, 3.0), color);
     match glyph {

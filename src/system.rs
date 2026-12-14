@@ -366,8 +366,15 @@ fn from_file_url(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(text.replace('/', "\\")))
 }
 
-/// Иконка трея рисуется кодом: зелёный круг с нотой на прозрачном фоне.
+/// Иконка трея: скруглённый логотип из assets/logo.png, иначе — нарисованный круг.
 pub fn make_icon() -> tray_icon::Icon {
+    const LOGO: &[u8] = include_bytes!("../assets/logo.png");
+    if let Ok(image) = image::load_from_memory(LOGO) {
+        let small = image.resize(32, 32, image::imageops::FilterType::Triangle).to_rgba8();
+        if let Ok(icon) = tray_icon::Icon::from_rgba(small.into_raw(), 32, 32) {
+            return icon;
+        }
+    }
     const SIZE: u32 = 32;
     let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
     let center = SIZE as f32 / 2.0;
