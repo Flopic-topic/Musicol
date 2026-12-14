@@ -4418,16 +4418,11 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), px(4.0), px(10.0), false, 216, 26, |ui| {
+    panel_card_padded(ui, palette, radius, px(6.0), px(2.0), px(10.0), true, 150, 30, |ui| {
         transport_body(app, ui, palette);
     });
-    // Прослойка между панелью и границей окна: 2 точки цвета фона,
-    // иначе панель визуально срастается с краем.
-    let bottom_strip = Rect::from_min_size(
-        Pos2::new(ui.max_rect().left(), ui.max_rect().bottom() - px(2.0)),
-        Vec2::new(ui.max_rect().width(), px(2.0)),
-    );
-    ui.painter().rect_filled(bottom_strip, 0.0, palette.bg);
+    // Ничего не дорисовываем: под панелью остаются 2 точки фона до края окна,
+    // список просвечивает через полупрозрачную подложку.
 }
 
 /// Скорость в человеческом виде: «1×», «1.5×».
