@@ -397,7 +397,10 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         // Сначала оставляем место значкам, остальное отдаём поиску.
         let room = ui.available_width();
         let width = (room - px(250.0)).clamp(px(150.0), px(460.0));
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(42.0)), Sense::hover());
+        let (rect, pill) = ui.allocate_exact_size(Vec2::new(width, px(42.0)), Sense::click());
+        if pill.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
         ui.painter()
             .rect_filled(rect, px(21.0), theme::translucent(255, 255, 255, 14));
         ui.painter().rect_stroke(
@@ -414,16 +417,38 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             palette.muted,
         );
         let field_rect = Rect::from_min_max(
-            Pos2::new(rect.left() + px(38.0), rect.top() + px(9.0)),
-            Pos2::new(rect.right() - px(16.0), rect.bottom() - px(9.0)),
+            Pos2::new(rect.left() + px(38.0), rect.top() + px(3.0)),
+            Pos2::new(rect.right() - px(16.0), rect.bottom() - px(3.0)),
         );
-        let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field_rect));
-        field_ui.add(
+        let mut field_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(field_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        {
+            // У поля нет своей рамки и подсветки фокуса: рисуем только пилюлю.
+            let style = field_ui.style_mut();
+            for widget in [
+                &mut style.visuals.widgets.inactive,
+                &mut style.visuals.widgets.hovered,
+                &mut style.visuals.widgets.active,
+            ] {
+                widget.bg_stroke = egui::Stroke::NONE;
+            }
+            // Рамку фокуса рисует selection.stroke — у поиска её быть не должно.
+            style.visuals.selection.stroke = egui::Stroke::NONE;
+        }
+        let field = field_ui.add(
             egui::TextEdit::singleline(&mut app.search)
                 .hint_text("Поиск по названию, исполнителю, альбому…")
                 .background_color(Color32::TRANSPARENT)
+                .vertical_align(Align::Center)
                 .desired_width(field_rect.width()),
         );
+        // Клик по любому месту пилюли ставит курсор в поле.
+        if pill.clicked() {
+            field.request_focus();
+        }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(16.0));

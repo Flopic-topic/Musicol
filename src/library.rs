@@ -204,6 +204,7 @@ pub fn read_meta(path: &Path) -> Option<TrackMeta> {
         }
     }
     clean_meta(&mut meta, path);
+    tidy_fields(&mut meta);
     Some(meta)
 }
 
@@ -236,6 +237,33 @@ pub fn clean_meta(meta: &mut TrackMeta, path: &Path) {
     if artist_dirty && !parts.artist.trim().is_empty() {
         meta.artist = parts.artist;
     }
+}
+
+/// Чистит альбом и авторов после чтения тегов: адрес сайта или название трека
+/// в поле альбома — это мусор, а не альбом.
+pub fn tidy_fields(meta: &mut TrackMeta) {
+    // Скобки и кавычки вокруг названия альбома — тоже мусор.
+    let album = meta
+        .album
+        .trim()
+        .trim_matches(['[', ']', '(', ')', '"', '\''])
+        .trim()
+        .to_string();
+    let site = !album.is_empty()
+        && (crate::names::looks_like_site(&album)
+            || album.to_lowercase().contains("http")
+            || album.to_lowercase().contains("www."));
+    let title = meta.title.trim().to_lowercase();
+    let same_as_title = !album.is_empty()
+        && !title.is_empty()
+        && album.to_lowercase().starts_with(&title);
+    if site || same_as_title {
+        meta.album.clear();
+    } else {
+        meta.album = album;
+    }
+    meta.artist = crate::names::clean_artist(&meta.artist);
+    meta.title = crate::names::strip_trailing_artist(&meta.title, &meta.artist);
 }
 
 fn gain(tag: &lofty::tag::Tag, key: ItemKey) -> Option<f32> {

@@ -1187,7 +1187,28 @@ impl App {
                 .file_stem()
                 .map(|value| value.to_string_lossy().to_string())
                 .unwrap_or_default();
-            // Берём имя из файла: теги могли прийти с адресами сайтов и мусором.
+            // Сначала перечитываем теги: они точнее имени файла. Если тегов нет —
+            // разбираем имя файла.
+            if let Some(meta) = crate::library::read_meta(&track.path) {
+                let title = if meta.title.trim().is_empty() {
+                    track.title.clone()
+                } else {
+                    meta.title.clone()
+                };
+                let artist = if meta.artist.trim().is_empty() {
+                    track.artist.clone()
+                } else {
+                    meta.artist.clone()
+                };
+                let album = meta.album.clone();
+                if title != track.title || artist != track.artist || album != track.album {
+                    if let Some(db) = self.db.as_ref() {
+                        let _ = db.update_track_fields(track.id, &artist, &title, &album);
+                    }
+                    updated += 1;
+                }
+                continue;
+            }
             let parts = crate::names::parse(&stem);
             if parts.title.trim().is_empty() {
                 continue;
@@ -1208,6 +1229,32 @@ impl App {
         self.reload();
         self.status = format!("имена обновлены у {updated} треков");
         log_line(&format!("имена: перечитано {updated}"));
+    }
+
+    /// Чистит альбом и авторов у всей библиотеки по уже загруженным данным:
+    /// убирает из альбома адреса сайтов и повторы названия трека.
+    pub fn tidy_library_fields(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut changed = 0usize;
+        for track in self.tracks.clone() {
+            let mut meta = crate::library::TrackMeta {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                album: track.album.clone(),
+                ..Default::default()
+            };
+            crate::library::tidy_fields(&mut meta);
+            if meta.album != track.album || meta.artist != track.artist || meta.title != track.title
+            {
+                db.update_track_fields(track.id, &meta.artist, &meta.title, &meta.album);
+                changed += 1;
+            }
+        }
+        self.reload();
+        self.status = format!("поля очищены у {changed} треков");
+        log_line(&format!("метаданные: очищено {changed}"));
     }
 
     /// Переводит латинские названия треков в кириллицу по кнопке — только те,

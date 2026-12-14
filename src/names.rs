@@ -107,17 +107,50 @@ pub fn parse(stem: &str) -> NameParts {
     }
 }
 
-/// Исполнитель без «feat.» и с нормальными разделителями списка.
+/// Исполнитель без «feat.», «by» и прочих служебных слов.
 pub fn clean_artist(value: &str) -> String {
     let mut text = clean_text(value);
-    for marker in [" feat", " ft.", " featuring", " prod", " prod."] {
+    for marker in [" feat", " ft.", " featuring", " prod", " prod.", " by ", " с участием"] {
         if let Some(position) = text.to_lowercase().find(marker) {
             text = text[..position].to_string();
         }
     }
+    // Хвосты вида «…, byt» после списка авторов.
+    let parts: Vec<String> = text
+        .split(',')
+        .map(|part| part.trim().to_string())
+        .filter(|part| {
+            let lower = part.to_lowercase();
+            !part.is_empty()
+                && !matches!(lower.as_str(), "by" | "byt" | "prod" | "feat" | "ft" | "official")
+        })
+        .collect();
+    text = parts.join(", ");
     // «Lida x Stint» и «Lida & Stint» для поиска читаются как два артиста.
     text = text.replace(" x ", ", ").replace(" & ", ", ");
     text.trim_matches(|c: char| c.is_whitespace() || c == ',').to_string()
+}
+
+/// Убирает из названия исполнителя, если он приписан в конце («RRage Bite Sopka MellSher»).
+pub fn strip_trailing_artist(title: &str, artist: &str) -> String {
+    let lower_title = title.to_lowercase();
+    let mut cut = title.len();
+    for part in artist.split(',').map(str::trim).filter(|part| part.chars().count() > 2) {
+        let needle = part.to_lowercase();
+        if lower_title.ends_with(&needle) {
+            let position = title.len() - part.len();
+            cut = cut.min(position);
+        }
+    }
+    let result = title[..cut]
+        .trim_end_matches(|symbol: char| symbol.is_whitespace() || symbol == '-' || symbol == '—')
+        .trim()
+        .to_string();
+    if result.chars().count() < 2 {
+        title.trim().to_string()
+    } else {
+        result
+    }
 }
 
 /// Режет хвост названия, если в нём повторяется исполнитель или мусорное слово.
@@ -381,7 +414,7 @@ fn split_at_separator(text: &str) -> Option<(String, String)> {
 }
 
 /// Похоже ли содержимое скобок на адрес сайта: «SkySound.cc», «hitmo.net», «www.x.ru».
-fn looks_like_site(inner: &str) -> bool {
+pub fn looks_like_site(inner: &str) -> bool {
     let lower = inner.trim().to_lowercase();
     if lower.contains("www.") || lower.contains("http") {
         return true;

@@ -352,6 +352,14 @@ impl Db {
         );
     }
 
+    /// Меняет автора, название и альбом.
+    pub fn update_track_fields(&self, id: i64, artist: &str, title: &str, album: &str) {
+        let _ = self.conn.execute(
+            "UPDATE tracks SET artist = ?1, title = ?2, album = ?3 WHERE id = ?4",
+            params![artist, title, album, id],
+        );
+    }
+
     /// Меняет исполнителя и название трека в базе.
     pub fn update_names(&self, id: i64, artist: &str, title: &str) {
         let _ = self.conn.execute(
