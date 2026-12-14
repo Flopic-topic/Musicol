@@ -2615,10 +2615,16 @@ fn section_system(
             });
             ui.add_space(px(6.0));
             for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
+                let engine_hint = if engine == "soundcloud" {
+                    "SoundCloud в России блокируется: вход и поиск сработают только с системным VPN"
+                } else {
+                    "нужен вход в аккаунт: поиск, плейлисты и тексты идут через него"
+                };
                 let saved = crate::cookies::has_token(engine);
                 ui.horizontal(|ui| {
                     ui.add_space(px(16.0));
-                    ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title));
+                    ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title))
+                        .on_hover_text(engine_hint);
                     ui.label(
                         egui::RichText::new(if saved { "вход сохранён" } else { "не сохранён" })
                             .size(px(11.0))
@@ -2707,25 +2713,6 @@ fn section_system(
         }
         // Подстраница «Общие»: окно, трей, автозапуск и где лежат данные.
         _ => {
-            ui.horizontal(|ui| {
-                ui.add_space(px(16.0));
-                ui.add_sized([px(140.0), px(20.0)], egui::Label::new("Прокси"));
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut settings.proxy)
-                            .hint_text("http://127.0.0.1:10809 или socks5://127.0.0.1:1080")
-                            .desired_width(px(260.0)),
-                    )
-                    .changed()
-                {
-                    *changed = true;
-                }
-                ui.label(
-                    egui::RichText::new("для заблокированных площадок: пусто — напрямую")
-                        .size(px(10.5))
-                        .color(palette.muted),
-                );
-            });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 if ui
@@ -3889,6 +3876,9 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     app.show_similar = open;
 }
 
+/// Общая подсказка про заблокированные площадки.
+const BLOCKED_HINT: &str = "В России SoundCloud не открывается напрямую — поиск и скачивание с него идут, только если включён VPN для всей системы (браузерный не помогает). YouTube работает, но медленно; Яндекс.Музыке нужен вход в аккаунт.";
+
 fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if !app.show_download {
         return;
@@ -3910,7 +3900,8 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
                     .size(px(11.0))
                     .color(palette.muted),
-            );
+            )
+            .on_hover_text(BLOCKED_HINT);
             ui.add(
                 egui::TextEdit::singleline(&mut app.download_target)
                     .hint_text("https://youtu.be/… или Кошка Пыль")
@@ -4024,7 +4015,8 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 egui::RichText::new("Ссылка на плейлист SoundCloud, YouTube или Яндекс.Музыки: отметьте нужные треки")
                     .size(px(11.0))
                     .color(palette.muted),
-            );
+            )
+            .on_hover_text(BLOCKED_HINT);
             ui.add(
                 egui::TextEdit::singleline(&mut app.playlist_url)
                     .hint_text("https://soundcloud.com/…/sets/… или ссылка на плейлист")
@@ -4139,11 +4131,16 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                         format_duration((duration * 1000.0) as u64)
                                     )
                                 };
-                                ui.label(
+                                let details = ui.label(
                                     egui::RichText::new(ellipsize(&details, px(300.0), 10.5))
                                         .size(px(10.5))
                                         .color(palette.muted),
                                 );
+                                if platform == crate::net::Platform::Soundcloud {
+                                    details.on_hover_text(
+                                        "SoundCloud в России блокируется: сработает только с системным VPN",
+                                    );
+                                }
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let yandex = platform == crate::net::Platform::Yandex;

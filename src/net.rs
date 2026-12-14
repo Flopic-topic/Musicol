@@ -213,7 +213,7 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         return Vec::new();
     };
     let search = format!("ytsearch{}:{} {}", limit, query.artist, query.title);
-    let output = ytdlp_command(&ytdlp)
+    let output = hidden(&ytdlp)
         .args([
             "--encoding",
             "utf-8",
@@ -341,25 +341,14 @@ pub struct LyricsCandidate {
     pub synced: bool,
 }
 
-/// Прокси из настроек, если он задан.
-pub fn proxy_config() -> Option<ureq::Proxy> {
-    let value = crate::theme::settings().proxy.trim().to_string();
-    if value.is_empty() {
-        return None;
-    }
-    ureq::Proxy::new(&value).ok()
-}
-
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let mut builder = ureq::Agent::config_builder()
+        ureq::Agent::config_builder()
             .user_agent(FORMAT_AGENT)
-            .timeout_global(Some(REQUEST_TIMEOUT));
-        if let Some(proxy) = proxy_config() {
-            builder = builder.proxy(Some(proxy));
-        }
-        builder.build().new_agent()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build()
+            .new_agent()
     })
 }
 
@@ -412,13 +401,11 @@ pub fn download_bytes(url: &str) -> Option<Vec<u8>> {
 pub fn file_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        let mut builder = ureq::Agent::config_builder()
+        ureq::Agent::config_builder()
             .user_agent(BROWSER_AGENT)
-            .timeout_global(Some(Duration::from_secs(600)));
-        if let Some(proxy) = proxy_config() {
-            builder = builder.proxy(Some(proxy));
-        }
-        builder.build().new_agent()
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .new_agent()
     })
 }
 
@@ -1900,21 +1887,6 @@ pub fn is_link(target: &str) -> bool {
     text.starts_with("http://") || text.starts_with("https://")
 }
 
-/// Команда yt-dlp: скрытое окно и прокси из настроек, если он задан.
-fn ytdlp_command(program: &std::path::Path) -> std::process::Command {
-    let mut command = std::process::Command::new(program);
-    let proxy = crate::theme::settings().proxy.trim().to_string();
-    if !proxy.is_empty() {
-        command.args(["--proxy", &proxy]);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command
-}
 
 fn hidden(program: &std::path::Path) -> std::process::Command {
     let mut command = std::process::Command::new(program);
@@ -2290,7 +2262,7 @@ pub fn media_info_json(json: &Value) -> Option<MediaInfo> {
 /// Сведения о ролике через yt-dlp: название, канал и адрес превью.
 pub fn media_info(source: &str) -> Option<MediaInfo> {
     let ytdlp = ensure_ytdlp().ok()?;
-    let output = ytdlp_command(&ytdlp)
+    let output = hidden(&ytdlp)
         .args([
             "--encoding",
             "utf-8",
@@ -2584,7 +2556,7 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     let Ok(ytdlp) = ensure_ytdlp() else {
         return Vec::new();
     };
-    let output = ytdlp_command(&ytdlp)
+    let output = hidden(&ytdlp)
         .args([
             "--dump-single-json",
             "--flat-playlist",
@@ -2730,7 +2702,7 @@ pub fn search_platform_result(
     }
     let ytdlp = ensure_ytdlp()?;
     let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
-    let output = ytdlp_command(&ytdlp)
+    let output = hidden(&ytdlp)
         .args([
             "--dump-single-json",
             "--flat-playlist",
@@ -2878,7 +2850,7 @@ pub fn download_audio(
     args.push(source.clone());
 
     DOWNLOAD_PROGRESS.store(0, std::sync::atomic::Ordering::SeqCst);
-    let mut child = ytdlp_command(&ytdlp)
+    let mut child = hidden(&ytdlp)
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
