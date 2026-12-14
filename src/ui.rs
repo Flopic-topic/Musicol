@@ -3801,6 +3801,12 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .default_size(Vec2::new(px(640.0), px(660.0)))
         .min_size(Vec2::new(px(560.0), px(520.0)))
         .show(ui.ctx(), |ui| {
+            // Всё окно прокручивается: содержимого больше, чем любая высота,
+            // и раньше нижние кнопки просто обрезались краем окна.
+            egui::ScrollArea::vertical()
+                .id_salt("download-scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             ui.label(
                 egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
                     .size(px(11.0))
@@ -4058,6 +4064,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.add_space(px(2.0));
                         ui.separator();
                     }
+                });
                 });
         });
     if load_playlist {
