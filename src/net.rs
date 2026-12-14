@@ -2528,6 +2528,24 @@ mod tests {
 
     #[test]
     #[ignore]
+    fn live_ru_lyrics_sources() {
+        let query = Query::with_duration("MORGENSHTERN", "Новый Мерин", 152_000);
+        let found = lyrics_options_for(&query);
+        println!("вариантов {}", found.len());
+        for candidate in &found {
+            println!(
+                "{}: {} строк, синхрон {}",
+                candidate.source,
+                candidate.text.lines().count(),
+                candidate.synced
+            );
+        }
+        let best = best_lyrics(&found).expect("текст");
+        println!("лучший: {} синхрон {}", best.source, best.synced);
+    }
+
+    #[test]
+    #[ignore]
     fn live_netease_lyrics() {
         for (artist, title) in [("MORGENSHTERN", "Новый Мерин"), ("Radiohead", "Creep")] {
             let query = Query::new(artist, title);
