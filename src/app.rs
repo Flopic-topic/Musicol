@@ -4063,9 +4063,22 @@ impl eframe::App for App {
         self.apply_font(&ctx);
         self.apply_mode(&ctx);
         if std::mem::take(&mut self.hide_requested) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            self.hidden_to_tray = true;
-            self.save_now();
+            // Без значка в трее окно спрятать нельзя: вернуть его будет нечем.
+            let tray = self
+                .system
+                .as_ref()
+                .map(|system| system.tray_available())
+                .unwrap_or(false);
+            if tray {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                self.hidden_to_tray = true;
+                log_line("окно свёрнуто в трей");
+                self.save_now();
+            } else {
+                self.status =
+                    "трей недоступен — окно осталось на экране".to_string();
+                log_line("трей недоступен, сворачивание отменено");
+            }
         }
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
             // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.
