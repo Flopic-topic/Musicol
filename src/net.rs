@@ -355,7 +355,24 @@ fn fetch_json_with(url: &str, timeout: Duration) -> Option<Value> {
 
 /// Картинка по адресу — для обложек и превью.
 pub fn download_bytes(url: &str) -> Option<Vec<u8>> {
-    let mut response = agent()
+    download_bytes_limit(url, 8 * 1024 * 1024)
+}
+
+/// Агент для больших файлов: обычные запросы живут 6 секунд, а обложка
+/// или yt-dlp с ffmpeg столько не качаются.
+pub fn file_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .user_agent(BROWSER_AGENT)
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .new_agent()
+    })
+}
+
+pub fn download_bytes_limit(url: &str, limit: u64) -> Option<Vec<u8>> {
+    let mut response = file_agent()
         .get(url)
         .header("User-Agent", BROWSER_AGENT)
         .call()
@@ -366,7 +383,7 @@ pub fn download_bytes(url: &str) -> Option<Vec<u8>> {
     response
         .body_mut()
         .with_config()
-        .limit(8 * 1024 * 1024)
+        .limit(limit)
         .read_to_vec()
         .ok()
 }
@@ -1583,8 +1600,10 @@ pub fn ensure_ytdlp() -> Result<std::path::PathBuf, String> {
             }
         }
     }
-    let Some(bytes) = download_bytes("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe")
-    else {
+    let Some(bytes) = download_bytes_limit(
+        "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+        96 * 1024 * 1024,
+    ) else {
         return Err("не удалось скачать yt-dlp".to_string());
     };
     if let Some(parent) = target.parent() {
@@ -1639,11 +1658,68 @@ fn source_duration(ytdlp: &std::path::Path, target: &str) -> Option<f64> {
 /// Есть ли ffmpeg: без него yt-dlp не умеет перекодировать в mp3,
 /// и тогда трек сохраняется в исходном контейнере (m4a).
 fn ffmpeg_available() -> bool {
-    hidden(std::path::Path::new("ffmpeg"))
+    hidden(&ffmpeg_program())
         .arg("-version")
         .output()
         .map(|output| output.status.success())
         .unwrap_or(false)
+}
+
+/// Куда ставится ffmpeg: рядом с yt-dlp, в данных пользователя.
+pub fn ffmpeg_dir() -> std::path::PathBuf {
+    ytdlp_path()
+        .parent()
+        .map(|dir| dir.join("ffmpeg"))
+        .unwrap_or_else(|| std::env::temp_dir().join("musicol-ffmpeg"))
+}
+
+/// Чем пользуемся: своим ffmpeg, если он уже скачан, иначе тем, что в системе.
+pub fn ffmpeg_program() -> std::path::PathBuf {
+    let own = ffmpeg_dir().join("ffmpeg.exe");
+    if own.exists() {
+        own
+    } else {
+        std::path::PathBuf::from("ffmpeg")
+    }
+}
+
+/// Скачивает ffmpeg и ffprobe один раз: без них скачанное нельзя перевести в mp3
+/// и записать теги. Сжатые архивы небольшие, кладём рядом с yt-dlp.
+pub fn ensure_ffmpeg() -> Result<std::path::PathBuf, String> {
+    let dir = ffmpeg_dir();
+    let ffmpeg = dir.join("ffmpeg.exe");
+    let ffprobe = dir.join("ffprobe.exe");
+    if ffmpeg.exists() && ffprobe.exists() {
+        return Ok(dir);
+    }
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let archives = [
+        (
+            "ffmpeg.exe",
+            "https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-win32-x64.gz",
+        ),
+        (
+            "ffprobe.exe",
+            "https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffprobe-win32-x64.gz",
+        ),
+    ];
+    for (name, url) in archives {
+        let target = dir.join(name);
+        if target.exists() {
+            continue;
+        }
+        crate::app::log_line(&format!("скачивание ffmpeg: {name}"));
+        let Some(bytes) = download_bytes_limit(url, 96 * 1024 * 1024) else {
+            return Err("не удалось скачать ffmpeg".to_string());
+        };
+        let mut decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(&mut decoder, &mut unpacked)
+            .map_err(|error| format!("распаковка {name}: {error}"))?;
+        std::fs::write(&target, &unpacked).map_err(|error| error.to_string())?;
+    }
+    crate::app::log_line(&format!("ffmpeg готов: {}", dir.display()));
+    Ok(dir)
 }
 
 /// Скачивает трек и проверяет, что длительность совпала с оригиналом.
@@ -2304,7 +2380,14 @@ pub fn download_audio(
         "-o".into(),
         template,
     ];
-    if ffmpeg_available() {
+    // Без конвертации YouTube отдаёт m4a и webm: такие файлы не всякая сборка
+    // читает. Своя копия ffmpeg даёт ровный mp3 с тегами.
+    let ffmpeg = ensure_ffmpeg().ok();
+    if let Some(dir) = ffmpeg.as_ref() {
+        args.push("--ffmpeg-location".into());
+        args.push(dir.to_string_lossy().to_string());
+    }
+    if ffmpeg.is_some() || ffmpeg_available() {
         args.extend(["-x".into(), "--audio-format".into(), "mp3".into()]);
     }
     args.push(source.clone());
@@ -2422,6 +2505,27 @@ mod tests {
 
 
 
+
+
+    #[test]
+    #[ignore]
+    fn live_download_with_ffmpeg() {
+        let dir = crate::model::temp_sub("tests/download");
+        let result = download_audio(
+            "https://www.youtube.com/watch?v=E6oGK_RgfVM",
+            &dir,
+            30,
+            Platform::Youtube,
+        );
+        match result {
+            Ok(path) => {
+                let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                println!("скачано: {} ({} КБ)", path.display(), size / 1024);
+                println!("ffmpeg: {}", ffmpeg_dir().join("ffmpeg.exe").exists());
+            }
+            Err(error) => panic!("не скачалось: {error}"),
+        }
+    }
 
     #[test]
     #[ignore]

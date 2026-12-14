@@ -8,6 +8,7 @@ description = "Локальный аудиоплеер для Windows на Rust"
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "clipboard", "links", "system_fonts"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "symphonia-all"] }
 lofty = "0.25"
+flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 walkdir = "2.5"

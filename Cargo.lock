@@ -2241,6 +2241,7 @@ dependencies = [
  "base64 0.23.1",
  "eframe",
  "egui",
+ "flate2",
  "image",
  "lofty",
  "raw-window-handle",
