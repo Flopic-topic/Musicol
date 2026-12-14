@@ -668,21 +668,21 @@ pub fn accept_candidates(
             if wanted.is_empty() {
                 return false;
             }
-            let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
-                candidate.duration_ms.abs_diff(duration_ms)
-            } else {
-                u64::MAX
-            };
-            // Длительность известна — сверяем её: ролик на 54 секунды не наш трек.
+            // Длительность известна у обоих — сверяем её, и всё.
             if duration_ms > 0 && candidate.duration_ms > 0 {
-                return diff <= 15_000;
+                return candidate.duration_ms.abs_diff(duration_ms) <= 15_000;
             }
-            if title.contains(&wanted) || wanted.contains(&title) {
+            // Без длительности пропускаем только почти точное название:
+            // «v potoke» — это не «V potoke mode», и чужой ролик нам не нужен.
+            let ratio = title.chars().count() as f32 / wanted.chars().count().max(1) as f32;
+            if (title.contains(&wanted) || wanted.contains(&title)) && (0.75..=1.4).contains(&ratio)
+            {
                 return true;
             }
-            // Иначе нужны два слова названия: одного «mode» мало — иначе
-            // в список попадают французские мессы и всё подряд.
+            // Иначе нужны два слова названия: одного «mode» мало.
             words.iter().filter(|word| title.contains(*word)).count() >= 2
+                && candidate.duration_ms == 0
+                && duration_ms == 0
         });
         existing.append(&mut weak);
     }
@@ -4038,6 +4038,37 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn weak_matches_need_duration_or_exact_title() {
+        let query = crate::net::Query::with_duration("sayko", "V potoke mode", 193_000);
+        let candidate = |artist: &str, title: &str, seconds: u64| TrackCandidate {
+            source: "YouTube".to_string(),
+            artist: artist.to_string(),
+            title: title.to_string(),
+            album: String::new(),
+            year: String::new(),
+            duration_ms: seconds * 1000,
+            url: String::new(),
+        };
+        let mut list = Vec::new();
+        accept_candidates(
+            &mut list,
+            vec![
+                // Ролик на 1:21 с чужим «v potoke» — не наш трек.
+                candidate("aominee", "v potoke", 81),
+                // Ролик на 1:23 с тем же названием — тоже нет.
+                candidate("aominee", "v potoke mode", 83),
+                // А этот длится как наш трек — подходит.
+                candidate("sayko", "V potoke mode", 190),
+            ],
+            &query,
+            193_000,
+        );
+        assert_eq!(list.len(), 1, "остался только трек с подходящей длиной");
+        assert_eq!(list[0].artist, "sayko");
+    }
+
     #[test]
     fn candidates_drop_foreign_and_merge_sources() {
         let candidate = |source: &str, artist: &str, title: &str, seconds: u64| TrackCandidate {
@@ -4193,5 +4224,6 @@ mod tests {
         assert_eq!(config.rg_mode(), RgMode::Off);
     }
 }
+
 
 
