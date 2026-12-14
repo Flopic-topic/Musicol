@@ -454,7 +454,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     "Поиск по названию, исполнителю, альбому… (Ctrl+F)"
                 })
                 .background_color(Color32::TRANSPARENT)
-                .align(egui::Align2::CENTER_CENTER)
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(field_rect.width()),
         );
         // Клик по любому месту пилюли ставит курсор в поле.
@@ -1574,7 +1574,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if selected {
             nav.painter().rect_filled(
                 rect,
-                px(12.0),
+                px(theme::corner(12.0)),
                 theme::translucent(255, 255, 255, 16),
             );
             // Линия стоит по центру между краем плашки и текстом.
@@ -1847,7 +1847,8 @@ fn section_appearance(
         ui.add_space(px(16.0));
         let width = (ui.available_width() - px(24.0)).max(px(120.0));
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(56.0)), Sense::hover());
-        ui.painter().rect_filled(rect, px(10.0), palette.bg);
+        ui.painter()
+            .rect_filled(rect, px(theme::corner(10.0)), palette.bg);
         let stops: Vec<(Color32, f32)> = gradient_stops_for(app, settings)
             .into_iter()
             .map(|(color, position)| {
@@ -2003,7 +2004,8 @@ fn section_appearance(
         ui.add_space(px(16.0));
         let width = (ui.available_width() - px(24.0)).max(px(120.0));
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(64.0)), Sense::hover());
-        ui.painter().rect_filled(rect, px(10.0), palette.bg);
+        ui.painter()
+            .rect_filled(rect, px(theme::corner(10.0)), palette.bg);
         let scale = ui.ctx().pixels_per_point().max(1.0);
         let texture = app.waves_preview(
             ui.ctx(),
@@ -3027,7 +3029,8 @@ fn pill_button(ui: &mut Ui, text: &str, active: bool, palette: &Palette) -> Resp
     } else {
         egui::Stroke::new(1.0, theme::translucent(255, 255, 255, 24))
     };
-    ui.painter().rect_filled(rect, px(13.0), fill);
+    ui.painter()
+        .rect_filled(rect, px(theme::corner(13.0)), fill);
     ui.painter()
         .rect_stroke(rect, px(13.0), stroke, egui::StrokeKind::Inside);
     ui.painter().galley(
