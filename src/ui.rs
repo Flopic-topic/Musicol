@@ -203,8 +203,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .resizable(true)
         .show_separator_line(false)
         // Содержимое плеера занимает около 130 точек: меньше — и низ обрезался.
-        .default_size(px(settings.transport_height.max(138.0).clamp(138.0, 160.0)))
-        .size_range(px(132.0)..=px(260.0))
+        .default_size(px(settings.transport_height.max(152.0).clamp(152.0, 170.0)))
+        .size_range(px(148.0)..=px(260.0))
         .show(ui, |ui| transport(app, ui, &palette));
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
@@ -510,18 +510,6 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .clicked()
             {
                 app.scan_library();
-            }
-            if icon_tip(
-                ui,
-                Glyph::ChevronDownLine,
-                px(19.0),
-                false,
-                palette,
-                "Свернуть в трей",
-            )
-            .clicked()
-            {
-                app.hide_to_tray();
             }
             // Пустое место между поиском и правыми кнопками: скачивание встаёт
             // вплотную к полю поиска.
@@ -4493,6 +4481,12 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
         });
 
+        // Кнопки ставим ровно по центру всей панели: слева обложка с текстом,
+        // справа значки, а между ними — управление.
+        let left_block = cover + px(20.0) + text_width;
+        let right_block = icons_area + px(12.0);
+        let shift = (full / 2.0 - left_block - center / 2.0).max(px(0.0));
+        ui.add_space(shift);
         // Центр: кнопки, а сразу под ними — время по центру.
         ui.allocate_ui_with_layout(
             Vec2::new(center, px(88.0)),
@@ -4592,11 +4586,19 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     // Скорость: 0.5×, 1×, 1.5×, 2× — сразу справа от времени.
                     ui.add_space(px(8.0));
                     let current = app.config.playback_speed;
+                    ui.scope(|ui| {
+                    let style = ui.style_mut();
+                    style.spacing.interact_size.y = px(24.0);
+                    style.spacing.button_padding = egui::vec2(px(10.0), px(4.0));
+                    style.visuals.widgets.inactive.weak_bg_fill = theme::translucent(255, 255, 255, 14);
+                    style.visuals.widgets.inactive.bg_fill = theme::translucent(255, 255, 255, 14);
+                    style.visuals.widgets.hovered.weak_bg_fill = theme::translucent(255, 255, 255, 24);
+                    style.visuals.widgets.hovered.bg_fill = theme::translucent(255, 255, 255, 24);
                     egui::ComboBox::from_id_salt("playback-speed")
-                        .width(px(58.0))
+                        .width(px(64.0))
                         .selected_text(
                             egui::RichText::new(format_speed(current))
-                                .size(px(10.5))
+                                .size(px(11.5))
                                 .color(palette.text),
                         )
                         .show_ui(ui, |ui| {
@@ -4611,6 +4613,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 }
                             }
                         });
+                    });
                 });
             },
         );
@@ -4651,8 +4654,15 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             app.config.mode = "Mini".to_string();
                             app.mark_dirty();
                         }
-                        if icon_tip(ui, Glyph::Tray, px(15.0), false, &palette, "Свернуть в трей")
-                            .clicked()
+                        if icon_tip(
+                            ui,
+                            Glyph::ChevronDownLine,
+                            px(15.0),
+                            false,
+                            &palette,
+                            "Свернуть в трей",
+                        )
+                        .clicked()
                         {
                             app.hide_to_tray();
                         }
