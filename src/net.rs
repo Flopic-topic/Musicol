@@ -595,6 +595,13 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
                 let haystack = format!("{} {}", candidate.title, candidate.artist).to_lowercase();
                 let title = crate::names::clean_text(&candidate.title).to_lowercase();
                 let wanted = crate::names::clean_text(&query.title).to_lowercase();
+                // Исполнитель с площадки должен совпасть, если он известен.
+                let artist_ok = query.artist.trim().is_empty()
+                    || candidate.artist.trim().is_empty()
+                    || artist_matches(&candidate.artist, &query.artist);
+                if !artist_ok {
+                    return None;
+                }
                 let hits = words.iter().filter(|word| haystack.contains(*word)).count();
                 let exact = !wanted.is_empty() && title.contains(&wanted);
                 // У роликов с YouTube совпадения по одному слову почти всегда мусор
@@ -1725,8 +1732,7 @@ fn genius_json(url: &str) -> Option<Value> {
 
 /// Песни из ответа поиска Genius: адрес и название. Сначала те, где совпал автор.
 fn genius_song_hits(json: &Value, query: &Query) -> Vec<(String, String)> {
-    let mut good = Vec::new();
-    let mut other = Vec::new();
+    let mut good: Vec<(String, String)> = Vec::new();
     let sections = json
         .pointer("/response/sections")
         .and_then(Value::as_array)
@@ -1757,15 +1763,14 @@ fn genius_song_hits(json: &Value, query: &Query) -> Vec<(String, String)> {
                 .pointer("/primary_artist/name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let entry = (url.to_string(), title);
-            if artist_matches(artist, &query.artist) {
-                good.push(entry);
-            } else {
-                other.push(entry);
+            // Чужого исполнителя не берём вовсе: иначе к «sayko» приходит
+            // французская песня, где совпало одно слово.
+            if !query.artist.trim().is_empty() && !artist_matches(artist, &query.artist) {
+                continue;
             }
+            good.push((url.to_string(), title));
         }
     }
-    good.extend(other);
     good
 }
 

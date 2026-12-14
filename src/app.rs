@@ -453,6 +453,29 @@ pub fn normalize_title(value: &str) -> String {
 }
 
 /// Группы треков, которые похожи на один и тот же в нескольких папках.
+/// Время для журнала: «2026-12-14 19:12:34».
+pub fn now_text() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0) as i64;
+    let days = seconds / 86_400;
+    let rest = seconds % 86_400;
+    let (hour, minute, second) = (rest / 3600, (rest % 3600) / 60, rest % 60);
+    // Календарь по алгоритму Howard Hinnant: без внешних библиотек.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
+}
+
 /// Остался ли в имени адрес сайта («Muzek.net» и подобное).
 fn has_site_name(value: &str) -> bool {
     value
@@ -997,6 +1020,7 @@ impl App {
             mode_applied: None,
             full_size: None,
         };
+        app.action_log(&format!("запуск Musicol {VERSION}"));
         app.start_key_watcher();
         app.prefetch_ytdlp();
         app.reload();
@@ -1723,12 +1747,7 @@ impl App {
     /// Отдельный журнал действий: по нему видно, что именно нажали и что записали.
     pub fn action_log(&self, what: &str) {
         let path = data_dir().join("actions.log");
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|value| value.as_secs())
-            .unwrap_or(0);
-        let line = format!("{stamp} {what}
-");
+        let line = format!("{} {what}\n", now_text());
         let _ = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -1840,6 +1859,10 @@ impl App {
             return;
         }
         self.meta_error = None;
+        self.action_log(&format!(
+            "поиск | трек «{} — {}» | запрос «{}»",
+            query.artist, query.title, query.text()
+        ));
         self.found = Some(SearchResults {
             track_id: track.id,
             ..SearchResults::default()
@@ -2477,6 +2500,7 @@ impl App {
             arrived = true;
             match event {
                 NetEvent::Covers(id, covers) => {
+                    self.action_log(&format!("обложки | трек {id} | нашлось {}", covers.len()));
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
                             search.covers = covers;
@@ -2485,6 +2509,7 @@ impl App {
                     }
                 }
                 NetEvent::Lyrics(id, lyrics) => {
+                    self.action_log(&format!("тексты | трек {id} | нашлось {}", lyrics.len()));
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
                             search.lyrics = lyrics;
@@ -2523,6 +2548,12 @@ impl App {
                     ));
                 }
                 NetEvent::TracksFrom(id, tracks) => {
+                    if !tracks.is_empty() {
+                        self.action_log(&format!(
+                            "поиск | трек {id} | пришло вариантов {}",
+                            tracks.len()
+                        ));
+                    }
                     let query = self.track_index.get(&id).map(crate::net::make_query);
                     let duration = self
                         .track_index
@@ -2677,8 +2708,13 @@ impl App {
                                 if let Some(db) = self.db.as_ref() {
                                     db.update_track_fields(id, &artist, &title, &album);
                                 }
+                                let path = self
+                                    .track_index
+                                    .get(&id)
+                                    .map(|track| track.path_display())
+                                    .unwrap_or_default();
                                 self.action_log(&format!(
-                                    "теги: «{artist}» — «{title}» записаны в {id}"
+                                    "теги | трек {id} | файл {path} | стало: «{artist}» — «{title}», альбом «{album}» | результат: записано"
                                 ));
                                 if let Some(track) = self.track_index.get_mut(&id) {
                                     if !artist.trim().is_empty() {
@@ -2709,7 +2745,7 @@ impl App {
                     Err(error) => {
                         log_line(&format!("теги трека {id}: {error}"));
                         self.status = format!("теги не записались: {error}");
-                        self.action_log(&format!("теги: ошибка на {id}: {error}"));
+                        self.action_log(&format!("теги | трек {id} | результат: ошибка {error}"));
                     }
                 },
                 NetEvent::Connected(engine, result) => match result {
