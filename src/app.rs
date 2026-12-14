@@ -588,6 +588,8 @@ enum NetEvent {
     AutoLyrics(i64, Option<LyricsCandidate>),
     /// Варианты автора, названия и альбома с площадок.
     Tracks(i64, Vec<TrackCandidate>),
+    /// Часть сведений от одной площадки: окно заполняется по мере ответов.
+    TracksFrom(i64, Vec<TrackCandidate>),
     /// Теги записаны в файл.
     MetadataApplied(i64, Result<(), String>),
     /// Варианты для скачивания с площадки.
@@ -679,6 +681,8 @@ pub struct App {
     pub pending_delete: Option<i64>,
     /// Когда запросили удаление: кнопка включается через 3 секунды.
     pub delete_armed_at: Instant,
+    /// Удаление прямо из окна дубликатов: трек и время запроса.
+    pub dupes_delete: Option<(i64, Instant)>,
     /// Что настраиваем окном эквалайзера: трек или плейлист.
     pub eq_target: Option<EqTarget>,
     pub show_eq_target: bool,
@@ -825,6 +829,7 @@ impl App {
             download_searching: false,
             pending_delete: None,
             delete_armed_at: Instant::now(),
+            dupes_delete: None,
             eq_target: None,
             show_eq_target: false,
             crossfade_until: None,
@@ -1603,15 +1608,54 @@ impl App {
             .ok();
 
         if sources.any() {
-            let sender = self.net_sender.clone();
-            std::thread::Builder::new()
-                .name("musicol-tracks".into())
-                .spawn(move || {
-                    let budget = crate::net::SEARCH_BUDGET;
-                    let found = crate::net::metadata_options_for(&query, sources, budget);
-                    let _ = sender.send(NetEvent::Tracks(id, found));
-                })
-                .ok();
+            // Каждая площадка отвечает отдельно: окно заполняется по мере ответов.
+            let mut spawn_source = |name: &'static str,
+                                    query: crate::net::Query,
+                                    work: Box<dyn Fn(&crate::net::Query) -> Vec<TrackCandidate> + Send>| {
+                let sender = self.net_sender.clone();
+                std::thread::Builder::new()
+                    .name(format!("musicol-tracks-{name}").into())
+                    .spawn(move || {
+                        let found = work(&query);
+                        let _ = sender.send(NetEvent::TracksFrom(id, found));
+                    })
+                    .ok();
+            };
+            if sources.deezer {
+                spawn_source("deezer", query.clone(), Box::new(|q| crate::net::deezer_tracks(q, 10)));
+            }
+            if sources.itunes {
+                spawn_source("itunes", query.clone(), Box::new(|q| crate::net::itunes_tracks(q, 10)));
+            }
+            if sources.musicbrainz {
+                spawn_source(
+                    "musicbrainz",
+                    query.clone(),
+                    Box::new(|q| crate::net::musicbrainz_tracks(q, 10)),
+                );
+            }
+            if let Some(token) = crate::cookies::load_token("yandex") {
+                spawn_source(
+                    "yandex",
+                    query.clone(),
+                    Box::new(move |q| {
+                        let text = format!("{} {}", q.artist, q.title);
+                        let Ok(list) = crate::net::yandex_search_options(&text, &token, 10) else {
+                            return Vec::new();
+                        };
+                        list.into_iter()
+                            .map(|option| TrackCandidate {
+                                source: "Яндекс",
+                                artist: option.uploader,
+                                title: option.title,
+                                album: String::new(),
+                                duration_ms: (option.duration_s * 1000.0) as u64,
+                                url: option.url,
+                            })
+                            .collect()
+                    }),
+                );
+            }
         }
     }
 
@@ -2165,6 +2209,22 @@ impl App {
                         candidate.source
                     ));
                 }
+                NetEvent::TracksFrom(id, tracks) => {
+                    if let Some(search) = self.found.as_mut() {
+                        if search.track_id == id {
+                            for candidate in tracks {
+                                let duplicate = search.tracks.iter().any(|existing| {
+                                    existing.title.eq_ignore_ascii_case(&candidate.title)
+                                        && existing.artist.eq_ignore_ascii_case(&candidate.artist)
+                                });
+                                if !duplicate {
+                                    search.tracks.push(candidate);
+                                }
+                            }
+                            search.tracks_done = true;
+                        }
+                    }
+                }
                 NetEvent::Tracks(id, tracks) => {
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
@@ -2605,21 +2665,37 @@ impl App {
     }
 
     /// Группы дублей: по названию и исполнителю, с путями для показа.
-    pub fn duplicate_groups(&self) -> Vec<Vec<(String, String)>> {
+    pub fn duplicate_groups(&self) -> Vec<Vec<(i64, String, String)>> {
         find_duplicates(&self.tracks)
             .into_iter()
             .map(|ids| {
                 ids.into_iter()
-                    .filter_map(|id| self.track_index.get(&id))
-                    .map(|track| {
-                        (
+                    .filter_map(|id| {
+                        let track = self.track_index.get(&id)?;
+                        Some((
+                            id,
                             format!("{} — {}", track.artist_or_unknown(), track.title),
                             track.path_display(),
-                        )
+                        ))
                     })
                     .collect()
             })
             .collect()
+    }
+
+    /// Спрашивает удаление из окна дубликатов: кнопка включится через 3 секунды.
+    pub fn ask_delete_from_duplicates(&mut self, track_id: i64) {
+        if self.playing == Some(track_id) {
+            self.status = "этот трек играет — сначала переключите".to_string();
+            return;
+        }
+        self.dupes_delete = Some((track_id, Instant::now()));
+    }
+
+    /// Подтверждает удаление из окна дубликатов, если пауза прошла.
+    pub fn confirm_duplicates_delete(&mut self, track_id: i64) {
+        self.dupes_delete = None;
+        self.delete_track_file(track_id);
     }
 
     pub fn current_track(&self) -> Option<&Track> {

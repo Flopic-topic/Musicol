@@ -930,7 +930,7 @@ pub fn metadata_options_for(
     found
 }
 
-fn deezer_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+pub fn deezer_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     let variant = format!("{} {}", query.artist, query.title);
     let url = format!(
         "https://api.deezer.com/search?q={}&limit={}",
@@ -981,7 +981,7 @@ pub fn deezer_tracks_json(json: &Value) -> Vec<TrackCandidate> {
         .collect()
 }
 
-fn itunes_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+pub fn itunes_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     let variant = format!("{} {}", query.artist, query.title);
     let url = format!(
         "https://itunes.apple.com/search?term={}&entity=song&limit={}",
@@ -1029,7 +1029,7 @@ pub fn itunes_tracks_json(json: &Value) -> Vec<TrackCandidate> {
         .collect()
 }
 
-fn musicbrainz_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+pub fn musicbrainz_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     let variant = format!("{} {}", query.artist, query.title);
     let url = format!(
         "https://musicbrainz.org/ws/2/recording/?query={}&fmt=json&limit={}",

@@ -3497,6 +3497,24 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .show(covers, |ui| {
                         for (index, candidate) in results.covers.iter().enumerate() {
                             ui.group(|ui| {
+                                ui.horizontal(|ui| {
+                                    // Превью обложки: грузится в фоне.
+                                    let side = px(44.0);
+                                    let (area, _) =
+                                        ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
+                                    ui.painter().rect_filled(area, px(8.0), palette.card);
+                                    match app.thumbnail(ui.ctx(), &candidate.url) {
+                                        Some(texture) => {
+                                            rounded_image(ui.painter(), area, px(8.0), texture)
+                                        }
+                                        None => draw_glyph(
+                                            ui.painter(),
+                                            area.center(),
+                                            px(14.0),
+                                            Glyph::Disc,
+                                            palette.muted,
+                                        ),
+                                    }
                                 ui.vertical(|ui| {
                                     ui.label(
                                         egui::RichText::new(format!(
@@ -3521,6 +3539,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                     if ui.button("Поставить").clicked() {
                                         apply_cover = Some(index);
                                     }
+                                });
                                 });
                             });
                             ui.add_space(px(4.0));
@@ -4015,6 +4034,8 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     let mut open = app.show_duplicates;
     let groups = app.duplicate_groups();
+    let mut arm_duplicate: Option<i64> = None;
+    let mut delete_duplicate: Option<i64> = None;
     egui::Window::new("Дубликаты")
         .open(&mut open)
         .default_size(Vec2::new(px(620.0), px(380.0)))
@@ -4038,21 +4059,75 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     for group in &groups {
                         ui.group(|ui| {
                             ui.vertical(|ui| {
-                                for (label, path) in group {
-                                    ui.label(
-                                        egui::RichText::new(label).size(px(12.0)).color(palette.text),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(ellipsize(path, px(520.0), 10.0))
-                                            .size(px(10.0))
-                                            .color(palette.muted),
-                                    );
+                                for (track_id, label, path) in group {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(label)
+                                                    .size(px(12.0))
+                                                    .color(palette.text),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(ellipsize(path, px(430.0), 10.0))
+                                                    .size(px(10.0))
+                                                    .color(palette.muted),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                let armed = app
+                                                    .dupes_delete
+                                                    .filter(|(id, _)| id == track_id)
+                                                    .map(|(_, at)| at.elapsed().as_secs_f32());
+                                                match armed {
+                                                    Some(waited) if waited < 3.0 => {
+                                                        let left = (3.0 - waited).ceil() as u32;
+                                                        if ui
+                                                            .add_enabled(
+                                                                false,
+                                                                egui::Button::new(format!(
+                                                                    "Удалить ({left})"
+                                                                )),
+                                                            )
+                                                            .clicked()
+                                                        {}
+                                                        ui.ctx().request_repaint_after(
+                                                            std::time::Duration::from_millis(150),
+                                                        );
+                                                    }
+                                                    Some(_) => {
+                                                        if ui
+                                                            .add(
+                                                                egui::Button::new("Удалить")
+                                                                    .fill(palette.card),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            delete_duplicate = Some(*track_id);
+                                                        }
+                                                    }
+                                                    None => {
+                                                        if ui.button("Удалить").clicked() {
+                                                            arm_duplicate = Some(*track_id);
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        );
+                                    });
                                 }
                             });
                         });
                     }
                 });
         });
+    if let Some(id) = arm_duplicate {
+        app.ask_delete_from_duplicates(id);
+    }
+    if let Some(id) = delete_duplicate {
+        app.confirm_duplicates_delete(id);
+    }
     app.show_duplicates = open;
 }
 

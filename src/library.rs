@@ -113,23 +113,46 @@ pub fn read_cover_bytes(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub fn read_meta(path: &Path) -> Option<TrackMeta> {
-    let tagged = lofty::read_from_path(path).ok()?;
-    let properties = tagged.properties();
-    let duration_ms = properties.duration().as_millis() as u64;
-
-    let mut meta = TrackMeta {
-        duration_ms,
-        sample_rate: properties.sample_rate(),
-        channels: properties.channels().map(|value| value as u32),
-        ..TrackMeta::default()
+    // Бывает, что lofty не разбирает файл, а декодер играет его без проблем
+    // (битый или нестандартный тег). Тогда теги пропускаем, но трек берём.
+    let tagged = match lofty::read_from_path(path) {
+        Ok(tagged) => Some(tagged),
+        Err(error) => {
+            crate::app::log_line(&format!(
+                "теги не читаются ({}): {error}",
+                path.display()
+            ));
+            None
+        }
     };
+    let mut meta = if let Some(tagged) = tagged.as_ref() {
+        let properties = tagged.properties();
+        TrackMeta {
+            duration_ms: properties.duration().as_millis() as u64,
+            sample_rate: properties.sample_rate(),
+            channels: properties.channels().map(|value| value as u32),
+            ..TrackMeta::default()
+        }
+    } else {
+        let info = crate::audio::probe_info(path)?;
+        TrackMeta {
+            duration_ms: info.duration_ms,
+            sample_rate: Some(info.sample_rate),
+            channels: Some(info.channels as u32),
+            has_art: crate::tags::cover_sidecar(path).is_some(),
+            ..TrackMeta::default()
+        }
+    };
+    let duration_ms = meta.duration_ms;
 
     // lofty отдаёт биты в секунду, а в проекте везде килобиты. Часть
     // контейнеров (m4a, opus) не отдаёт битрейт вовсе — считаем из размера.
     // lofty 0.25 отдаёт битрейт уже в кбит/с, и в проекте он везде такой.
     // Часть контейнеров (m4a, opus) битрейт не сообщает — считаем из размера.
-    meta.bitrate = properties
-        .overall_bitrate()
+    let tag_bitrate = tagged
+        .as_ref()
+        .and_then(|tagged| tagged.properties().overall_bitrate());
+    meta.bitrate = tag_bitrate
         .filter(|kilobits| *kilobits > 0)
         .or_else(|| {
             let size = std::fs::metadata(path).ok()?.len();
@@ -141,7 +164,10 @@ pub fn read_meta(path: &Path) -> Option<TrackMeta> {
         })
         .filter(|kilobits| *kilobits > 0);
 
-    if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+    if let Some(tag) = tagged
+        .as_ref()
+        .and_then(|tagged| tagged.primary_tag().or_else(|| tagged.first_tag()))
+    {
         meta.title = tag.title().map(|value| value.to_string()).unwrap_or_default();
         meta.artist = tag.artist().map(|value| value.to_string()).unwrap_or_default();
         meta.album = tag.album().map(|value| value.to_string()).unwrap_or_default();
@@ -177,7 +203,43 @@ pub fn read_meta(path: &Path) -> Option<TrackMeta> {
             meta.track_no = parts.track_no;
         }
     }
+    clean_meta(&mut meta, path);
     Some(meta)
+}
+
+/// Чистит имя на входе: адреса сайтов, хэши и мусорные слова из имён файлов,
+/// плюс латиницу в кириллицу для названий. Файлы на диске не трогаются.
+pub fn clean_meta(meta: &mut TrackMeta, path: &Path) {
+    let stem = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if !crate::names::needs_cleanup(&meta.title, &meta.artist)
+        && !crate::names::needs_cleanup(&stem, &meta.artist)
+    {
+        return;
+    }
+    let parts = crate::names::parse(&stem);
+    if parts.title.trim().is_empty() {
+        return;
+    }
+    let title = if crate::names::has_latin(&parts.title) {
+        crate::names::to_cyrillic(&parts.title)
+    } else {
+        parts.title.clone()
+    };
+    // Название из файла берём, только если в теге остался тот же мусор.
+    if crate::names::needs_cleanup(&meta.title, "") || meta.title.trim().is_empty() {
+        meta.title = title;
+    }
+    let artist_dirty = meta.artist.trim().is_empty()
+        || meta.artist.starts_with("Неизвестный")
+        || meta.artist.contains(" x ")
+        || meta.artist.contains(" & ")
+        || meta.artist.to_lowercase().contains("feat");
+    if artist_dirty && !parts.artist.trim().is_empty() {
+        meta.artist = parts.artist;
+    }
 }
 
 fn gain(tag: &lofty::tag::Tag, key: ItemKey) -> Option<f32> {
@@ -400,6 +462,35 @@ mod tests {
         let second = scan(request, &progress);
         assert_eq!(second.added, 0, "{second:?}");
         assert_eq!(second.skipped, 1, "{second:?}");
+    }
+}
+
+#[cfg(test)]
+mod clean_tests {
+    use super::*;
+
+    #[test]
+    fn грязный_тег_чистится_по_имени_файла() {
+        let mut meta = TrackMeta {
+            title: "Negorka (SkySound.cc)".to_string(),
+            artist: "Lida x Stint".to_string(),
+            ..TrackMeta::default()
+        };
+        let path = Path::new("C:/Music/Lida x Stint - Negorka (SkySound.cc).mp3");
+        clean_meta(&mut meta, path);
+        assert_eq!(meta.title, "негорка");
+        assert_eq!(meta.artist, "Lida, Stint");
+    }
+
+    #[test]
+    fn чистый_тег_не_трогается() {
+        let mut meta = TrackMeta {
+            title: "Bugatti".to_string(),
+            artist: "5opka".to_string(),
+            ..TrackMeta::default()
+        };
+        clean_meta(&mut meta, Path::new("C:/Music/Bugatti.mp3"));
+        assert_eq!(meta.title, "Bugatti");
     }
 }
 

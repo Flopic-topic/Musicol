@@ -967,6 +967,46 @@ pub(crate) mod tests {
 
     #[test]
     #[ignore]
+    fn live_probe_attached_mp3() {
+        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let path = std::path::Path::new(&home)
+            .join(".capy/files/file_01M9T3SQ777KW5K0V5ZMT127AA/Modern_Talking_-_Cheri_Cheri_Lady_Instrumental_.mp3");
+        println!("файл есть: {}", path.exists());
+        match probe_info(&path) {
+            Some(info) => println!(
+                "проба: {} мс, {} Гц, каналов {}",
+                info.duration_ms, info.sample_rate, info.channels
+            ),
+            None => println!("проба не удалась"),
+        }
+        match open_decoder(&path) {
+            Some(mut decoder) => {
+                let mut frames = 0usize;
+                while decoder.next().is_some() {
+                    frames += 1;
+                    if frames > 44_100 * 3 {
+                        break;
+                    }
+                }
+                println!("декодер отдал {} сэмплов", frames);
+            }
+            None => println!("декодер не открылся"),
+        }
+        match lofty::read_from_path(&path) {
+            Ok(tagged) => {
+                use lofty::prelude::TaggedFileExt;
+                println!("lofty: ok, тег {:?}", tagged.primary_tag().map(|tag| tag.tag_type()));
+            }
+            Err(error) => println!("lofty ошибка: {error}"),
+        }
+        match crate::library::read_meta(&path) {
+            Some(meta) => println!("мета: «{}» / {}", meta.title, meta.artist),
+            None => println!("мета не прочиталась"),
+        }
+    }
+
+    #[test]
+    #[ignore]
     fn live_restart_storm_keeps_playing() {
         // Тридцать перезапусков с перемоткой и сменой скорости подряд: движок
         // не должен ни зависать, ни уезжать по позиции.
