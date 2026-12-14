@@ -31,6 +31,10 @@ pub struct Settings {
     pub show_play_count: bool,
     /// Обложки в списке треков.
     pub show_covers: bool,
+    /// Прокси для сети и yt-dlp: «http://127.0.0.1:10809» или «socks5://…».
+    /// Нужен там, где SoundCloud и YouTube блокируют напрямую.
+    #[serde(default)]
+    pub proxy: String,
     /// Компактный список: строки ниже, шрифт мельче.
     pub list_compact: bool,
     pub show_path: bool,
@@ -149,6 +153,7 @@ impl Default for Settings {
             show_eq_button: true,
             show_play_count: true,
             show_covers: true,
+            proxy: String::new(),
             list_compact: false,
             show_path: false,
             gradient_enabled: true,

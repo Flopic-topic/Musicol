@@ -2709,6 +2709,25 @@ fn section_system(
         _ => {
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
+                ui.add_sized([px(140.0), px(20.0)], egui::Label::new("Прокси"));
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut settings.proxy)
+                            .hint_text("http://127.0.0.1:10809 или socks5://127.0.0.1:1080")
+                            .desired_width(px(260.0)),
+                    )
+                    .changed()
+                {
+                    *changed = true;
+                }
+                ui.label(
+                    egui::RichText::new("для заблокированных площадок: пусто — напрямую")
+                        .size(px(10.5))
+                        .color(palette.muted),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
                 if ui
                     .button("Открыть журнал действий")
                     .on_hover_text("что нажимали и что записалось: теги, скачивание, поиск")
