@@ -685,14 +685,6 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
     };
     let pill = rect.shrink2(Vec2::new(px(2.0), px(3.0)));
     ui.painter().rect_filled(pill, px(12.0), background);
-    if active {
-        // Тонкая зелёная линия по левому краю активного пункта.
-        let line = Rect::from_min_size(
-            Pos2::new(pill.left() + px(11.0), pill.top() + px(9.0)),
-            Vec2::new(px(3.0), pill.height() - px(18.0)),
-        );
-        ui.painter().rect_filled(line, px(2.0), palette.accent);
-    }
     let color = if active { palette.accent } else { palette.text };
     let icon_center = Pos2::new(rect.left() + px(26.0), rect.center().y);
     draw_glyph(ui.painter(), icon_center, px(16.0), glyph, color);
@@ -4240,7 +4232,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), true, 208, 26, |ui| {
+    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 208, 26, |ui| {
         transport_body(app, ui, palette)
     });
 }
