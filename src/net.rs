@@ -118,7 +118,11 @@ pub fn query_variants(query: &Query) -> Vec<String> {
     let mut variants = Vec::new();
     let mut push = |value: String| {
         let trimmed = value.trim().to_string();
-        if trimmed.is_empty() || variants.contains(&trimmed) {
+        if trimmed.is_empty()
+            || variants
+                .iter()
+                .any(|existing: &String| existing.to_lowercase() == trimmed.to_lowercase())
+        {
             return;
         }
         variants.push(trimmed);
@@ -129,6 +133,16 @@ pub fn query_variants(query: &Query) -> Vec<String> {
     }
     push(query.title.clone());
     push(query.artist.clone());
+    // Латиница в кириллицу: «dinastija» найдётся только как «династия».
+    let latin = |value: &str| value.chars().any(|symbol| symbol.is_ascii_alphabetic());
+    if latin(&query.title) || latin(&query.artist) {
+        let cyr_title = crate::names::to_cyrillic(&query.title);
+        let cyr_artist = crate::names::to_cyrillic(&query.artist);
+        if !cyr_artist.is_empty() && !cyr_title.is_empty() {
+            push(format!("{cyr_artist} {cyr_title}"));
+        }
+        push(cyr_title);
+    }
     variants
 }
 
@@ -275,6 +289,7 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
     let started = Instant::now();
     let mut running = 0;
 
+    let yandex_token = crate::cookies::load_token("yandex");
     for variant in query_variants(query).into_iter().take(2) {
         if sources.itunes {
             let sender = sender.clone();
@@ -292,6 +307,12 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             let sender = sender.clone();
             let variant = variant.clone();
             spawn(&sender, "MusicBrainz", move || musicbrainz_covers(&variant, limit));
+            running += 1;
+        }
+        if let Some(token) = yandex_token.clone() {
+            let sender = sender.clone();
+            let variant = variant.clone();
+            spawn(&sender, "Яндекс", move || yandex_covers(&variant, &token, limit));
             running += 1;
         }
     }
@@ -423,6 +444,61 @@ pub fn deezer_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
             })
         })
         .collect()
+}
+
+/// Обложки из Яндекс.Музыки: нужен токен аккаунта.
+pub fn yandex_covers(variant: &str, token: &str, limit: usize) -> Vec<CoverCandidate> {
+    let url = format!(
+        "https://api.music.yandex.net/search?text={}&type=track&page=0",
+        escape(variant)
+    );
+    let Ok(body) = browser_get(&url, Some(&format!("OAuth {}", token.trim()))) else {
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&body) else {
+        return Vec::new();
+    };
+    let Some(items) = json
+        .get("result")
+        .and_then(|result| result.get("tracks"))
+        .and_then(|tracks| tracks.get("results"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for item in items.iter().take(limit.max(1)) {
+        let Some(album) = item
+            .get("albums")
+            .and_then(Value::as_array)
+            .and_then(|list| list.first())
+        else {
+            continue;
+        };
+        let Some(cover) = album.get("coverUri").and_then(Value::as_str) else {
+            continue;
+        };
+        let title = item.get("title").and_then(Value::as_str).unwrap_or_default();
+        let artist = item
+            .get("artists")
+            .and_then(Value::as_array)
+            .and_then(|list| list.first())
+            .and_then(|artist| artist.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        found.push(CoverCandidate {
+            source: "Яндекс",
+            url: format!("https://{}", cover.replace("%%", "600x600")),
+            title: title.to_string(),
+            artist: artist.to_string(),
+            album: album
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        });
+    }
+    found
 }
 
 pub fn musicbrainz_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
@@ -2330,6 +2406,19 @@ mod tests {
         // Автор записан иначе, но длина та же — это тот же трек.
         let same = Query::with_duration("Собака", "Кошка", 215_000);
         assert_eq!(lrclib_pick(&items, &same, 12.0).as_deref(), Some("чужой"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_ru_cover_search() {
+        let query = Query::new("5opka MellSher", "Богиня");
+        let started = Instant::now();
+        let covers = cover_options(&query, Sources::from_settings(&Settings::default()), 6);
+        println!("обложек {}, за {:?}", covers.len(), started.elapsed());
+        for cover in covers.iter().take(4) {
+            println!("{} · {} — {}", cover.source, cover.artist, cover.title);
+        }
+        assert!(!covers.is_empty(), "обложки должны находиться");
     }
 
     #[test]

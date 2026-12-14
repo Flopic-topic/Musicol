@@ -8,7 +8,7 @@
 const SEPARATORS: [&str; 5] = [" — ", " – ", " - ", " – ", " | "];
 
 /// Хвосты, которые не имеют отношения к названию трека.
-const NOISE: [&str; 30] = [
+const NOISE: [&str; 49] = [
     "official video",
     "official audio",
     "official music video",
@@ -39,6 +39,26 @@ const NOISE: [&str; 30] = [
     "плейлист",
     "playlist",
     "download",
+    // Слова, которые ломают поиск: они есть в куче чужих файлов.
+    "feat",
+    "ft.",
+    "featuring",
+    "prod by",
+    "prod.",
+    "prod",
+    "nightcore",
+    "bassboost",
+    "bass boost",
+    "slowed",
+    "reverb",
+    "speed up",
+    "windows",
+    "edition",
+    "кавер",
+    "cover by",
+    "hitmo",
+    "zaycev",
+    "skysound",
 ];
 
 /// Признаки мусорного хвоста, которые ловятся по подстроке в скобках.
@@ -58,16 +78,26 @@ pub struct NameParts {
 /// Разбирает имя файла без расширения на исполнителя и название.
 pub fn parse(stem: &str) -> NameParts {
     let text = strip_extension(stem);
+    let text = strip_hash_prefix(&text);
     let (track_no, rest) = strip_track_number(&text);
     let rest = tidy(&rest);
 
-    let (artist, title) = match split_at_separator(&rest) {
+    let (mut artist, mut title) = match split_at_separator(&rest) {
         Some((left, right)) => (left, right),
-        None => (String::new(), rest.clone()),
+        None => match split_dashes(&rest) {
+            Some((left, right)) => (left, right),
+            None => (String::new(), rest.clone()),
+        },
     };
+    // «Город реперов - MORGENSHTERN»: справа капсом — значит, это исполнитель.
+    if is_shouted(&title) && !is_shouted(&artist) {
+        std::mem::swap(&mut artist, &mut title);
+    }
 
-    let artist = clean_text(&artist);
+    let artist = clean_artist(&artist);
     let mut title = clean_text(&title);
+    // В названии часто повторяется исполнитель и мусорные хвосты — режем по ним.
+    title = cut_tail(&title, &artist);
     if title.is_empty() {
         title = clean_text(&rest);
     }
@@ -77,6 +107,120 @@ pub fn parse(stem: &str) -> NameParts {
         title,
         track_no,
     }
+}
+
+/// Исполнитель без «feat.» и с нормальными разделителями списка.
+pub fn clean_artist(value: &str) -> String {
+    let mut text = clean_text(value);
+    for marker in [" feat", " ft.", " featuring", " prod", " prod."] {
+        if let Some(position) = text.to_lowercase().find(marker) {
+            text = text[..position].to_string();
+        }
+    }
+    // «Lida x Stint» и «Lida & Stint» для поиска читаются как два артиста.
+    text = text.replace(" x ", ", ").replace(" & ", ", ");
+    text.trim_matches(|c: char| c.is_whitespace() || c == ',').to_string()
+}
+
+/// Режет хвост названия, если в нём повторяется исполнитель или мусорное слово.
+fn cut_tail(title: &str, artist: &str) -> String {
+    let lower = title.to_lowercase();
+    let mut cut = title.len();
+    let mut needles: Vec<String> = Vec::new();
+    if !artist.is_empty() {
+        needles.push(format!(" {}", artist.to_lowercase()));
+        for part in artist.split(", ") {
+            if part.chars().count() > 2 {
+                needles.push(format!(" {}", part.to_lowercase()));
+            }
+        }
+    }
+    for word in [
+        " feat", " ft.", " prod", " nightcore", " remix", " bassboost", " slowed",
+        " speed up", " reverb", " windows", " edition", " кавер",
+    ] {
+        needles.push(word.to_string());
+    }
+    for needle in needles {
+        if let Some(position) = lower.find(&needle) {
+            cut = cut.min(position);
+        }
+    }
+    let result = title[..cut].trim().to_string();
+    if result.is_empty() {
+        title.trim().to_string()
+    } else {
+        result
+    }
+}
+
+/// Стоит ли перечитать имя из файла: в старом названии остался мусор.
+pub fn needs_cleanup(title: &str, artist: &str) -> bool {
+    let lower = title.to_lowercase();
+    let noisy = [
+        ".cc", ".net", ".com", ".ru", "hitmo", "skysound", "zaycev", "feat", "prod",
+        "nightcore", "bassboost", "slowed", "official", "windows", "kbps", "remix",
+        "скачать", "www.",
+    ];
+    let by_words = noisy.iter().any(|word| lower.contains(word));
+    let hex_start = {
+        let token: String = title
+            .chars()
+            .take_while(|symbol| symbol.is_ascii_alphanumeric())
+            .collect();
+        token.len() >= 6
+            && token.len() <= 14
+            && token.chars().all(|symbol| symbol.is_ascii_hexdigit())
+    };
+    let unknown_artist = artist.trim().is_empty() || artist.starts_with("Неизвестный");
+    by_words || hex_start || unknown_artist
+}
+
+/// Латинская раскладка в кириллицу: «dinastija» → «династия».
+/// Нужна только для поиска: имена файлов и теги не меняются.
+pub fn to_cyrillic(value: &str) -> String {
+    let mut result = String::with_capacity(value.len() * 2);
+    let lower = value.to_lowercase();
+    let chars: Vec<char> = lower.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let rest: String = chars[index..].iter().collect();
+        let mut matched = false;
+        for (latin, cyrillic) in [
+            ("shch", "щ"), ("sch", "щ"), ("sh", "ш"), ("ch", "ч"), ("zh", "ж"),
+            ("kh", "х"), ("ts", "ц"), ("ya", "я"), ("ju", "ю"), ("yu", "ю"),
+            ("yo", "ё"), ("ja", "я"), ("je", "е"), ("ye", "е"), ("iy", "ий"),
+        ] {
+            if rest.starts_with(latin) {
+                result.push_str(cyrillic);
+                index += latin.chars().count();
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let symbol = chars[index];
+        let cyrillic = match symbol {
+            'a' => Some("а"), 'b' => Some("б"), 'v' => Some("в"), 'w' => Some("в"),
+            'g' => Some("г"), 'd' => Some("д"), 'e' => Some("е"), 'z' => Some("з"),
+            'i' => Some("и"), 'j' => Some("й"), 'k' => Some("к"), 'l' => Some("л"),
+            'm' => Some("м"), 'n' => Some("н"), 'o' => Some("о"), 'p' => Some("п"),
+            'r' => Some("р"), 's' => Some("с"), 't' => Some("т"), 'u' => Some("у"),
+            'f' => Some("ф"), 'h' => Some("х"), 'c' => Some("ц"), 'y' => Some("ы"),
+            'q' => Some("к"),
+            'x' => Some("кс"),
+            '\'' => Some("ь"),
+            _ => None,
+        };
+        match cyrillic {
+            Some(replacement) => result.push_str(replacement),
+            None => result.push(symbol),
+        }
+        index += 1;
+    }
+    result
 }
 
 /// Убирает расширение файла, если оно есть.
@@ -124,10 +268,17 @@ pub fn clean_text(value: &str) -> String {
     text = drop_noise_words(&text);
     text = text.replace('“', "\"").replace('”', "\"");
     let text = tidy(&text);
-    text.trim_matches(|c: char| {
-        c.is_whitespace() || matches!(c, '-' | '–' | '—' | '|' | ',' | '.' | ':')
-    })
-    .to_string()
+    let mut text = text
+        .trim_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '-' | '–' | '—' | '|' | ',' | '.' | ':')
+        })
+        .to_string();
+    // Висящая открытая скобка после обрезки хвоста: «Cadillac (» → «Cadillac».
+    while text.ends_with('(') || text.ends_with('[') {
+        text.pop();
+        text = text.trim_end().to_string();
+    }
+    text
 }
 
 /// Ищет в имени файла одного из известных исполнителей.
@@ -153,6 +304,27 @@ pub fn known_artist(stem: &str, known: &[String]) -> Option<String> {
     best.cloned()
 }
 
+/// Дефисы без пробелов: «villian-madk1d-dinastija» → исполнители и название.
+fn split_dashes(text: &str) -> Option<(String, String)> {
+    if text.contains(" - ") || !text.contains('-') {
+        return None;
+    }
+    let parts: Vec<&str> = text.split('-').map(str::trim).filter(|part| !part.is_empty()).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let title = parts[parts.len() - 1].to_string();
+    let artist = parts[..parts.len() - 1].join(", ");
+    Some((artist, title))
+}
+
+/// Слово написано капсом: «MORGENSHTERN», а не «Город реперов».
+fn is_shouted(text: &str) -> bool {
+    let letters: Vec<char> = text.chars().filter(|symbol| symbol.is_alphabetic()).collect();
+    !letters.is_empty()
+        && letters.iter().filter(|symbol| symbol.is_uppercase()).count() * 10 >= letters.len() * 8
+}
+
 fn split_at_separator(text: &str) -> Option<(String, String)> {
     let mut best: Option<(usize, usize)> = None;
     for separator in SEPARATORS {
@@ -174,6 +346,40 @@ fn split_at_separator(text: &str) -> Option<(String, String)> {
     })
 }
 
+/// Похоже ли содержимое скобок на адрес сайта: «SkySound.cc», «hitmo.net», «www.x.ru».
+fn looks_like_site(inner: &str) -> bool {
+    let lower = inner.trim().to_lowercase();
+    if lower.contains("www.") || lower.contains("http") {
+        return true;
+    }
+    let Some(dot) = lower.rfind('.') else {
+        return false;
+    };
+    let tail = &lower[dot + 1..];
+    matches!(
+        tail,
+        "cc" | "net" | "com" | "ru" | "me" | "io" | "org" | "biz" | "info" | "site"
+    ) && !lower[..dot].contains(' ')
+}
+
+/// Убирает из начала имени хэш вида «11044ab7fe ».
+fn strip_hash_prefix(text: &str) -> String {
+    let trimmed = text.trim_start();
+    let token: String = trimmed
+        .chars()
+        .take_while(|symbol| symbol.is_ascii_alphanumeric())
+        .collect();
+    if token.len() < 6 || token.len() > 14 || !token.chars().all(|symbol| symbol.is_ascii_hexdigit())
+    {
+        return text.to_string();
+    }
+    let rest = trimmed[token.len()..].trim_start_matches([' ', '_', '-', '.']);
+    if rest.trim().is_empty() {
+        return text.to_string();
+    }
+    rest.to_string()
+}
+
 fn drop_bracket_noise(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     let mut depth = 0usize;
@@ -190,6 +396,7 @@ fn drop_bracket_noise(text: &str) -> String {
                 let junk = JUNK_IN_BRACKETS
                     .iter()
                     .any(|word| inner.contains(word))
+                    || looks_like_site(&inner)
                     || inner.chars().all(|c| c.is_ascii_digit());
                 if depth == 0 && !junk && !inner.trim().is_empty() {
                     result.push('(');
@@ -313,5 +520,104 @@ mod tests {
     fn extension_is_removed_only_when_it_looks_like_one() {
         assert_eq!(strip_extension("track.mp3"), "track");
         assert_eq!(strip_extension("AC.DC - Track"), "AC.DC - Track");
+    }
+}
+
+#[cfg(test)]
+mod real_names_tests {
+    use super::*;
+
+    #[test]
+    fn сайт_в_скобках_и_хэш_в_начале_убираются() {
+        let parts = parse("Lida x Stint - Negorka (SkySound.cc)");
+        assert_eq!(parts.artist, "Lida, Stint");
+        assert_eq!(parts.title, "Negorka");
+
+        let parts = parse("madk1d - Tak pohuj (SkySound7.net)");
+        assert_eq!(parts.artist, "madk1d");
+        assert_eq!(parts.title, "Tak pohuj");
+
+        let parts = parse("11044ab7fe villian-madk1d-dinastija");
+        assert!(!parts.title.contains("11044ab7fe"), "{}", parts.title);
+    }
+
+    #[test]
+    fn повтор_исполнителя_и_мусор_в_конце_отрезаются() {
+        let parts = parse("nerroweyed ver ace - zerkalo v konche nerroweyed ver ace gay remix nightcorebot");
+        assert_eq!(parts.artist, "nerroweyed ver ace");
+        assert!(!parts.title.contains("nerroweyed"), "{}", parts.title);
+        assert!(!parts.title.to_lowercase().contains("nightcore"), "{}", parts.title);
+    }
+
+    #[test]
+    fn feat_prod_windows_выкидываются() {
+        let parts = parse("Трек feat. Кто-то prod. Биты");
+        assert!(!parts.title.to_lowercase().contains("feat"), "{}", parts.title);
+        let parts = parse("Song windows edition");
+        assert_eq!(parts.title.to_lowercase().trim(), "song");
+    }
+
+    #[test]
+    fn висящие_скобки_после_обрезки_убираются() {
+        let parts = parse("Cadillac (feat. Элджей)");
+        assert_eq!(parts.title, "Cadillac");
+    }
+
+    #[test]
+    fn перечитывать_надо_только_грязные_имена() {
+        assert!(needs_cleanup("Negorka (SkySound.cc)", "Lida x Stint"));
+        assert!(needs_cleanup("11044ab7fe villian-madk1d-dinastija", ""));
+        assert!(needs_cleanup("Tak pohuj (SkySound7.net)", "madk1d"));
+        assert!(needs_cleanup("Богиня (hitmo.net)", "5opka MellSher"));
+        assert!(!needs_cleanup("Bugatti", "5opka"));
+        assert!(!needs_cleanup("ЛАБИРИНТ", "FACE"));
+    }
+
+    #[test]
+    fn дефисы_без_пробелов_и_перевёрнутый_порядок() {
+        let parts = parse("11044ab7fe villian-madk1d-dinastija");
+        assert_eq!(parts.artist, "villian, madk1d");
+        assert_eq!(parts.title, "dinastija");
+
+        let parts = parse("Gorod Reperov - MORGENSHTERN");
+        assert_eq!(parts.artist, "MORGENSHTERN");
+        assert_eq!(parts.title, "Gorod Reperov");
+    }
+
+    #[test]
+    fn латиница_переводится_в_кириллицу() {
+        assert_eq!(to_cyrillic("dinastija"), "династия");
+        assert_eq!(to_cyrillic("zerkalo v konche"), "зеркало в конче");
+        assert_eq!(to_cyrillic("tak pohuj"), "так похуй");
+        assert_eq!(to_cyrillic("gorod reperov"), "город реперов");
+        assert_eq!(to_cyrillic("negorka"), "негорка");
+        assert_eq!(to_cyrillic("internet otbros"), "интернет отброс");
+        // Кириллица не портится.
+        assert_eq!(to_cyrillic("кошка"), "кошка");
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn probe_real_names() {
+        for stem in [
+            "11044ab7fe villian-madk1d-dinastija",
+            "Gorod Reperov - MORGENSHTERN",
+            "Lida x Stint - Negorka (SkySound.cc)",
+            "madk1d - Tak pohuj (SkySound7.net)",
+            "nerroweyed ver ace - zerkalo v konche nerroweyed ver ace gay remix nightcorebot",
+            "sayko - V potoke mode",
+            "slezy hanoj 24mirai - internet otbros",
+            "5opka MellSher - Богиня (hitmo.net)",
+            "Трек feat. Кто-то prod. Биты",
+            "Song windows edition",
+        ] {
+            let parts = parse(stem);
+            println!("«{stem}» → [{}] | [{}]", parts.artist, parts.title);
+        }
     }
 }

@@ -695,6 +695,16 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     | View::AlbumDetail(_)
                     | View::PlaylistDetail(_)
             );
+            ui.add_space(px(10.0));
+            if pill_button(ui, "Дубликаты", app.show_duplicates, palette).clicked() {
+                app.show_duplicates = true;
+            }
+            if pill_button(ui, "Имена из файлов", false, palette)
+                .on_hover_text("перечитать исполнителя и название там, где остались адреса сайтов и мусор")
+                .clicked()
+            {
+                app.reparse_names();
+            }
             if sortable {
                 ui.add_space(px(10.0));
                 let current = app.sort_key();
@@ -3361,9 +3371,17 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .color(palette.muted),
             );
             ui.add_space(px(8.0));
+            // Три секунды на раздумье: файл удаляется с диска без корзины.
+            let waited = app.delete_armed_at.elapsed().as_secs_f32();
+            let left = (3.0 - waited).max(0.0);
             ui.horizontal(|ui| {
+                let label = if left > 0.1 {
+                    format!("Удалить ({})", left.ceil() as u32)
+                } else {
+                    "Удалить".to_string()
+                };
                 if ui
-                    .add(egui::Button::new("Удалить").fill(palette.card))
+                    .add_enabled(left <= 0.1, egui::Button::new(label).fill(palette.card))
                     .clicked()
                 {
                     confirm = true;
@@ -3372,6 +3390,10 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     cancel = true;
                 }
             });
+            if left > 0.1 {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(150));
+            }
         });
     if confirm {
         app.delete_track_file(track_id);

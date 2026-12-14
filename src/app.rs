@@ -589,6 +589,8 @@ pub struct App {
     pub download_searching: bool,
     /// Трек, который ждёт подтверждения удаления с диска.
     pub pending_delete: Option<i64>,
+    /// Когда запросили удаление: кнопка включается через 3 секунды.
+    pub delete_armed_at: Instant,
     /// Что настраиваем окном эквалайзера: трек или плейлист.
     pub eq_target: Option<EqTarget>,
     pub show_eq_target: bool,
@@ -734,6 +736,7 @@ impl App {
             download_options: Vec::new(),
             download_searching: false,
             pending_delete: None,
+            delete_armed_at: Instant::now(),
             eq_target: None,
             show_eq_target: false,
             crossfade_until: None,
@@ -1075,6 +1078,42 @@ impl App {
     /// Текущий ключ сортировки списка.
     pub fn sort_key(&self) -> crate::model::SortKey {
         crate::model::SortKey::from_id(&self.config.sort)
+    }
+
+    /// Перечитывает исполнителя и название из имён файлов там, где остался мусор
+    /// (адреса сайтов, хэши, feat/prod). Теги в файлах не меняются.
+    pub fn reparse_names(&mut self) {
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut updated = 0usize;
+        for track in self.tracks.clone() {
+            if !crate::names::needs_cleanup(&track.title, &track.artist) {
+                continue;
+            }
+            let stem = track
+                .path
+                .file_stem()
+                .map(|value| value.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let parts = crate::names::parse(&stem);
+            if parts.title.trim().is_empty() {
+                continue;
+            }
+            let artist = if parts.artist.trim().is_empty() {
+                track.artist.clone()
+            } else {
+                parts.artist.clone()
+            };
+            if artist == track.artist && parts.title == track.title {
+                continue;
+            }
+            db.update_names(track.id, &artist, &parts.title);
+            updated += 1;
+        }
+        self.reload();
+        self.status = format!("имена обновлены у {updated} треков");
+        log_line(&format!("имена: перечитано {updated}"));
     }
 
     pub fn set_sort(&mut self, key: crate::model::SortKey, descending: bool) {
@@ -2603,6 +2642,7 @@ impl App {
             return;
         }
         self.pending_delete = Some(track_id);
+        self.delete_armed_at = Instant::now();
     }
 
     /// Удаляет файл с диска и убирает трек из библиотеки.

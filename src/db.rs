@@ -352,6 +352,14 @@ impl Db {
         );
     }
 
+    /// Меняет исполнителя и название трека в базе.
+    pub fn update_names(&self, id: i64, artist: &str, title: &str) {
+        let _ = self.conn.execute(
+            "UPDATE tracks SET artist = ?1, title = ?2 WHERE id = ?3",
+            params![artist, title, id],
+        );
+    }
+
     /// Запоминает, с какой площадки пришёл файл (по пути).
     pub fn set_source(&self, path: &Path, source: &str) {
         let _ = self.conn.execute(
