@@ -416,7 +416,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         );
         let field_rect = Rect::from_min_max(
             Pos2::new(rect.left() + px(38.0), rect.top() + px(3.0)),
-            Pos2::new(rect.right() - px(16.0), rect.bottom() - px(3.0)),
+            Pos2::new(rect.right() - px(34.0), rect.bottom() - px(3.0)),
         );
         let mut field_ui = ui.new_child(
             egui::UiBuilder::new()
@@ -438,14 +438,41 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
         let field = field_ui.add(
             egui::TextEdit::singleline(&mut app.search)
-                .hint_text("Поиск по названию, исполнителю, альбому…")
+                .hint_text(if matches!(app.view, View::Settings) {
+                    "Поиск по настройкам…"
+                } else {
+                    "Поиск по названию, исполнителю, альбому… (Ctrl+F)"
+                })
                 .background_color(Color32::TRANSPARENT)
                 .vertical_align(Align::Center)
                 .desired_width(field_rect.width()),
         );
         // Клик по любому месту пилюли ставит курсор в поле.
-        if pill.clicked() {
+        if pill.clicked() || std::mem::take(&mut app.focus_search) {
             field.request_focus();
+        }
+        // Крестик: очищает поиск, чтобы не стирать текст руками.
+        if !app.search.is_empty() {
+            let clear_rect = Rect::from_center_size(
+                Pos2::new(rect.right() - px(20.0), rect.center().y),
+                Vec2::splat(px(22.0)),
+            );
+            let clear = ui.interact(clear_rect, egui::Id::new("search-clear"), Sense::click());
+            draw_glyph(
+                ui.painter(),
+                clear_rect.center(),
+                px(11.0),
+                Glyph::Close,
+                if clear.hovered() {
+                    palette.text
+                } else {
+                    palette.muted
+                },
+            );
+            if clear.clicked() {
+                app.search.clear();
+                field.request_focus();
+            }
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2817,22 +2844,18 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 ui.allocate_exact_size(Vec2::new(px(86.0), px(94.0)), Sense::click());
             let center = Pos2::new(rect.center().x, rect.top() + px(34.0));
             let accent_color = theme::parse_hex(accent);
-            // Круг схемы: фон стиля, кольцо акцента, внутри — цвет карточки.
-            ui.painter().circle_filled(
-                center,
-                px(27.0),
-                if selected {
-                    accent_color.gamma_multiply(0.35)
-                } else {
-                    theme::parse_hex(bg)
-                },
-            );
-            ui.painter().circle_filled(center, px(15.0), theme::parse_hex(card));
-            ui.painter().circle_stroke(
-                center,
-                px(27.0),
-                egui::Stroke::new(if selected { px(3.0) } else { px(2.0) }, accent_color),
-            );
+            // Кружок залит цветом схемы — так сразу понятно, какой это стиль.
+            ui.painter().circle_filled(center, px(26.0), accent_color);
+            if selected {
+                // Выбранную схему отмечаем тонким кольцом цвета текста.
+                ui.painter().circle_stroke(
+                    center,
+                    px(31.0),
+                    egui::Stroke::new(px(2.0), palette.text.gamma_multiply(0.75)),
+                );
+            }
+            let _ = theme::parse_hex(bg);
+            let _ = theme::parse_hex(card);
             ui.painter().text(
                 Pos2::new(rect.center().x, rect.bottom() - px(16.0)),
                 egui::Align2::CENTER_CENTER,
@@ -2880,9 +2903,8 @@ fn sleek_slider(ui: &mut Ui, width: f32, value: f32, palette: &Palette, handle: 
         ui.painter().rect_filled(filled, px(2.0), palette.accent);
     }
     let point = Pos2::new(track.left() + track.width() * value, rect.center().y);
-    ui.painter().circle_filled(point, handle, Color32::WHITE);
-    ui.painter()
-        .circle_stroke(point, handle, egui::Stroke::new(px(2.5), palette.accent));
+    // Кружок ровно цвета оформления, без белой заливки и обводки.
+    ui.painter().circle_filled(point, handle, palette.accent);
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

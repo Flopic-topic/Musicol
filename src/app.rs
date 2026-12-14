@@ -830,6 +830,8 @@ pub struct App {
     pending_meta: Option<(i64, String, String, String)>,
     /// Перечитали ли названия из тегов в этом запуске.
     names_refreshed: bool,
+    /// Надо поставить курсор в поле поиска (Ctrl+F или клик по значку).
+    pub focus_search: bool,
     /// Окно «Найти трек» развёрнуто на весь экран.
     pub search_expanded: bool,
     /// Последняя ошибка записи тегов: её видно в окне.
@@ -997,6 +999,7 @@ impl App {
             found: None,
             pending_meta: None,
             names_refreshed: false,
+            focus_search: false,
             search_expanded: false,
             meta_error: None,
             net_sender,
@@ -4001,6 +4004,10 @@ impl eframe::App for App {
         self.update_system();
         self.poll_scan();
         self.poll_engine();
+        // Ctrl+F — к полю поиска, как в браузере.
+        if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
+            self.focus_search = true;
+        }
         self.poll_net(ctx);
         self.flush_if_needed();
         self.art.poll(ctx);
