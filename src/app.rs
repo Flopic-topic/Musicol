@@ -870,6 +870,8 @@ pub struct App {
     pub delete_armed_at: Instant,
     /// Удаление прямо из окна дубликатов: трек и время запроса.
     pub dupes_delete: Option<(i64, Instant)>,
+    /// Что показать в окне дубликатов: подсказку или причину отказа.
+    pub dupes_note: String,
     /// Что настраиваем окном эквалайзера: трек или плейлист.
     pub eq_target: Option<EqTarget>,
     pub show_eq_target: bool,
@@ -1022,6 +1024,7 @@ impl App {
             pending_delete: None,
             delete_armed_at: Instant::now(),
             dupes_delete: None,
+            dupes_note: String::new(),
             eq_target: None,
             show_eq_target: false,
             crossfade_until: None,
@@ -3276,9 +3279,12 @@ impl App {
     /// Спрашивает удаление из окна дубликатов: кнопка включится через 3 секунды.
     pub fn ask_delete_from_duplicates(&mut self, track_id: i64) {
         if self.playing == Some(track_id) {
-            self.status = "этот трек играет — сначала переключите".to_string();
+            self.dupes_note = "этот трек играет — переключите его и повторите".to_string();
+            self.status = self.dupes_note.clone();
             return;
         }
+        self.dupes_note = "нажмите «Удалить» ещё раз через пару секунд, чтобы подтвердить"
+            .to_string();
         self.dupes_delete = Some((track_id, Instant::now()));
     }
 
@@ -3286,6 +3292,8 @@ impl App {
     pub fn confirm_duplicates_delete(&mut self, track_id: i64) {
         self.dupes_delete = None;
         self.delete_track_file(track_id);
+        // delete_track_file пишет причину в статус: показываем её и в окне.
+        self.dupes_note = self.status.clone();
     }
 
     pub fn current_track(&self) -> Option<&Track> {

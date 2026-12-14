@@ -4228,6 +4228,13 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .size(px(11.0))
                     .color(palette.muted),
             );
+            if !app.dupes_note.is_empty() {
+                ui.label(
+                    egui::RichText::new(app.dupes_note.clone())
+                        .size(px(11.0))
+                        .color(palette.text.gamma_multiply(0.85)),
+                );
+            }
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -4251,6 +4258,16 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                         ui.with_layout(
                                             Layout::right_to_left(Align::Center),
                                             |ui| {
+                                                if app.playing == Some(*track_id) {
+                                                    ui.add_enabled(
+                                                        false,
+                                                        egui::Button::new("Играет"),
+                                                    )
+                                                    .on_disabled_hover_text(
+                                                        "этот трек играет: переключите и удалите",
+                                                    );
+                                                    return;
+                                                }
                                                 let armed = app
                                                     .dupes_delete
                                                     .filter(|(id, _)| id == track_id)
