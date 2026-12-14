@@ -81,10 +81,9 @@ impl System {
             &quit_item,
         ]);
 
+        // Без GUID: идентификатор привязывается к пути exe, и после смены
+        // имени файла Windows перестаёт показывать значок вовсе.
         let tray = TrayIconBuilder::new()
-            // Постоянный идентификатор: без него Windows заводит новый значок
-            // при каждом запуске, и в трее копятся одинаковые копии.
-            .with_guid(TRAY_GUID)
             .with_menu(Box::new(menu.clone()))
             .with_tooltip("Musicol")
             .with_icon(make_icon())
