@@ -1964,6 +1964,46 @@ pub fn media_info(source: &str) -> Option<MediaInfo> {
     media_info_json(&json)
 }
 
+/// Дописывает альбом и год: у скачанного с YouTube их обычно нет,
+/// а на площадках они есть. Берём только уверенное совпадение по автору
+/// и длительности, иначе остаётся как было.
+fn fill_album(path: &std::path::Path, actual_s: f64) {
+    let Some(meta) = crate::library::read_meta(path) else {
+        return;
+    };
+    if !meta.album.trim().is_empty() || meta.artist.trim().is_empty() {
+        return;
+    }
+    let query = Query::with_duration(&meta.artist, &meta.title, (actual_s * 1000.0) as u64);
+    let sources = Sources {
+        itunes: true,
+        deezer: true,
+        musicbrainz: true,
+    };
+    let found = metadata_options_for(&query, sources, Duration::from_secs(6));
+    let best = found.into_iter().find(|candidate| {
+        !candidate.album.trim().is_empty()
+            && artist_matches(&candidate.artist, &query.artist)
+            && (candidate.duration_ms == 0
+                || candidate.duration_ms.abs_diff(query.duration_ms) <= 5_000)
+    });
+    let Some(candidate) = best else {
+        return;
+    };
+    let edit = crate::tags::TagEdit {
+        album: Some(candidate.album.clone()),
+        year: Some(candidate.year.clone()).filter(|value| value.len() == 4),
+        ..Default::default()
+    };
+    match crate::tags::write_tags(path, &edit) {
+        Ok(_) => crate::app::log_line(&format!(
+            "скачивание: альбом «{}» найден на площадке",
+            candidate.album
+        )),
+        Err(error) => crate::app::log_line(&format!("скачивание: альбом не записался: {error}")),
+    }
+}
+
 /// Записывает в скачанный файл название, автора и обложку с площадки.
 pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     let Some(info) = media_info(source) else {
@@ -2463,6 +2503,7 @@ pub fn download_audio(
         }
     }
     embed_download_metadata(&path, &source);
+    fill_album(&path, actual);
     crate::app::log_line(&format!(
         "скачивание: готово {} ({actual:.0} с)",
         path.display()
@@ -2522,6 +2563,12 @@ mod tests {
                 let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
                 println!("скачано: {} ({} КБ)", path.display(), size / 1024);
                 println!("ffmpeg: {}", ffmpeg_dir().join("ffmpeg.exe").exists());
+                if let Some(meta) = crate::library::read_meta(&path) {
+                    println!(
+                        "теги: {} — {} · альбом «{}» · год {:?} · обложка {}",
+                        meta.artist, meta.title, meta.album, meta.year, meta.has_art
+                    );
+                }
             }
             Err(error) => panic!("не скачалось: {error}"),
         }
