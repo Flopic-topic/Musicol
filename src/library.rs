@@ -265,8 +265,10 @@ pub fn tidy_fields(meta: &mut TrackMeta) {
         meta.album = album;
     }
     meta.artist = crate::names::clean_artist(&meta.artist);
-    meta.title = crate::names::strip_trailing_artist(&meta.title, &meta.artist);
     meta.title = crate::names::strip_sites(&meta.title);
+    meta.title = crate::names::strip_leading_artist(&meta.title, &meta.artist);
+    meta.title = crate::names::strip_trailing_artist(&meta.title, &meta.artist);
+    meta.title = crate::names::strip_album_suffix(&meta.title);
 }
 
 fn gain(tag: &lofty::tag::Tag, key: ItemKey) -> Option<f32> {
@@ -560,5 +562,25 @@ mod title_tests {
         clean_meta(&mut meta, &path);
         tidy_fields(&mut meta);
         assert_eq!(meta.title, "круче чем вы без цензуры");
+    }
+}
+
+#[cfg(test)]
+mod title_cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn artist_prefix_and_album_suffix_are_cut() {
+        assert_eq!(
+            crate::names::strip_leading_artist(
+                "MellSher, 5opka Городские Magnum",
+                "5opka, MellSher"
+            ),
+            "Городские Magnum"
+        );
+        assert_eq!(
+            crate::names::strip_album_suffix("Городские Magnum, альбом 2026"),
+            "Городские Magnum"
+        );
     }
 }

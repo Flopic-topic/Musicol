@@ -155,6 +155,41 @@ pub fn strip_sites(title: &str) -> String {
         .to_string()
 }
 
+/// Убирает исполнителя из начала названия: «MellSher, 5opka Городские» →
+/// «Городские». Имена файлов часто начинаются со списка авторов.
+pub fn strip_leading_artist(title: &str, artist: &str) -> String {
+    let mut text = title.trim().to_string();
+    let mut names: Vec<String> = artist
+        .split(',')
+        .map(|part| part.trim().to_lowercase())
+        .filter(|part| !part.is_empty())
+        .collect();
+    // Длинные имена проверяем первыми, чтобы «5opka MellSher» срезался целиком.
+    names.sort_by_key(|name| std::cmp::Reverse(name.chars().count()));
+    for name in names {
+        let lower = text.to_lowercase();
+        if lower.starts_with(&name) {
+            text = text[name.chars().count()..].to_string();
+            text = text
+                .trim_start_matches(|c: char| c == ',' || c == '-' || c == '_' || c.is_whitespace())
+                .to_string();
+        }
+    }
+    text
+}
+
+/// Убирает хвост «, альбом 2026»: это подпись релиза, а не часть названия.
+pub fn strip_album_suffix(title: &str) -> String {
+    let lower = title.to_lowercase();
+    if let Some(position) = lower.rfind(", альбом ") {
+        let tail = &title[position + ", альбом ".len()..];
+        if tail.chars().all(|symbol| symbol.is_ascii_digit()) && !tail.is_empty() {
+            return title[..position].trim().to_string();
+        }
+    }
+    title.trim().to_string()
+}
+
 /// Убирает из названия исполнителя, если он приписан в конце («RRage Bite Sopka MellSher»).
 pub fn strip_trailing_artist(title: &str, artist: &str) -> String {
     let lower_title = title.to_lowercase();
