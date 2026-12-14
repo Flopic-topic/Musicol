@@ -4420,7 +4420,7 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius.max(16.0));
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), true, 150, 30, |ui| {
+    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 150, 30, |ui| {
         transport_body(app, ui, palette);
     });
     // Ничего не дорисовываем: под панелью остаются 2 точки фона до края окна,
