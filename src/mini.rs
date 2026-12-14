@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [360.0, 176.0];
+pub const SIZE: [f32; 2] = [360.0, 150.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -34,7 +34,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         return;
     };
 
-    ui.add_space(px(10.0));
+    ui.add_space(px(6.0));
     ui.horizontal(|ui| {
         ui.add_space(px(12.0));
         cover(app, ui, &track, palette);
@@ -78,7 +78,6 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     });
 
-    ui.add_space(px(2.0));
     // Одна строка: время слева, кнопки по центру, время справа — под ними полоса.
     transport(app, ui, palette);
     progress(app, ui, palette);
