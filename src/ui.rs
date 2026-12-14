@@ -497,31 +497,17 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }};
             }
             let step = px(34.0);
-            // Первыми идут самые нужные: они остаются, когда места мало.
-            if fits!(step)
-                && icon_tip(ui, Glyph::Refresh, px(19.0), false, palette, "Обновить библиотеку")
-                    .clicked()
-            {
-                app.scan_library();
-            }
-            if fits!(step)
-                && icon_tip(ui, Glyph::Plus, px(19.0), false, palette, "Добавить папку с музыкой")
-                    .clicked()
-            {
-                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                    app.add_folder(folder);
-                }
-            }
-            if fits!(step)
-                && icon_tip(
-                    ui,
-                    Glyph::Settings,
-                    px(19.0),
-                    app.view == View::Settings,
-                    palette,
-                    "Настройки",
-                )
-                .clicked()
+            // В шапке остаются три кнопки: настройки и обновление справа,
+            // скачивание — сразу справа от поля поиска.
+            if icon_tip(
+                ui,
+                Glyph::Settings,
+                px(19.0),
+                app.view == View::Settings,
+                palette,
+                "Настройки",
+            )
+            .clicked()
             {
                 app.view = if app.view == View::Settings {
                     View::Songs
@@ -529,54 +515,26 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     View::Settings
                 };
             }
-            if fits!(step)
-                && icon_tip(ui, Glyph::Equalizer, px(19.0), app.show_eq, palette, "Эквалайзер")
-                    .clicked()
-            {
-                app.show_eq = !app.show_eq;
-            }
-            if fits!(step)
-                && icon_tip(
-                    ui,
-                    Glyph::Mic,
-                    px(19.0),
-                    app.karaoke,
-                    palette,
-                    "Текст песни на весь экран",
-                )
+            if icon_tip(ui, Glyph::Refresh, px(19.0), false, palette, "Обновить библиотеку")
                 .clicked()
             {
-                app.karaoke = !app.karaoke;
+                app.scan_library();
             }
-            if fits!(step)
-                && icon_tip(ui, Glyph::Mini, px(19.0), false, palette, "Мини-плеер").clicked()
-            {
-                app.config.mode = "Mini".to_string();
-                app.mark_dirty();
+            // Пустое место между поиском и правыми кнопками: скачивание встаёт
+            // вплотную к полю поиска.
+            let rest = ui.available_width() - step;
+            if rest > px(8.0) {
+                ui.add_space(rest);
             }
-            if fits!(step)
-                && icon_tip(
-                    ui,
-                    Glyph::Tray,
-                    px(19.0),
-                    false,
-                    palette,
-                    "Свернуть в трей",
-                )
-                .clicked()
-            {
-                app.hide_to_tray();
-            }
-            if fits!(step)
-                && icon_tip(
-                    ui,
-                    Glyph::Download,
-                    px(19.0),
-                    app.show_download,
-                    palette,
-                    "Скачать трек или чужой плейлист",
-                )
-                .clicked()
+            if icon_tip(
+                ui,
+                Glyph::Download,
+                px(19.0),
+                app.show_download,
+                palette,
+                "Скачать трек или чужой плейлист",
+            )
+            .clicked()
             {
                 app.show_download = !app.show_download;
             }
@@ -2771,6 +2729,15 @@ fn section_system(
                     let _ = std::process::Command::new("notepad").arg(&log).spawn();
                 }
                 if ui
+                    .button("Добавить папку с музыкой")
+                    .on_hover_text("выбрать папку, которую Musicol будет слушать")
+                    .clicked()
+                {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        app.add_folder(folder);
+                    }
+                }
+                if ui
                     .button("Очистить журнал")
                     .on_hover_text("стереть записи журнала действий")
                     .clicked()
@@ -4465,6 +4432,18 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         ui.add_space(((ui.available_width() - px(112.0)) * 0.5).max(0.0));
                         if icon_tip(
                             ui,
+                            Glyph::Shuffle,
+                            px(16.0),
+                            app.queue.shuffle,
+                            &palette,
+                            "Перемешать",
+                        )
+                        .clicked()
+                        {
+                            app.toggle_shuffle();
+                        }
+                        if icon_tip(
+                            ui,
                             Glyph::Prev,
                             px(16.0),
                             false,
@@ -4571,29 +4550,16 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         {
                             app.karaoke = !app.karaoke;
                         }
-                        if icon_tip(
-                            ui,
-                            Glyph::Download,
-                            px(15.0),
-                            app.show_download,
-                            &palette,
-                            "Скачать трек",
-                        )
-                        .clicked()
+                        if icon_tip(ui, Glyph::Mini, px(15.0), false, &palette, "Мини-плеер")
+                            .clicked()
                         {
-                            app.show_download = !app.show_download;
+                            app.config.mode = "Mini".to_string();
+                            app.mark_dirty();
                         }
-                        if icon_tip(
-                            ui,
-                            Glyph::Shuffle,
-                            px(15.0),
-                            app.queue.shuffle,
-                            &palette,
-                            "Перемешать",
-                        )
-                        .clicked()
+                        if icon_tip(ui, Glyph::Tray, px(15.0), false, &palette, "Свернуть в трей")
+                            .clicked()
                         {
-                            app.toggle_shuffle();
+                            app.hide_to_tray();
                         }
                     });
                 });
