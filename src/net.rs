@@ -575,6 +575,17 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             .ok();
         running += 1;
     }
+    {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-lyrics-netease".into())
+            .spawn(move || {
+                let _ = sender.send(("NetEase", netease_lyrics(&query)));
+            })
+            .ok();
+        running += 1;
+    }
 
     let mut found = Vec::new();
     while running > 0 {
@@ -1160,6 +1171,110 @@ fn title_matches(found: &str, wanted: &str) -> bool {
         return false;
     }
     found == wanted || found.contains(&wanted) || wanted.contains(&found)
+}
+
+/// Песня из поиска NetEase: там же есть длительность для сверки.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NeteaseSong {
+    pub id: u64,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: u64,
+}
+
+pub fn netease_songs_json(json: &Value) -> Vec<NeteaseSong> {
+    let Some(items) = json
+        .get("result")
+        .and_then(|result| result.get("songs"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_u64)?;
+            let title = item.get("name").and_then(Value::as_str)?.to_string();
+            let artist = item
+                .get("artists")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|artist| artist.get("name").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            Some(NeteaseSong {
+                id,
+                title,
+                artist,
+                duration_ms: item.get("duration").and_then(Value::as_u64).unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+/// Выбирает песню, которая точно про этот трек: название, автор и длина в допуске.
+pub fn netease_pick(songs: &[NeteaseSong], query: &Query, tolerance_s: f64) -> Option<u64> {
+    let mut best: Option<(u8, f64, u64)> = None;
+    for song in songs.iter().take(8) {
+        if !title_matches(&song.title, &query.title) {
+            continue;
+        }
+        let artist_ok = query.artist.trim().is_empty() || artist_matches(&song.artist, &query.artist);
+        let diff = if query.duration_ms > 0 && song.duration_ms > 0 {
+            (song.duration_ms as f64 / 1000.0 - query.duration_ms as f64 / 1000.0).abs()
+        } else {
+            f64::MAX
+        };
+        let strong = artist_ok && (query.duration_ms == 0 || song.duration_ms == 0 || diff <= tolerance_s);
+        if !strong {
+            continue;
+        }
+        let rank = u8::from(artist_ok) * 2;
+        let better = match best {
+            None => true,
+            Some((best_rank, best_diff, _)) => rank > best_rank || (rank == best_rank && diff < best_diff),
+        };
+        if better {
+            best = Some((rank, diff, song.id));
+        }
+    }
+    best.map(|(_, _, id)| id)
+}
+
+/// Текст из ответа NetEase: поле `lrc.lyric`, если в нём есть таймкоды.
+pub fn netease_lyric_json(json: &Value) -> Option<String> {
+    let text = json
+        .get("lrc")
+        .and_then(|lrc| lrc.get("lyric"))
+        .and_then(Value::as_str)?
+        .trim()
+        .to_string();
+    if text.is_empty() || !text.contains('[') {
+        return None;
+    }
+    Some(text)
+}
+
+/// Тексты из NetEase: синхронизированные, часто есть даже для русских треков.
+pub fn netease_lyrics(query: &Query) -> Option<String> {
+    if query.title.trim().is_empty() {
+        return None;
+    }
+    let text = format!("{} {}", query.artist, query.title);
+    let search = format!(
+        "https://music.163.com/api/search/get?s={}&type=1&limit=6",
+        escape(text.trim())
+    );
+    let body = browser_get(&search, None).ok()?;
+    let json: Value = serde_json::from_str(&body).ok()?;
+    let id = netease_pick(&netease_songs_json(&json), query, 12.0)?;
+    let url = format!("https://music.163.com/api/song/lyric?id={id}&lv=-1&kv=-1&tv=-1");
+    let body = browser_get(&url, None).ok()?;
+    let json: Value = serde_json::from_str(&body).ok()?;
+    netease_lyric_json(&json)
 }
 
 pub fn ovh_lyrics(query: &Query) -> Option<String> {
@@ -2386,6 +2501,45 @@ mod tests {
         println!("после записи: «{}» / {}, обложка {}", track.title, track.artist, track.has_art);
         assert!(!track.title.trim().is_empty());
         assert!(track.has_art, "обложка должна записаться");
+    }
+
+    #[test]
+    fn netease_выбирает_свой_трек_и_берёт_таймкоды() {
+        let search: Value = serde_json::from_str(
+            r#"{"result":{"songs":[{"id":1,"name":"Чужое","artists":[{"name":"Кто-то"}],"duration":215000},
+                {"id":2,"name":"Новый Мерин","artists":[{"name":"MORGENSHTERN"}],"duration":152000}]}}"#,
+        )
+        .expect("json");
+        let songs = netease_songs_json(&search);
+        assert_eq!(songs.len(), 2);
+        let query = Query::with_duration("MORGENSHTERN", "Новый Мерин", 152_000);
+        assert_eq!(netease_pick(&songs, &query, 12.0), Some(2));
+        // Чужой исполнитель не подходит.
+        let other = Query::with_duration("Другой", "Новый Мерин", 152_000);
+        assert_eq!(netease_pick(&songs, &other, 12.0), None);
+
+        let lyric: Value = serde_json::from_str(
+            r#"{"lrc":{"lyric":"[00:12.30]строка\n[00:15.00]вторая"}}"#,
+        )
+        .expect("json");
+        let text = netease_lyric_json(&lyric).expect("текст");
+        assert!(text.starts_with("[00:12.30]строка"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_netease_lyrics() {
+        for (artist, title) in [("MORGENSHTERN", "Новый Мерин"), ("Radiohead", "Creep")] {
+            let query = Query::new(artist, title);
+            let found = netease_lyrics(&query);
+            println!(
+                "{artist} — {title}: {}",
+                found
+                    .as_deref()
+                    .map(|text| format!("есть, строк {}", text.lines().count()))
+                    .unwrap_or_else(|| "нет".into())
+            );
+        }
     }
 
     #[test]
