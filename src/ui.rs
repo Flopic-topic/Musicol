@@ -398,9 +398,8 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         // Поле поиска тянется на всю свободную ширину: раньше оно упиралось
         // в 460 точек, и между ним и значками оставалась пустая полоса.
         let room = ui.available_width();
-        // Оставляем место всем значкам шапки (их семь), иначе последний
-        // в ряду не помещается и просто исчезает.
-        let width = (room - px(340.0)).clamp(px(150.0), px(1400.0));
+        // Ширина как у обычного поискового поля: тянуть на всю шапку не нужно.
+        let width = (room - px(420.0)).clamp(px(150.0), px(460.0));
         let (rect, pill) = ui.allocate_exact_size(Vec2::new(width, px(42.0)), Sense::click());
         if pill.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
@@ -552,9 +551,12 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 );
             }
             if !app.status.is_empty() {
-                // Статус показываем, только если он не наезжает на поиск.
-                let room = budget - px(16.0);
-                if room > px(150.0) {
+                // Статус показываем, только если он не наезжает на поиск:
+                // ширину берём у текущего места в строке, а не у старого бюджета.
+                let room = ui.available_width() - px(16.0);
+                // Статус не показываем, если места мало: иначе он наезжает
+                // на текст в поле поиска.
+                if room > px(280.0) {
                     let width = (room - px(24.0)).min(px(260.0));
                     ui.label(
                         egui::RichText::new(ellipsize(&app.status, width, 11.0))
@@ -4563,7 +4565,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         }
                     });
                 });
-                ui.add_space(px(2.0));
+                // Отступ подобран так, чтобы полоса громкости встала вровень
+                // со строкой времени трека слева.
+                ui.add_space(px(26.0));
                 ui.horizontal(|ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
