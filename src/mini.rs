@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [360.0, 182.0];
+pub const SIZE: [f32; 2] = [360.0, 176.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -79,9 +79,8 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 
     ui.add_space(px(2.0));
+    // Одна строка: время слева, кнопки по центру, время справа — под ними полоса.
     transport(app, ui, palette);
-    // Время над полосой: снизу места нет, полоса идёт последней.
-    time(app, ui, palette);
     progress(app, ui, palette);
 }
 
@@ -101,28 +100,6 @@ fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
     }
 }
 
-/// Время под полосой: сколько прошло и сколько всего.
-fn time(app: &App, ui: &mut Ui, palette: &Palette) {
-    let text = format!(
-        "{} / {}",
-        format_duration(app.position_ms),
-        format_duration(app.duration_ms)
-    );
-    ui.horizontal(|ui| {
-        let width = ui.available_width();
-        let galley = ui.painter().layout_no_wrap(
-            text.clone(),
-            egui::FontId::proportional(px(10.0)),
-            palette.muted,
-        );
-        ui.add_space(((width - galley.size().x) / 2.0).max(px(8.0)));
-        ui.label(
-            egui::RichText::new(text)
-                .size(px(10.0))
-                .color(palette.muted),
-        );
-    });
-}
 
 fn progress(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.horizontal(|ui| {
@@ -152,12 +129,18 @@ fn progress(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    // Только предыдущий, пауза/играть и следующий: остальное живёт в обычном окне.
+    // Одна строка: «0:05» у левого края, кнопки по центру, «2:33» у правого.
     ui.horizontal(|ui| {
+        ui.add_space(px(12.0));
+        ui.label(
+            egui::RichText::new(format_duration(app.position_ms))
+                .size(px(10.0))
+                .color(palette.muted),
+        );
         let full = ui.available_width();
         let button = px(40.0);
         let controls = button * 3.0;
-        ui.add_space(((full - controls) / 2.0).max(0.0));
+        ui.add_space(((full - controls - px(46.0)) / 2.0).max(0.0));
         if icon_button(ui, Glyph::Prev, px(15.0), false, palette).clicked() {
             app.prev_track();
         }
@@ -172,5 +155,13 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if icon_button(ui, Glyph::Next, px(15.0), false, palette).clicked() {
             app.next_track();
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(px(12.0));
+            ui.label(
+                egui::RichText::new(format_duration(app.duration_ms))
+                    .size(px(10.0))
+                    .color(palette.muted),
+            );
+        });
     });
 }
