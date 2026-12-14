@@ -1186,12 +1186,7 @@ impl App {
                 .file_stem()
                 .map(|value| value.to_string_lossy().to_string())
                 .unwrap_or_default();
-            // Смотрим и на имя файла: в базе мусор мог уже смениться латиницей.
-            if !crate::names::needs_cleanup(&track.title, &track.artist)
-                && !crate::names::needs_cleanup(&stem, &track.artist)
-            {
-                continue;
-            }
+            // Берём имя из файла: теги могли прийти с адресами сайтов и мусором.
             let parts = crate::names::parse(&stem);
             if parts.title.trim().is_empty() {
                 continue;
@@ -1201,12 +1196,8 @@ impl App {
             } else {
                 parts.artist.clone()
             };
-            // Грязное латинское название показываем по-русски, исполнителя не трогаем.
-            let title = if crate::names::has_latin(&parts.title) {
-                crate::names::to_cyrillic(&parts.title)
-            } else {
-                parts.title.clone()
-            };
+            // Без автоматического перевода в кириллицу: он портит английские имена.
+            let title = parts.title.clone();
             if artist == track.artist && title == track.title {
                 continue;
             }

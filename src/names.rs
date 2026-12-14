@@ -82,17 +82,15 @@ pub fn parse(stem: &str) -> NameParts {
     let (track_no, rest) = strip_track_number(&text);
     let rest = tidy(&rest);
 
-    let (mut artist, mut title) = match split_at_separator(&rest) {
+    let (artist, title) = match split_at_separator(&rest) {
         Some((left, right)) => (left, right),
         None => match split_dashes(&rest) {
             Some((left, right)) => (left, right),
             None => (String::new(), rest.clone()),
         },
     };
-    // «Город реперов - MORGENSHTERN»: справа капсом — значит, это исполнитель.
-    if is_shouted(&title) && !is_shouted(&artist) {
-        std::mem::swap(&mut artist, &mut title);
-    }
+    // Порядок «исполнитель - название» оставляем как в файле: угадывание по
+    // капсу путало песни, у которых название написано заглавными.
 
     let artist = clean_artist(&artist);
     let mut title = clean_text(&title);
@@ -152,6 +150,37 @@ fn cut_tail(title: &str, artist: &str) -> String {
     } else {
         result
     }
+}
+
+/// Слово похоже на английское, а не на транслит: «Cadillac», «XXL», «Bite».
+fn looks_english(word: &str) -> bool {
+    let lower = word.to_lowercase();
+    let markers = ["ll", "ck", "th", "wh", "ea", "oo", "ph", "qu", "ing", "tion"];
+    if markers.iter().any(|marker| lower.contains(marker)) {
+        return true;
+    }
+    // Двойные согласные в русском транслите почти не встречаются, а в английском — часто.
+    let letters: Vec<char> = lower.chars().collect();
+    if letters.windows(2).any(|pair| pair[0] == pair[1] && pair[0].is_alphabetic()) {
+        return true;
+    }
+    // Все заглавные или бренд вида «XXL» — тоже не транслит.
+    if word.chars().filter(|symbol| symbol.is_alphabetic()).all(|symbol| symbol.is_uppercase()) {
+        return true;
+    }
+    lower.ends_with("ac") || lower.ends_with("ic") || lower.ends_with("er") || lower.ends_with("el")
+}
+
+/// Стоит ли переводить строку в кириллицу: ни одно слово не выглядит английским.
+pub fn should_transliterate(value: &str) -> bool {
+    let words: Vec<&str> = value
+        .split(|symbol: char| !symbol.is_alphanumeric())
+        .filter(|word| word.chars().count() > 2)
+        .collect();
+    if words.is_empty() {
+        return false;
+    }
+    !words.iter().any(|word| looks_english(word))
 }
 
 /// Есть ли в строке латинские буквы.
@@ -569,6 +598,17 @@ mod real_names_tests {
     }
 
     #[test]
+    fn английские_слова_в_кириллицу_не_переводятся() {
+        assert!(should_transliterate("dinastija"));
+        assert!(should_transliterate("negorka"));
+        assert!(should_transliterate("zerkalo v konche"));
+        assert!(!should_transliterate("Cadillac"));
+        assert!(!should_transliterate("Bugatti"));
+        assert!(!should_transliterate("XXL"));
+        assert!(!should_transliterate("RRange Bite"));
+    }
+
+    #[test]
     fn перечитывать_надо_только_грязные_имена() {
         assert!(needs_cleanup("Negorka (SkySound.cc)", "Lida x Stint"));
         assert!(needs_cleanup("11044ab7fe villian-madk1d-dinastija", ""));
@@ -585,8 +625,8 @@ mod real_names_tests {
         assert_eq!(parts.title, "dinastija");
 
         let parts = parse("Gorod Reperov - MORGENSHTERN");
-        assert_eq!(parts.artist, "MORGENSHTERN");
-        assert_eq!(parts.title, "Gorod Reperov");
+        assert_eq!(parts.artist, "Gorod Reperov");
+        assert_eq!(parts.title, "MORGENSHTERN");
     }
 
     #[test]

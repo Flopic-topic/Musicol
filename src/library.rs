@@ -223,11 +223,7 @@ pub fn clean_meta(meta: &mut TrackMeta, path: &Path) {
     if parts.title.trim().is_empty() {
         return;
     }
-    let title = if crate::names::has_latin(&parts.title) {
-        crate::names::to_cyrillic(&parts.title)
-    } else {
-        parts.title.clone()
-    };
+    let title = parts.title.clone();
     // Название из файла берём, только если в теге остался тот же мусор.
     if crate::names::needs_cleanup(&meta.title, "") || meta.title.trim().is_empty() {
         meta.title = title;
@@ -478,7 +474,7 @@ mod clean_tests {
         };
         let path = Path::new("C:/Music/Lida x Stint - Negorka (SkySound.cc).mp3");
         clean_meta(&mut meta, path);
-        assert_eq!(meta.title, "негорка");
+        assert_eq!(meta.title, "Negorka");
         assert_eq!(meta.artist, "Lida, Stint");
     }
 
