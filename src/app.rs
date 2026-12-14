@@ -830,7 +830,10 @@ pub struct App {
     /// Подстраница внутри раздела настроек: «Цвета»/«Фон», «Общие»/«Клавиши»/«Аккаунты».
     pub settings_page: usize,
     pub show_search: bool,
-    pub found: Option<SearchResults>,
+    /// Вкладки окна «Найти трек»: каждая — свой трек и свой поиск.
+    pub search_tabs: Vec<SearchResults>,
+    /// Какая вкладка открыта.
+    pub search_active: usize,
     /// Что записали в теги: чтобы список обновился, не дожидаясь сканирования.
     pending_meta: Option<(i64, String, String, String)>,
     /// Перечитали ли названия из тегов в этом запуске.
@@ -1007,7 +1010,8 @@ impl App {
             settings_tab: 0,
             settings_page: 0,
             show_search: false,
-            found: None,
+            search_tabs: Vec::new(),
+            search_active: 0,
             pending_meta: None,
             names_refreshed: false,
             focus_search: false,
@@ -1823,6 +1827,32 @@ impl App {
         self.restart_throttled();
     }
 
+    /// Активная вкладка поиска.
+    pub fn found(&self) -> Option<&SearchResults> {
+        self.search_tabs.get(self.search_active)
+    }
+
+    /// Вкладка, к которой относится событие сети.
+    pub fn found_for(&mut self, track_id: i64) -> Option<&mut SearchResults> {
+        self.search_tabs
+            .iter_mut()
+            .find(|search| search.track_id == track_id)
+    }
+
+    /// Закрывает вкладку поиска; последняя закрывает окно.
+    pub fn close_search_tab(&mut self, index: usize) {
+        if index >= self.search_tabs.len() {
+            return;
+        }
+        self.search_tabs.remove(index);
+        if self.search_tabs.is_empty() {
+            self.search_active = 0;
+            self.show_search = false;
+        } else if self.search_active >= self.search_tabs.len() {
+            self.search_active = self.search_tabs.len() - 1;
+        }
+    }
+
     /// Прячет окно в трей по кнопке — то же, что крестик при включённой настройке.
     pub fn hide_to_tray(&mut self) {
         self.hide_requested = true;
@@ -1940,11 +1970,25 @@ impl App {
             "поиск | трек «{} — {}» | запрос «{}»",
             query.artist, query.title, query.text()
         ));
-        self.found = Some(SearchResults {
+        // Повторный поиск по тому же треку открывает уже существующую вкладку.
+        self.show_search = true;
+        if let Some(index) = self
+            .search_tabs
+            .iter()
+            .position(|search| search.track_id == track.id)
+        {
+            self.search_active = index;
+            return;
+        }
+        // Больше восьми вкладок не держим: закрываем самую старую.
+        if self.search_tabs.len() >= 8 {
+            self.search_tabs.remove(0);
+        }
+        self.search_tabs.push(SearchResults {
             track_id: track.id,
             ..SearchResults::default()
         });
-        self.show_search = true;
+        self.search_active = self.search_tabs.len() - 1;
 
         let sources = Sources::from_settings(&self.config.settings);
         let sender = self.net_sender.clone();
@@ -1971,7 +2015,7 @@ impl App {
             .ok();
 
         let pending = self.spawn_track_sources(id, query, sources);
-        if let Some(search) = self.found.as_mut() {
+        if let Some(search) = self.search_tabs.get_mut(self.search_active) {
             search.pending = pending;
         }
     }
@@ -2053,7 +2097,7 @@ impl App {
 
     /// Записывает в теги автора, название и альбом выбранного варианта.
     pub fn apply_metadata(&mut self, index: usize) {
-        let Some(search) = self.found.as_ref() else {
+        let Some(search) = self.search_tabs.get(self.search_active) else {
             return;
         };
         let Some(candidate) = search.tracks.get(index).cloned() else {
@@ -2107,7 +2151,7 @@ impl App {
 
     /// Ставит выбранную обложку рядом с файлом трека.
     pub fn apply_cover(&mut self, index: usize) {
-        let Some(search) = self.found.as_ref() else {
+        let Some(search) = self.search_tabs.get(self.search_active) else {
             return;
         };
         let Some(candidate) = search.covers.get(index).cloned() else {
@@ -2137,7 +2181,7 @@ impl App {
 
     /// Сохраняет выбранный текст песни в базе.
     pub fn apply_lyrics(&mut self, index: usize) {
-        let Some(search) = self.found.as_ref() else {
+        let Some(search) = self.search_tabs.get(self.search_active) else {
             return;
         };
         let Some(candidate) = search.lyrics.get(index).cloned() else {
@@ -2645,7 +2689,7 @@ impl App {
             match event {
                 NetEvent::Covers(id, covers) => {
                     self.action_log(&format!("обложки | трек {id} | нашлось {}", covers.len()));
-                    if let Some(search) = self.found.as_mut() {
+                    if let Some(search) = self.search_tabs.get_mut(self.search_active) {
                         if search.track_id == id {
                             search.covers = covers;
                             search.covers_done = true;
@@ -2654,7 +2698,7 @@ impl App {
                 }
                 NetEvent::Lyrics(id, lyrics) => {
                     self.action_log(&format!("тексты | трек {id} | нашлось {}", lyrics.len()));
-                    if let Some(search) = self.found.as_mut() {
+                    if let Some(search) = self.search_tabs.get_mut(self.search_active) {
                         if search.track_id == id {
                             search.lyrics = lyrics;
                             search.lyrics_done = true;
@@ -2706,7 +2750,7 @@ impl App {
                         .unwrap_or(0);
                     let mut retry = None;
                     let mut done: Option<usize> = None;
-                    if let Some(search) = self.found.as_mut() {
+                    if let Some(search) = self.search_tabs.get_mut(self.search_active) {
                         if search.track_id == id {
                             // Ролик с YouTube — это и есть картинка трека: добавляем
                             // его превью в обложки, иначе окно остаётся пустым.
@@ -2833,14 +2877,14 @@ impl App {
                     if let Some(variant) = retry {
                         let sources = Sources::from_settings(&self.config.settings);
                         let pending = self.spawn_track_sources(id, variant, sources);
-                        if let Some(search) = self.found.as_mut() {
+                        if let Some(search) = self.search_tabs.get_mut(self.search_active) {
                             search.pending = pending;
                             search.tracks_done = pending == 0;
                         }
                     }
                 }
                 NetEvent::Tracks(id, tracks) => {
-                    if let Some(search) = self.found.as_mut() {
+                    if let Some(search) = self.search_tabs.get_mut(self.search_active) {
                         if search.track_id == id {
                             search.tracks = tracks;
                             search.tracks_done = true;
@@ -4095,11 +4139,7 @@ impl eframe::App for App {
             || self.repairing
             || self.scan_rx.is_some()
             || self.auto_lyrics_busy
-            || self
-                .found
-                .as_ref()
-                .map(|search| search.pending > 0)
-                .unwrap_or(false);
+            || self.search_tabs.iter().any(|search| search.pending > 0);
         let every = if animated && !hidden {
             if limit == 0 {
                 33

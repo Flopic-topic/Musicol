@@ -3633,7 +3633,54 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
             });
             ui.add_space(px(4.0));
-            let Some(results) = app.found.clone() else {
+            // Вкладки: каждая — свой трек и свой поиск.
+            if app.search_tabs.len() > 1 {
+                let many = app.search_tabs.len() > 4;
+                let tabs: Vec<(usize, String, bool)> = app
+                    .search_tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, search)| {
+                        let title = app
+                            .track_index
+                            .get(&search.track_id)
+                            .map(|track| track.title.clone())
+                            .unwrap_or_else(|| format!("Поиск {}", index + 1));
+                        let busy = !(search.tracks_done && search.covers_done && search.lyrics_done);
+                        let label = if many {
+                            format!("{} · {}", index + 1, if busy { "ищу" } else { "готово" })
+                        } else {
+                            ellipsize(&title, px(140.0), 11.0)
+                        };
+                        (index, label, index == app.search_active)
+                    })
+                    .collect();
+                let mut activate: Option<usize> = None;
+                let mut close: Option<usize> = None;
+                ui.horizontal_wrapped(|ui| {
+                    for (index, label, selected) in tabs {
+                        if ui.selectable_label(selected, label).clicked() {
+                            activate = Some(index);
+                        }
+                        if ui
+                            .small_button("×")
+                            .on_hover_text("закрыть вкладку")
+                            .clicked()
+                        {
+                            close = Some(index);
+                        }
+                        ui.add_space(px(4.0));
+                    }
+                });
+                if let Some(index) = activate {
+                    app.search_active = index;
+                }
+                if let Some(index) = close {
+                    app.close_search_tab(index);
+                }
+                ui.add_space(px(4.0));
+            }
+            let Some(results) = app.found().cloned() else {
                 ui.label("ничего не ищу");
                 return;
             };
