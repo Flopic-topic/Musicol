@@ -453,6 +453,18 @@ pub fn normalize_title(value: &str) -> String {
 }
 
 /// Группы треков, которые похожи на один и тот же в нескольких папках.
+/// Пишет строку в журнал действий: этим пользуются и сетевые потоки.
+pub fn log_action(what: &str) {
+    let path = data_dir().join("actions.log");
+    let line = format!("{} {what}
+", now_text());
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+}
+
 /// Время для журнала: «2026-12-14 19:12:34».
 pub fn now_text() -> String {
     let seconds = std::time::SystemTime::now()
@@ -1768,13 +1780,7 @@ impl App {
 
     /// Отдельный журнал действий: по нему видно, что именно нажали и что записали.
     pub fn action_log(&self, what: &str) {
-        let path = data_dir().join("actions.log");
-        let line = format!("{} {what}\n", now_text());
-        let _ = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .and_then(|mut file| std::io::Write::write_all(&mut file, line.as_bytes()));
+        log_action(what);
     }
 
     /// Заранее готовит yt-dlp: иначе первая же кнопка YouTube ждёт загрузки.
@@ -2593,6 +2599,7 @@ impl App {
                         .map(|track| track.duration_ms)
                         .unwrap_or(0);
                     let mut retry = None;
+                    let mut done: Option<usize> = None;
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
                             // Ролик с YouTube — это и есть картинка трека: добавляем
@@ -2645,6 +2652,7 @@ impl App {
                                 if let Some(query) = query.as_ref() {
                                     sort_candidates(&mut search.tracks, query, duration);
                                 }
+                                done = Some(search.tracks.len());
                             }
                             // Ничего не нашлось — пробуем другой запрос:
                             // сначала написание цифрами («5opka» вместо «Sopka»),
@@ -2712,6 +2720,9 @@ impl App {
                                 }
                             }
                         }
+                    }
+                    if let Some(left) = done {
+                        self.action_log(&format!("поиск | итог: {left} вариантов в списке"));
                     }
                     if let Some(variant) = retry {
                         let sources = Sources::from_settings(&self.config.settings);

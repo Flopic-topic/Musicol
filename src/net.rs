@@ -317,7 +317,7 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     let Some(output) = output else {
         return Vec::new();
     };
-    crate::app::log_line(&format!(
+    crate::app::log_action(&format!(
         "поиск SoundCloud: код {}, строк {}, ошибок: {}",
         output
             .status
@@ -328,7 +328,7 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         String::from_utf8_lossy(&output.stderr).lines().count()
     ));
     if !output.status.success() {
-        crate::app::log_line(&format!(
+        crate::app::log_action(&format!(
             "поиск SoundCloud: сеть не пустила — {}",
             String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("")
         ));
