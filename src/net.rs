@@ -527,20 +527,24 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
         .map(|word| word.to_string())
         .collect();
     if !words.is_empty() {
-        let matching: Vec<CoverCandidate> = found
+        let mut scored: Vec<(usize, CoverCandidate)> = found
             .iter()
-            .filter(|candidate| {
+            .filter_map(|candidate| {
                 let haystack = format!("{} {}", candidate.title, candidate.artist).to_lowercase();
                 let title = crate::names::clean_text(&candidate.title).to_lowercase();
                 let wanted = crate::names::clean_text(&query.title).to_lowercase();
-                title.is_empty()
-                    || (!wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title)))
-                    || words.iter().any(|word| haystack.contains(word))
+                let hits = words.iter().filter(|word| haystack.contains(*word)).count();
+                let exact = !wanted.is_empty() && title.contains(&wanted);
+                if title.is_empty() || exact || hits > 0 {
+                    Some((hits + usize::from(exact) * words.len(), candidate.clone()))
+                } else {
+                    None
+                }
             })
-            .cloned()
             .collect();
-        // Пустой список честнее случайных картинок.
-        found = matching;
+        // Сначала те, где совпало больше слов: случайные ролики уходят вниз.
+        scored.sort_by(|left, right| right.0.cmp(&left.0));
+        found = scored.into_iter().map(|(_, candidate)| candidate).collect();
     }
     crate::app::log_line(&format!(
         "поиск обложки: обложек {} за {} мс",
