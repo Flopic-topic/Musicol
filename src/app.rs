@@ -2538,10 +2538,30 @@ impl App {
             self.playlist_status = "отметьте треки, которые нужны".to_string();
             return;
         }
+        // Если что-то уже качается — просто дописываем в конец очереди.
+        let mut added = 0usize;
+        for target in picked {
+            if self
+                .download_queue
+                .iter()
+                .any(|queued| queued.eq_ignore_ascii_case(&target))
+                || self
+                    .download_current
+                    .as_deref()
+                    .map(|current| current.eq_ignore_ascii_case(&target))
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            self.download_queue.push_back(target);
+            added += 1;
+        }
+        self.playlist_status = format!("в очередь добавлено треков: {added}");
         if self.downloading {
+            self.download_status =
+                format!("в очереди ещё {} треков", self.download_queue.len());
             return;
         }
-        self.download_queue = picked.into_iter().collect();
         self.download_status = format!("в очереди треков: {}", self.download_queue.len());
         self.next_queued_download();
     }
@@ -4037,7 +4057,13 @@ impl eframe::App for App {
         self.ensure_system(frame);
         self.poll_system(ctx);
         if let Some(watcher) = self.key_watcher.as_ref() {
+            // Пока курсор в поле ввода, глобальные сочетания не срабатывают:
+            // иначе пробел в поиске запускал трек, а стрелки листали список.
+            let typing = ctx.memory(|memory| memory.focused().is_some());
             for action in watcher.poll() {
+                if typing {
+                    continue;
+                }
                 self.run_key_action(&action, ctx);
             }
         }

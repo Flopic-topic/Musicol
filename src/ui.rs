@@ -4252,7 +4252,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 let yandex = platform == crate::net::Platform::Yandex;
                                 let button = if yandex { "Найти" } else { "Скачать" };
                                 if ui
-                                    .add_enabled(!app.downloading, egui::Button::new(button))
+                                    .add_enabled(true, egui::Button::new(button))
                                     .on_hover_text(if yandex {
                                         "С Яндекс.Музыки не скачать — ищем этот трек на площадках"
                                     } else {
