@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [360.0, 150.0];
+pub const SIZE: [f32; 2] = [360.0, 132.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -34,7 +34,7 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         return;
     };
 
-    ui.add_space(px(6.0));
+    ui.add_space(px(2.0));
     ui.horizontal(|ui| {
         ui.add_space(px(12.0));
         cover(app, ui, &track, palette);
@@ -88,7 +88,7 @@ fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
     if track.has_art {
         app.art.ensure(&key, Some(&track.path));
     }
-    let side = px(72.0);
+    let side = px(56.0);
     let (area, _) = ui.allocate_exact_size(Vec2::splat(side), Sense::hover());
     ui.painter().rect_filled(area, px(8.0), palette.card);
     if let Some(texture) = app.art.get(&key) {
