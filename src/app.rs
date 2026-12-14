@@ -680,6 +680,14 @@ pub fn accept_candidates(
             if wanted.is_empty() {
                 return false;
             }
+            // Каталоги (Deezer, iTunes, MusicBrainz) всегда знают исполнителя:
+            // если он чужой — это не наш трек, а не перезалив с мемным названием.
+            // Перезаливы бывают только на YouTube и SoundCloud.
+            let uploads = candidate.source.contains("YouTube")
+                || candidate.source.contains("SoundCloud");
+            if !uploads {
+                return false;
+            }
             // Длительность известна у обоих — сверяем её, и всё.
             if duration_ms > 0 && candidate.duration_ms > 0 {
                 return candidate.duration_ms.abs_diff(duration_ms) <= 15_000;
