@@ -2798,13 +2798,18 @@ fn color_row(ui: &mut Ui, label: &str, value: &mut String, changed: &mut bool) {
 }
 
 /// Готовые оформления: одна кнопка меняет всю палитру.
-const STYLES: [(&str, &str, &str, &str, &str, &str); 6] = [
+const STYLES: [(&str, &str, &str, &str, &str, &str); 10] = [
     ("Amethyst", "#8B5CF6", "#0F1014", "#191B22", "#EDEFF5", "#98A0B0"),
     ("Изумруд", "#1ED760", "#0D0D0D", "#161616", "#FFFFFF", "#9E9E9E"),
     ("Полночь", "#4F8CFF", "#0A1020", "#141C2E", "#E8EEFA", "#8FA0BE"),
     ("Графит", "#B9C0CC", "#111214", "#1C1E22", "#F1F3F6", "#9AA0A8"),
     ("Вишня", "#FF5C7A", "#170F13", "#241A20", "#FBEDF0", "#B595A0"),
     ("Песок", "#D9A441", "#141210", "#221F1B", "#F6F0E6", "#A99C86"),
+    // Праздничные схемы: их можно включать в любой день, не только в сам праздник.
+    ("Новый год", "#E23535", "#0B120F", "#14201B", "#F3F8F4", "#9DB4A5"),
+    ("Хэллоуин", "#FF7A18", "#120E17", "#1E1726", "#F6EDFF", "#A995BD"),
+    ("9 Мая", "#E3A33C", "#131110", "#201B15", "#F8F2E7", "#B3A28B"),
+    ("Влюблённые", "#FF5C8A", "#170F14", "#251822", "#FDEDF3", "#C09AAB"),
 ];
 
 fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool, palette: &Palette) {

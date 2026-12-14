@@ -4042,7 +4042,19 @@ impl eframe::App for App {
         let limit = self.config.settings.fps_limit;
         let hidden = self.hidden_to_tray;
         let background = self.config.settings.bg_fps_limit.max(1) as u64;
-        let every = if limit == 0 {
+        // Украшения анимируются по времени: без частого кадра они шли рывками.
+        let (month, day) = crate::theme::today_month_day();
+        let animated = !matches!(
+            crate::decor::kind_for(&self.config.settings.decor, month, day),
+            crate::decor::Kind::None
+        );
+        let every = if animated && !hidden {
+            if limit == 0 {
+                33
+            } else {
+                (1000 / limit as u64).min(33)
+            }
+        } else if limit == 0 {
             250
         } else if hidden {
             1000 / background
