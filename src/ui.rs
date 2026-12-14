@@ -4015,8 +4015,10 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     search = true;
                 }
                 let download_label = if link { "Скачать" } else { "Скачать по ссылке" };
+                // «Скачать» работает и во время загрузки: ссылка встаёт в очередь.
+                let can_queue = !app.download_target.trim().is_empty();
                 if ui
-                    .add_enabled(!busy, egui::Button::new(download_label))
+                    .add_enabled(can_queue, egui::Button::new(download_label))
                     .on_hover_text(if app.downloading {
                         "поставит ссылку в очередь"
                     } else {
