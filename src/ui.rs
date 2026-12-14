@@ -1455,7 +1455,7 @@ const SETTINGS_TABS: [&str; 5] = ["Оформление", "Интерфейс", 
 
 /// Подписи подстраниц; у разделов без подстраниц — одна запись.
 const SETTINGS_PAGES: [&[&str]; 5] = [
-    &["Фон", "Эффекты"],
+    &["Стили", "Фон", "Эффекты"],
     &["Цвета", "Шрифты", "Треки", "Панели"],
     &["Звук", "Переходы"],
     &["Сервисы", "Загрузки", "Тексты"],
@@ -1465,6 +1465,7 @@ const SETTINGS_PAGES: [&[&str]; 5] = [
 /// Слова для поиска в шапке: по ним открывается нужная подстраница.
 const SETTINGS_KEYWORDS: [&[&[&str]]; 5] = [
     &[
+        &["стил", "схем", "палитр", "цвет", "акцент", "праздник", "новый год", "хэллоуин", "мая", "влюблён"],
         &["фон", "градиент", "размытие", "затемнение", "картин"],
         &["волн", "эффект", "свечен", "украш", "прозрачн", "скруглен"],
     ],
@@ -1667,6 +1668,25 @@ fn section_appearance(
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
+    // Первая подстраница — «Стили»: схема задаёт и цвета, и украшения сразу.
+    if page == 0 {
+        style_picker(ui, settings, changed, palette);
+        ui.add_space(px(8.0));
+        color_row(ui, "Акцент", &mut settings.accent, changed);
+        color_row(ui, "Фон", &mut settings.bg, changed);
+        color_row(ui, "Карточки", &mut settings.card, changed);
+        color_row(ui, "Текст", &mut settings.text, changed);
+        color_row(ui, "Второй план", &mut settings.muted, changed);
+        caption(
+            ui,
+            "праздничные схемы включают свои украшения: снег, паутину, салют или сердца — отдельно их не выбрать",
+            palette,
+        );
+        return;
+    }
+    // Дальше идут «Фон» и «Эффекты» — их номера сдвинулись на единицу.
+    let page = page - 1;
+
     if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -2013,29 +2033,7 @@ fn section_appearance(
             .add(egui::Slider::new(&mut settings.panel_radius, 0.0..=32.0))
             .changed();
     });
-    ui.add_space(px(8.0));
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        ui.label("Сезонные украшения");
-        let mut decor = settings.decor.clone();
-        egui::ComboBox::from_id_salt("decor")
-            .selected_text(decor.clone())
-            .show_ui(ui, |ui| {
-                for name in [
-                    "Авто",
-                    "Снег",
-                    "Сердца",
-                    "Салют",
-                    "Паутина",
-                    "Без украшений",
-                ] {
-                    if ui.selectable_value(&mut decor, name.to_string(), name).clicked() {
-                        *changed = true;
-                    }
-                }
-            });
-        settings.decor = decor;
-    });    }
+    };
 
 }
 
@@ -2844,6 +2842,10 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 settings.gradient_colors = vec![bg.to_string(), accent.to_string()];
                 settings.gradient_source = "Свои цвета".to_string();
                 // Праздничная схема сама включает подходящие украшения.
+                // Обычная схема — украшения по календарю («Авто»).
+                if !matches!(*name, "Новый год" | "Хэллоуин" | "9 Мая" | "Влюблённые") {
+                    settings.decor = "Авто".to_string();
+                }
                 if let Some(decor) = match *name {
                     "Новый год" => Some("Снег"),
                     "Хэллоуин" => Some("Паутина"),
@@ -5053,8 +5055,9 @@ mod settings_tests {
 
     #[test]
     fn поиск_открывает_подстраницу_фона() {
-        assert_eq!(settings_target(1, 0, "градиент"), (0, 0));
-        assert_eq!(settings_target(4, 2, "размытие"), (0, 0));
+        assert_eq!(settings_target(1, 0, "градиент"), (0, 1));
+        assert_eq!(settings_target(4, 2, "размытие"), (0, 1));
+        assert_eq!(settings_target(0, 0, "9 мая"), (0, 0));
     }
 
     #[test]
