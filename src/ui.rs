@@ -203,8 +203,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .resizable(true)
         .show_separator_line(false)
         // Содержимое плеера занимает около 130 точек: меньше — и низ обрезался.
-        .default_size(px(settings.transport_height.max(152.0).clamp(152.0, 170.0)))
-        .size_range(px(148.0)..=px(260.0))
+        .default_size(px(settings.transport_height.max(142.0).clamp(142.0, 170.0)))
+        .size_range(px(138.0)..=px(260.0))
         .show(ui, |ui| transport(app, ui, &palette));
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
@@ -4398,8 +4398,6 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
     panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 216, 26, |ui| {
         transport_body(app, ui, palette);
-        // Небольшой запас снизу: без него строка громкости упиралась в край.
-        ui.add_space(px(6.0));
     });
 }
 
@@ -4485,7 +4483,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         // справа значки, а между ними — управление.
         let left_block = cover + px(20.0) + text_width;
         let right_block = icons_area + px(12.0);
-        let shift = (full / 2.0 - left_block - center / 2.0).max(px(0.0));
+        // Центр полосы времени смещён влево от центра панели: справа стоят
+        // время и выбор скорости, слева — только «0:05».
+        let shift = (full / 2.0 - left_block - center / 2.0 - px(78.0)).max(px(0.0));
         ui.add_space(shift);
         // Центр: кнопки, а сразу под ними — время по центру.
         ui.allocate_ui_with_layout(
@@ -4588,8 +4588,8 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     let current = app.config.playback_speed;
                     ui.scope(|ui| {
                     let style = ui.style_mut();
-                    style.spacing.interact_size.y = px(24.0);
-                    style.spacing.button_padding = egui::vec2(px(10.0), px(4.0));
+                    style.spacing.interact_size.y = px(22.0);
+                    style.spacing.button_padding = egui::vec2(px(10.0), px(3.0));
                     style.visuals.widgets.inactive.weak_bg_fill = theme::translucent(255, 255, 255, 14);
                     style.visuals.widgets.inactive.bg_fill = theme::translucent(255, 255, 255, 14);
                     style.visuals.widgets.hovered.weak_bg_fill = theme::translucent(255, 255, 255, 24);
