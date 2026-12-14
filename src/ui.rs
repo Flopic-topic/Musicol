@@ -3797,7 +3797,9 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     egui::Window::new("Скачать трек")
         .open(&mut open)
         .resizable(true)
-        .default_size(Vec2::new(px(520.0), px(420.0)))
+        .collapsible(false)
+        .default_size(Vec2::new(px(640.0), px(660.0)))
+        .min_size(Vec2::new(px(560.0), px(520.0)))
         .show(ui.ctx(), |ui| {
             ui.label(
                 egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
@@ -3914,7 +3916,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .color(palette.text),
             );
             ui.label(
-                egui::RichText::new("Ссылка на плейлист SoundCloud или YouTube: отметьте нужные треки")
+                egui::RichText::new("Ссылка на плейлист SoundCloud, YouTube или Яндекс.Музыки: отметьте нужные треки")
                     .size(px(11.0))
                     .color(palette.muted),
             );

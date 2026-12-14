@@ -9,6 +9,9 @@ use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+
+/// Постоянная личность значка в трее: Windows помнит её между запусками.
+const TRAY_GUID: u128 = 0x8b1f_4c71_2a6d_4f0e_9c53_77a2_1d84_be60;
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// События, приходящие из системы: трей и медиа-клавиши.
@@ -79,6 +82,9 @@ impl System {
         ]);
 
         let tray = TrayIconBuilder::new()
+            // Постоянный идентификатор: без него Windows заводит новый значок
+            // при каждом запуске, и в трее копятся одинаковые копии.
+            .with_guid(TRAY_GUID)
             .with_menu(Box::new(menu.clone()))
             .with_tooltip("Musicol")
             .with_icon(make_icon())

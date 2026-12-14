@@ -2353,7 +2353,14 @@ impl App {
             .iter()
             .zip(self.playlist_selected.iter())
             .filter(|(_, selected)| **selected)
-            .map(|(option, _)| option.url.clone())
+            // С Яндекс.Музыки качать нечем: ищем тот же трек по названию.
+            .map(|(option, _)| {
+                if option.platform == crate::net::Platform::Yandex {
+                    option.title.clone()
+                } else {
+                    option.url.clone()
+                }
+            })
             .collect();
         if picked.is_empty() {
             self.playlist_status = "отметьте треки, которые нужны".to_string();

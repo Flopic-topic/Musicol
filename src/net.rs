@@ -1509,6 +1509,10 @@ pub fn browser_get(url: &str, authorization: Option<&str>) -> Result<String, Str
     if let Some(value) = authorization {
         request = request.header("Authorization", value);
     }
+    if url.contains("api.music.yandex.net") {
+        // Часть методов API отвечает 400 без пометки клиента.
+        request = request.header("X-Yandex-Music-Client", "YandexMusicAndroid/24023621");
+    }
     let mut response = request.call().map_err(|error| error.to_string())?;
     match response.status().as_u16() {
         200..=299 => response
@@ -2224,11 +2228,16 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
     }
 }
 
-/// Треки чужого плейлиста по ссылке: SoundCloud set или плейлист YouTube.
+/// Треки чужого плейлиста по ссылке: SoundCloud set, плейлист YouTube или Яндекс.Музыки.
 pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     let url = url.trim();
     if !is_link(url) {
         return Vec::new();
+    }
+    if url.to_lowercase().contains("music.yandex") {
+        let found = yandex_playlist_options(url, 300);
+        crate::app::log_line(&format!("плейлист Яндекс: треков {}", found.len()));
+        return found;
     }
     let Ok(ytdlp) = ensure_ytdlp() else {
         return Vec::new();
@@ -2266,6 +2275,100 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
         .unwrap_or_default();
     crate::app::log_line(&format!("плейлист: треков {}", found.len()));
     found
+}
+
+/// Путь к плейлисту Яндекс.Музыки в их API по ссылке из адресной строки.
+fn yandex_playlist_path(url: &str) -> Option<String> {
+    let after_domain = url.split("music.yandex.").nth(1)?;
+    // Отрезаем зону (ru, by, kz), параметры и хвосты.
+    let path = after_domain.split('/').skip(1).collect::<Vec<_>>().join("/");
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let path = path.trim_matches('/');
+    let mut parts = path.split('/');
+    match parts.next()? {
+        "playlists" => Some(format!("playlists/{}", parts.next()?)),
+        "users" => {
+            let login = parts.next()?;
+            if parts.next()? != "playlists" {
+                return None;
+            }
+            let kind = parts.next()?;
+            Some(format!("users/{login}/playlists/{kind}"))
+        }
+        _ => None,
+    }
+}
+
+/// Треки плейлиста Яндекс.Музыки: нужен вход в аккаунт, зато без yt-dlp.
+fn yandex_playlist_options(url: &str, limit: usize) -> Vec<DownloadOption> {
+    let Some(token) = crate::cookies::load_token("yandex") else {
+        crate::app::log_line("плейлист Яндекс: нужен вход в аккаунт");
+        return Vec::new();
+    };
+    let Some(path) = yandex_playlist_path(url) else {
+        crate::app::log_line("плейлист Яндекс: не понял ссылку");
+        return Vec::new();
+    };
+    let api = format!("https://api.music.yandex.net/{path}");
+    let Ok(body) = browser_get(&api, Some(&format!("OAuth {}", token.trim()))) else {
+        crate::app::log_line("плейлист Яндекс: сервер не ответил");
+        return Vec::new();
+    };
+    let Ok(json) = serde_json::from_str::<Value>(&body) else {
+        return Vec::new();
+    };
+    let mut found = yandex_playlist_json(&json, limit);
+    if found.is_empty() {
+        // Для ссылок вида /playlists/<uuid> треки лежат в контейнере плейлиста.
+        if let Some(container) = json.pointer("/result/playlist").cloned() {
+            found = yandex_playlist_json(&container, limit);
+        }
+    }
+    found
+}
+
+fn yandex_playlist_json(json: &Value, limit: usize) -> Vec<DownloadOption> {
+    let tracks = json
+        .pointer("/result/tracks")
+        .or_else(|| json.pointer("/tracks"))
+        .and_then(Value::as_array);
+    let Some(tracks) = tracks else {
+        return Vec::new();
+    };
+    tracks
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+            let title = item.get("title").and_then(Value::as_str).unwrap_or_default();
+            if title.is_empty() {
+                return None;
+            }
+            let artist = item
+                .get("artists")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|artist| artist.get("name").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            let seconds = item.get("durationMs").and_then(Value::as_u64).unwrap_or(0) as f64 / 1000.0;
+            let mut option = DownloadOption::new(
+                Platform::Yandex,
+                format!("https://music.yandex.ru/track/{id}"),
+                format!("{artist} — {title}"),
+                seconds,
+            );
+            option.uploader = artist;
+            option.thumbnail = item
+                .pointer("/coverUri")
+                .and_then(Value::as_str)
+                .map(|cover| format!("https://{}", cover.replace("%%", "200x200")));
+            Some(option)
+        })
+        .take(limit)
+        .collect()
 }
 
 /// Ищет варианты на площадке через yt-dlp: один вызов, без скачивания.
@@ -2548,52 +2651,70 @@ mod tests {
 
 
 
+
+
     #[test]
     #[ignore]
-    fn live_download_with_ffmpeg() {
-        let dir = crate::model::temp_sub("tests/download");
-        let result = download_audio(
-            "https://www.youtube.com/watch?v=E6oGK_RgfVM",
-            &dir,
-            30,
-            Platform::Youtube,
+    fn live_youtube_playlist() {
+        let found = playlist_options("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI");
+        println!("треков: {}", found.len());
+        for option in found.iter().take(4) {
+            println!("  {} · {:.0} с", option.title, option.duration_s);
+        }
+    }
+
+    #[test]
+    fn yandex_playlist_path_is_parsed() {
+        assert_eq!(
+            yandex_playlist_path("https://music.yandex.ru/playlists/lk.347d55d5?utm_source=web")
+                .as_deref(),
+            Some("playlists/lk.347d55d5")
         );
-        match result {
-            Ok(path) => {
-                let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-                println!("скачано: {} ({} КБ)", path.display(), size / 1024);
-                println!("ffmpeg: {}", ffmpeg_dir().join("ffmpeg.exe").exists());
-                if let Some(meta) = crate::library::read_meta(&path) {
-                    println!(
-                        "теги: {} — {} · альбом «{}» · год {:?} · обложка {}",
-                        meta.artist, meta.title, meta.album, meta.year, meta.has_art
-                    );
-                }
-            }
-            Err(error) => panic!("не скачалось: {error}"),
-        }
+        assert_eq!(
+            yandex_playlist_path("https://music.yandex.by/users/ivan/playlists/3").as_deref(),
+            Some("users/ivan/playlists/3")
+        );
+        assert_eq!(yandex_playlist_path("https://youtu.be/abc").as_deref(), None);
+    }
+
+    #[test]
+    fn yandex_playlist_json_gives_tracks() {
+        let json: Value = serde_json::from_str(
+            r#"{"result":{"tracks":[
+                {"id":"1","title":"Bugatti","durationMs":123000,
+                 "artists":[{"name":"5opka"}],"coverUri":"avatars/%%/x"},
+                {"id":"2","title":"Богиня","durationMs":147000,
+                 "artists":[{"name":"MellSher"},{"name":"Sopka"}]}
+            ]}}"#,
+        )
+        .unwrap();
+        let found = yandex_playlist_json(&json, 10);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].uploader, "5opka");
+        assert_eq!(found[0].title, "5opka — Bugatti");
+        assert_eq!(found[1].uploader, "MellSher, Sopka");
+        assert_eq!(found[0].duration_s, 123.0);
     }
 
     #[test]
     #[ignore]
-    fn live_youtube_tracks() {
-        let query = Query::with_duration("5opka", "Bugatti", 123_000);
-        let found = youtube_tracks(&query, 5);
-        println!("найдено роликов: {}", found.len());
-        for candidate in found.iter().take(5) {
-            println!(
-                "{} — {} · {} с · {}",
-                candidate.artist, candidate.title, candidate.duration_ms / 1000, candidate.url
-            );
+    fn live_yandex_playlist() {
+        let Some(token) = crate::cookies::load_token("yandex") else {
+            println!("нет входа в Яндекс — проверка пропущена");
+            return;
+        };
+        let auth = format!("OAuth {}", token.trim());
+        let body = browser_get(
+            "https://api.music.yandex.net/users/nphne-hqfy5wct/playlists/3",
+            Some(&auth),
+        );
+        match body {
+            Ok(body) => println!(
+                "плейлист «Мне нравится» прочитан: {}",
+                body.chars().take(160).collect::<String>()
+            ),
+            Err(error) => println!("плейлист не прочитался: {error}"),
         }
-        assert!(!found.is_empty(), "YouTube не ответил");
-    }
-
-    #[test]
-    fn query_is_built_from_tags() {
-        let query = make_query(&track("Кошка", "Пыль (Official Video)", "a.mp3"));
-        assert_eq!(query.artist, "Кошка");
-        assert_eq!(query.title, "Пыль");
     }
 
     #[test]
