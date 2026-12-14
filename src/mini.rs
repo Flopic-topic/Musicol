@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [380.0, 210.0];
+pub const SIZE: [f32; 2] = [360.0, 150.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -78,10 +78,8 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     });
 
-    ui.add_space(px(8.0));
+    ui.add_space(px(10.0));
     progress(app, ui, palette);
-    ui.add_space(px(4.0));
-    transport(app, ui, palette);
 }
 
 fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
@@ -124,19 +122,6 @@ fn progress(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 app.seek((fraction * total) as u64);
             }
         }
-    });
-    let time = format!(
-        "{} / {}",
-        format_duration(app.position_ms),
-        format_duration(app.duration_ms)
-    );
-    ui.horizontal(|ui| {
-        ui.add_space(px(12.0));
-        ui.label(
-            egui::RichText::new(time)
-                .size(px(10.0))
-                .color(palette.muted),
-        );
     });
 }
 

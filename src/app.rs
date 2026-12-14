@@ -2210,12 +2210,18 @@ impl App {
         }
         if mini {
             self.full_size = ctx.input(|input| input.viewport().inner_rect.map(|rect| rect.size()));
-            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(320.0, 120.0)));
+            // Размер мини-плеера фиксированный: тянуть за угол нельзя.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(
+                crate::mini::SIZE[0],
+                crate::mini::SIZE[1],
+            )));
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
                 crate::mini::SIZE[0],
                 crate::mini::SIZE[1],
             )));
         } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(560.0, 400.0)));
             if let Some(size) = self.full_size.take() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
