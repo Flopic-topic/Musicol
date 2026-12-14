@@ -3512,7 +3512,9 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     egui::Window::new("Найти трек")
         .open(&mut open)
         .resizable(true)
-        .default_size(Vec2::new(px(900.0), px(460.0)))
+        .collapsible(false)
+        .default_size(Vec2::new(px(900.0), px(520.0)))
+        .min_size(Vec2::new(px(860.0), px(460.0)))
         .show(ui.ctx(), |ui| {
             let Some(results) = app.found.clone() else {
                 ui.label("ничего не ищу");
@@ -3753,7 +3755,9 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     egui::Window::new("Похожие треки")
         .open(&mut open)
         .resizable(true)
+        .collapsible(false)
         .default_size(Vec2::new(px(560.0), px(420.0)))
+        .min_size(Vec2::new(px(520.0), px(360.0)))
         .show(ui.ctx(), |ui| {
             if !app.similar_done {
                 hint(ui, "ищу…", palette);

@@ -673,6 +673,10 @@ pub struct SearchResults {
     pub covers_done: bool,
     pub lyrics_done: bool,
     pub tracks_done: bool,
+    /// Сколько площадок ещё не ответили.
+    pub pending: usize,
+    /// Пробовали ли уже цифровую замену в запросе.
+    pub retried: bool,
 }
 
 /// Ответы фоновых сетевых задач.
@@ -977,6 +981,7 @@ impl App {
             full_size: None,
         };
         app.start_key_watcher();
+        app.prefetch_ytdlp();
         app.reload();
         app.restore_queue();
         app.scan_library();
@@ -1647,6 +1652,21 @@ impl App {
             .ok();
     }
 
+    /// Заранее готовит yt-dlp: иначе первая же кнопка YouTube ждёт загрузки.
+    pub fn prefetch_ytdlp(&self) {
+        if crate::net::ytdlp_path().exists() {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("musicol-ytdlp".into())
+            .spawn(|| {
+                if crate::net::ensure_ytdlp().is_ok() {
+                    log_line("yt-dlp готов к работе");
+                }
+            })
+            .ok();
+    }
+
     /// Закрывает окно входа: после удачного чтения токена оно больше не нужно.
     pub fn close_login_window(&mut self) {
         // Сначала просим браузер закрыть окно, потом добиваем процесс.
@@ -1765,57 +1785,75 @@ impl App {
             })
             .ok();
 
-        if sources.any() {
-            // Каждая площадка отвечает отдельно: окно заполняется по мере ответов.
-            let mut spawn_source = |name: &'static str,
-                                    query: crate::net::Query,
-                                    work: Box<dyn Fn(&crate::net::Query) -> Vec<TrackCandidate> + Send>| {
-                let sender = self.net_sender.clone();
-                std::thread::Builder::new()
-                    .name(format!("musicol-tracks-{name}").into())
-                    .spawn(move || {
-                        let found = work(&query);
-                        let _ = sender.send(NetEvent::TracksFrom(id, found));
-                    })
-                    .ok();
-            };
-            if sources.deezer {
-                spawn_source("deezer", query.clone(), Box::new(|q| crate::net::deezer_tracks(q, 10)));
-            }
-            if sources.itunes {
-                spawn_source("itunes", query.clone(), Box::new(|q| crate::net::itunes_tracks(q, 10)));
-            }
-            if sources.musicbrainz {
-                spawn_source(
-                    "musicbrainz",
-                    query.clone(),
-                    Box::new(|q| crate::net::musicbrainz_tracks(q, 10)),
-                );
-            }
-            if let Some(token) = crate::cookies::load_token("yandex") {
-                spawn_source(
-                    "yandex",
-                    query.clone(),
-                    Box::new(move |q| {
-                        let text = format!("{} {}", q.artist, q.title);
-                        let Ok(list) = crate::net::yandex_search_options(&text, &token, 10) else {
-                            return Vec::new();
-                        };
-                        list.into_iter()
-                            .map(|option| TrackCandidate {
-                                source: "Яндекс".to_string(),
-                                artist: option.uploader,
-                                title: option.title,
-                                album: String::new(),
-                                year: String::new(),
-                                duration_ms: (option.duration_s * 1000.0) as u64,
-                                url: option.url,
-                            })
-                            .collect()
-                    }),
-                );
-            }
+        let pending = self.spawn_track_sources(id, query, sources);
+        if let Some(search) = self.found.as_mut() {
+            search.pending = pending;
         }
+    }
+
+    /// Запускает площадки по одной: окно заполняется по мере ответов.
+    /// Возвращает число запущенных потоков — по нему видно, все ли ответили.
+    fn spawn_track_sources(
+        &self,
+        id: i64,
+        query: crate::net::Query,
+        sources: Sources,
+    ) -> usize {
+        let mut pending = 0;
+        let mut spawn = |name: &'static str,
+                         query: crate::net::Query,
+                         work: Box<dyn Fn(&crate::net::Query) -> Vec<TrackCandidate> + Send>| {
+            let sender = self.net_sender.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("musicol-tracks-{name}").into())
+                .spawn(move || {
+                    let found = work(&query);
+                    let _ = sender.send(NetEvent::TracksFrom(id, found));
+                })
+                .is_ok();
+            if spawned {
+                pending += 1;
+            }
+        };
+        if sources.deezer {
+            spawn("deezer", query.clone(), Box::new(|q| crate::net::deezer_tracks(q, 10)));
+        }
+        if sources.itunes {
+            spawn("itunes", query.clone(), Box::new(|q| crate::net::itunes_tracks(q, 10)));
+        }
+        if sources.musicbrainz {
+            spawn(
+                "musicbrainz",
+                query.clone(),
+                Box::new(|q| crate::net::musicbrainz_tracks(q, 10)),
+            );
+        }
+        if let Some(token) = crate::cookies::load_token("yandex") {
+            spawn(
+                "yandex",
+                query.clone(),
+                Box::new(move |q| {
+                    let text = format!("{} {}", q.artist, q.title);
+                    let Ok(list) = crate::net::yandex_search_options(&text, &token, 10) else {
+                        return Vec::new();
+                    };
+                    list.into_iter()
+                        .map(|option| TrackCandidate {
+                            source: "Яндекс".to_string(),
+                            artist: option.uploader,
+                            title: option.title,
+                            album: String::new(),
+                            year: String::new(),
+                            duration_ms: (option.duration_s * 1000.0) as u64,
+                            url: option.url,
+                        })
+                        .collect()
+                }),
+            );
+        }
+        // YouTube выручает там, где площадки молчат: канал, название и длина ролика.
+        spawn("youtube", query, Box::new(|q| crate::net::youtube_tracks(q, 8)));
+        pending
     }
 
     /// Записывает в теги автора, название и альбом выбранного варианта.
@@ -2381,21 +2419,43 @@ impl App {
                     ));
                 }
                 NetEvent::TracksFrom(id, tracks) => {
-                    let query = self
-                        .track_index
-                        .get(&id)
-                        .map(crate::net::make_query);
+                    let query = self.track_index.get(&id).map(crate::net::make_query);
                     let duration = self
                         .track_index
                         .get(&id)
                         .map(|track| track.duration_ms)
                         .unwrap_or(0);
+                    let mut retry = None;
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
                             if let Some(query) = query.as_ref() {
                                 accept_candidates(&mut search.tracks, tracks, query, duration);
                             }
-                            search.tracks_done = true;
+                            search.pending = search.pending.saturating_sub(1);
+                            search.tracks_done = search.pending == 0;
+                            // Ничего не нашлось: площадки любят писать буквы цифрами
+                            // («5opka» вместо «Sopka») — пробуем такой запрос один раз.
+                            if search.tracks.is_empty() && search.pending == 0 && !search.retried {
+                                if let Some(query) = query.as_ref() {
+                                    let artist = crate::net::digits_for_letters(&query.artist);
+                                    if artist != query.artist {
+                                        search.retried = true;
+                                        retry = Some(crate::net::Query {
+                                            artist,
+                                            title: query.title.clone(),
+                                            duration_ms: query.duration_ms,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(variant) = retry {
+                        let sources = Sources::from_settings(&self.config.settings);
+                        let pending = self.spawn_track_sources(id, variant, sources);
+                        if let Some(search) = self.found.as_mut() {
+                            search.pending = pending;
+                            search.tracks_done = pending == 0;
                         }
                     }
                 }

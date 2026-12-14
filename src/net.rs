@@ -204,6 +204,98 @@ fn year_of(value: Option<&str>) -> String {
     }
 }
 
+/// Поиск на YouTube через yt-dlp: название, канал, длина и ссылка на ролик.
+pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    if query.text().trim().is_empty() {
+        return Vec::new();
+    }
+    let Ok(ytdlp) = ensure_ytdlp() else {
+        return Vec::new();
+    };
+    let search = format!("ytsearch{}:{} {}", limit, query.artist, query.title);
+    let output = hidden(&ytdlp)
+        .args([
+            "--encoding",
+            "utf-8",
+            "--flat-playlist",
+            "--no-warnings",
+            "--no-playlist",
+            "--socket-timeout",
+            "15",
+            "--print",
+            "%(title)s	%(uploader)s	%(duration)s	%(id)s",
+            &search,
+        ])
+        .output()
+        .ok();
+    let Some(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        let Some(title) = parts.next() else {
+            continue;
+        };
+        let uploader = parts.next().unwrap_or_default();
+        let seconds = parts
+            .next()
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let video = parts.next().unwrap_or_default();
+        let title = crate::names::clean_text(title);
+        if title.is_empty() || video.is_empty() {
+            continue;
+        }
+        // В названии ролика обычно «автор - песня», а в канале хвост « - Topic».
+        let parsed = crate::names::parse(&title);
+        let (artist, title) = if parsed.artist.trim().is_empty() {
+            let channel = uploader.trim_end_matches(" - Topic").trim();
+            (crate::names::clean_artist(channel), title)
+        } else {
+            (parsed.artist, parsed.title)
+        };
+        found.push(TrackCandidate {
+            source: "YouTube".to_string(),
+            artist,
+            title,
+            album: String::new(),
+            year: String::new(),
+            duration_ms: (seconds * 1000.0) as u64,
+            url: format!("https://www.youtube.com/watch?v={video}"),
+        });
+    }
+    found
+}
+
+/// Записывает цифрами первые буквы: «sopka» → «5opka», «lida» → «1ida».
+/// Так авторы сами пишут названия, и поиск на это не догадывается.
+pub fn digits_for_letters(text: &str) -> String {
+    let digits = [('s', '5'), ('i', '1'), ('o', '0'), ('e', '3'), ('a', '4')];
+    text.split_whitespace()
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => {
+                    let lower = first.to_ascii_lowercase();
+                    let switched = digits
+                        .iter()
+                        .find(|(letter, _)| *letter == lower)
+                        .map(|(_, digit)| *digit)
+                        .unwrap_or(first);
+                    format!("{}{}", switched, chars.as_str())
+                }
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Найденный текст песни.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LyricsCandidate {
@@ -351,6 +443,21 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    // Чужие песни не предлагаем: обложка должна быть от нашего трека.
+    let wanted_title = crate::names::clean_text(&query.title).to_lowercase();
+    if !wanted_title.is_empty() {
+        let matching: Vec<CoverCandidate> = found
+            .iter()
+            .filter(|candidate| {
+                let title = crate::names::clean_text(&candidate.title).to_lowercase();
+                title.is_empty() || title.contains(&wanted_title) || wanted_title.contains(&title)
+            })
+            .cloned()
+            .collect();
+        if !matching.is_empty() {
+            found = matching;
         }
     }
     crate::app::log_line(&format!(
@@ -774,21 +881,33 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
     let artist_query = Query::new(&query.artist, "");
     let found = metadata_options_for(&artist_query, sources, budget);
     let wanted = crate::names::clean_text(&query.title).to_lowercase();
+    // Одна и та же песня бывает записана и латиницей, и кириллицей.
+    let wanted_cyr = crate::names::to_cyrillic(&wanted).to_lowercase();
     let wanted_artist = crate::names::clean_text(&query.artist).to_lowercase();
     let mut result: Vec<TrackCandidate> = Vec::new();
     for candidate in found {
         let title = crate::names::clean_text(&candidate.title).to_lowercase();
-        if !wanted.is_empty() && title == wanted {
+        let title_cyr = crate::names::to_cyrillic(&title).to_lowercase();
+        let same_song = !wanted.is_empty()
+            && (title == wanted || (!wanted_cyr.is_empty() && title_cyr == wanted_cyr));
+        if same_song {
             continue;
         }
         // Другой исполнитель — это уже не «похожий трек» этого.
         if !artist_matches(&candidate.artist, &wanted_artist) {
             continue;
         }
-        if result.iter().any(|existing: &TrackCandidate| {
-            existing.title.eq_ignore_ascii_case(&candidate.title)
-                && existing.artist.eq_ignore_ascii_case(&candidate.artist)
+        // Одна и та же песня с разных площадок — одна строка: названия
+        // отличаются только знаками препинания и пометками версии.
+        if let Some(same) = result.iter_mut().find(|existing| {
+            crate::names::clean_text(&existing.title).to_lowercase() == title
         }) {
+            if !same.source.contains(&candidate.source) {
+                same.source = format!("{}, {}", same.source, candidate.source);
+            }
+            if same.album.trim().is_empty() {
+                same.album = candidate.album;
+            }
             continue;
         }
         result.push(candidate);
@@ -796,6 +915,10 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
             break;
         }
     }
+    // Строки с альбомом понятнее пустых, внутри — по названию.
+    result.sort_by_key(|candidate| {
+        (candidate.album.trim().is_empty(), candidate.title.to_lowercase())
+    });
     result
 }
 
@@ -1747,6 +1870,8 @@ pub fn media_info(source: &str) -> Option<MediaInfo> {
     let ytdlp = ensure_ytdlp().ok()?;
     let output = hidden(&ytdlp)
         .args([
+            "--encoding",
+            "utf-8",
             "--dump-single-json",
             "--no-warnings",
             "--no-playlist",
@@ -2167,6 +2292,8 @@ pub fn download_audio(
 
     let template = dir.join("%(title)s.%(ext)s").to_string_lossy().to_string();
     let mut args: Vec<String> = vec![
+        "--encoding".into(),
+        "utf-8".into(),
         "-f".into(),
         "bestaudio[ext=m4a]/bestaudio".into(),
         "--no-playlist".into(),
@@ -2291,6 +2418,24 @@ mod tests {
             favorite: false,
             lyrics: None,
         }
+    }
+
+
+
+
+    #[test]
+    #[ignore]
+    fn live_youtube_tracks() {
+        let query = Query::with_duration("5opka", "Bugatti", 123_000);
+        let found = youtube_tracks(&query, 5);
+        println!("найдено роликов: {}", found.len());
+        for candidate in found.iter().take(5) {
+            println!(
+                "{} — {} · {} с · {}",
+                candidate.artist, candidate.title, candidate.duration_ms / 1000, candidate.url
+            );
+        }
+        assert!(!found.is_empty(), "YouTube не ответил");
     }
 
     #[test]
