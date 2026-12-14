@@ -295,10 +295,40 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     if query.text().trim().is_empty() {
         return Vec::new();
     }
+    // SoundCloud плохо ищет длинные латинские запросы: пробуем ещё кириллицей
+    // и отдельно по исполнителю — у русских треков вывеска на русском.
+    let cyrillic = crate::names::to_cyrillic(&query.text());
+    let cyr_title = crate::names::to_cyrillic(&query.title);
+    let mut attempts = Vec::new();
+    // Лучший вариант — латинский автор и русское название: так треки и подписаны.
+    if !cyr_title.trim().is_empty() && !query.artist.trim().is_empty() {
+        attempts.push(format!("{} {}", query.artist, cyr_title));
+    }
+    if !cyr_title.trim().is_empty() {
+        attempts.push(cyr_title.clone());
+    }
+    attempts.push(query.text());
+    if !cyrillic.trim().is_empty() && cyrillic != query.text() {
+        attempts.push(cyrillic);
+    }
+    if !query.artist.trim().is_empty() {
+        attempts.push(query.artist.clone());
+    }
+    for text in attempts {
+        let found = soundcloud_search(&text, limit);
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    Vec::new()
+}
+
+/// Один запрос к поиску SoundCloud через yt-dlp.
+fn soundcloud_search(text: &str, limit: usize) -> Vec<TrackCandidate> {
     let Ok(ytdlp) = ensure_ytdlp() else {
         return Vec::new();
     };
-    let search = format!("scsearch{}:{}", limit, query.text());
+    let search = format!("scsearch{limit}:{text}");
     let output = ytdlp_command(&ytdlp)
         .args([
             "--encoding",
@@ -318,7 +348,7 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         return Vec::new();
     };
     crate::app::log_action(&format!(
-        "поиск SoundCloud: код {}, строк {}, ошибок: {}",
+        "поиск SoundCloud «{text}»: код {}, строк {}, ошибок {}",
         output
             .status
             .code()
@@ -328,10 +358,6 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         String::from_utf8_lossy(&output.stderr).lines().count()
     ));
     if !output.status.success() {
-        crate::app::log_action(&format!(
-            "поиск SoundCloud: сеть не пустила — {}",
-            String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("")
-        ));
         return Vec::new();
     }
     let text = String::from_utf8_lossy(&output.stdout);
@@ -347,7 +373,7 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
             .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(0.0);
         let url = parts.next().unwrap_or_default();
-        if url.is_empty() {
+        if url.is_empty() || url.contains("api.soundcloud.com") {
             continue;
         }
         let title = crate::names::clean_text(raw_title);
@@ -3125,6 +3151,7 @@ mod tests {
             lyrics: None,
         }
     }
+
 
 
 
