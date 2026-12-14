@@ -181,13 +181,27 @@ pub struct CoverCandidate {
 /// Найденные сведения о треке на площадке.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackCandidate {
-    pub source: &'static str,
+    pub source: String,
     pub artist: String,
     pub title: String,
     pub album: String,
+    /// Год выпуска, если площадка его сообщила.
+    pub year: String,
     pub duration_ms: u64,
     /// Страница трека на площадке, если она есть.
     pub url: String,
+}
+
+
+/// Первые четыре цифры даты: площадки отдают дату в разных видах.
+fn year_of(value: Option<&str>) -> String {
+    let text = value.unwrap_or_default();
+    let year: String = text.chars().take(4).collect();
+    if year.len() == 4 && year.chars().all(|c| c.is_ascii_digit()) {
+        year
+    } else {
+        String::new()
+    }
 }
 
 /// Найденный текст песни.
@@ -786,7 +800,7 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
 }
 
 /// Совпадает ли имя исполнителя с искомым (одно входит в другое).
-fn artist_matches(found: &str, wanted: &str) -> bool {
+pub fn artist_matches(found: &str, wanted: &str) -> bool {
     let found = crate::names::clean_text(found).to_lowercase();
     let wanted = crate::names::clean_text(wanted).to_lowercase();
     if found.is_empty() || wanted.is_empty() {
@@ -844,10 +858,19 @@ pub fn yandex_tracks_json(json: &Value, limit: usize) -> Vec<TrackCandidate> {
                 .unwrap_or_default();
             let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
             Some(TrackCandidate {
-                source: "Яндекс",
+                source: "Яндекс".to_string(),
                 artist: artist.to_string(),
                 title: title.to_string(),
                 album: album.to_string(),
+                year: year_of(
+                    item.get("albums")
+                        .and_then(Value::as_array)
+                        .and_then(|list| list.first())
+                        .and_then(|album| album.get("year"))
+                        .and_then(Value::as_u64)
+                        .map(|year| year.to_string())
+                        .as_deref(),
+                ),
                 duration_ms: item.get("durationMs").and_then(Value::as_u64).unwrap_or(0),
                 url: format!("https://music.yandex.ru/track/{id}"),
             })
@@ -962,10 +985,15 @@ pub fn deezer_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             Some(TrackCandidate {
-                source: "Deezer",
+                source: "Deezer".to_string(),
                 artist: artist.to_string(),
                 title: title.to_string(),
                 album: album.to_string(),
+                year: year_of(
+                    item.get("album")
+                        .and_then(|album| album.get("release_date"))
+                        .and_then(Value::as_str),
+                ),
                 duration_ms: item
                     .get("duration")
                     .and_then(Value::as_u64)
@@ -1003,7 +1031,7 @@ pub fn itunes_tracks_json(json: &Value) -> Vec<TrackCandidate> {
         .filter_map(|item| {
             let title = item.get("trackName").and_then(Value::as_str)?;
             Some(TrackCandidate {
-                source: "iTunes",
+                source: "iTunes".to_string(),
                 artist: item
                     .get("artistName")
                     .and_then(Value::as_str)
@@ -1015,6 +1043,7 @@ pub fn itunes_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                year: year_of(item.get("releaseDate").and_then(Value::as_str)),
                 duration_ms: item
                     .get("trackTimeMillis")
                     .and_then(Value::as_u64)
@@ -1065,10 +1094,17 @@ pub fn musicbrainz_tracks_json(json: &Value) -> Vec<TrackCandidate> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             Some(TrackCandidate {
-                source: "MusicBrainz",
+                source: "MusicBrainz".to_string(),
                 artist: artist.to_string(),
                 title: title.to_string(),
                 album: album.to_string(),
+                year: year_of(
+                    item.get("releases")
+                        .and_then(Value::as_array)
+                        .and_then(|list| list.first())
+                        .and_then(|release| release.get("date"))
+                        .and_then(Value::as_str),
+                ),
                 duration_ms: item.get("length").and_then(Value::as_u64).unwrap_or(0),
                 url: String::new(),
             })

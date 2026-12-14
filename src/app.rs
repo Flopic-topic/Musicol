@@ -561,6 +561,101 @@ fn levenshtein(left: &[char], right: &[char]) -> usize {
     previous[right.len()]
 }
 
+/// Совпадает ли название кандидата с искомым (хотя бы по вхождению).
+fn title_matches_query(title: &str, wanted: &str) -> bool {
+    let title = title.to_lowercase();
+    let wanted = wanted.to_lowercase();
+    !wanted.is_empty() && !title.is_empty() && (title.contains(&wanted) || wanted.contains(&title))
+}
+
+/// Ремиксы, версии и каверы: их место ниже оригинала.
+fn looks_like_variant(title: &str) -> bool {
+    let title = title.to_lowercase();
+    [
+        "remix",
+        "version",
+        "remaster",
+        "instrumental",
+        "karaoke",
+        "cover",
+        "edit",
+        "live",
+    ]
+    .iter()
+    .any(|word| title.contains(word))
+}
+
+/// Отбирает варианты для окна «Найти трек»: чужие исполнители с другой длиной
+/// отбрасываются, одинаковые пары «автор — название» склеиваются в одну строку,
+/// сверху идут совпадения и по автору, и по длительности.
+pub fn accept_candidates(
+    existing: &mut Vec<TrackCandidate>,
+    incoming: Vec<TrackCandidate>,
+    query: &crate::net::Query,
+    duration_ms: u64,
+) {
+    let mut weak: Vec<TrackCandidate> = Vec::new();
+    for candidate in incoming {
+        if candidate.title.trim().is_empty() {
+            continue;
+        }
+        let artist_ok = query.artist.trim().is_empty()
+            || crate::net::artist_matches(&candidate.artist, &query.artist);
+        let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
+            candidate.duration_ms.abs_diff(duration_ms)
+        } else {
+            u64::MAX
+        };
+        // Чужой автор и совсем другая длина — это не наш трек.
+        if !artist_ok && diff > 15_000 {
+            weak.push(candidate);
+            continue;
+        }
+        if let Some(same) = existing.iter_mut().find(|other| {
+            other.title.eq_ignore_ascii_case(&candidate.title)
+                && other.artist.eq_ignore_ascii_case(&candidate.artist)
+        }) {
+            if !same.source.contains(&candidate.source) {
+                same.source = format!("{}, {}", same.source, candidate.source);
+            }
+            continue;
+        }
+        existing.push(candidate);
+    }
+    let query_is_variant = looks_like_variant(&query.title);
+    existing.sort_by_key(|candidate| {
+        let artist_ok = query.artist.trim().is_empty()
+            || crate::net::artist_matches(&candidate.artist, &query.artist);
+        let title_ok = title_matches_query(&candidate.title, &query.title);
+        let variant = !query_is_variant && looks_like_variant(&candidate.title);
+        let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
+            candidate.duration_ms.abs_diff(duration_ms)
+        } else {
+            u64::MAX
+        };
+        (!artist_ok, !title_ok, variant, diff, candidate.title.to_lowercase())
+    });
+    // Если подходящих не осталось вовсе, показываем хотя бы совпадения по названию:
+    // пустой список хуже, чем слабая догадка.
+    if existing.is_empty() {
+        let wanted = query.title.to_lowercase();
+        weak.retain(|candidate| {
+            let title = candidate.title.to_lowercase();
+            !wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title))
+        });
+        weak.sort_by_key(|candidate| {
+            let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
+                candidate.duration_ms.abs_diff(duration_ms)
+            } else {
+                u64::MAX
+            };
+            let variant = !query_is_variant && looks_like_variant(&candidate.title);
+            (variant, diff, candidate.title.to_lowercase())
+        });
+        existing.append(&mut weak);
+    }
+}
+
 /// За кем сохраняются эквалайзер и скорость.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EqTarget {
@@ -1708,10 +1803,11 @@ impl App {
                         };
                         list.into_iter()
                             .map(|option| TrackCandidate {
-                                source: "Яндекс",
+                                source: "Яндекс".to_string(),
                                 artist: option.uploader,
                                 title: option.title,
                                 album: String::new(),
+                                year: String::new(),
                                 duration_ms: (option.duration_s * 1000.0) as u64,
                                 url: option.url,
                             })
@@ -1735,10 +1831,13 @@ impl App {
         };
         let id = track.id;
         let file = track.path.clone();
-        let edit = crate::tags::TagEdit {
+        let cover_query = crate::net::Query::new(&candidate.artist, &candidate.title);
+        let sources = Sources::from_settings(&self.config.settings);
+        let mut edit = crate::tags::TagEdit {
             artist: Some(candidate.artist.clone()).filter(|value| !value.trim().is_empty()),
             title: Some(candidate.title.clone()).filter(|value| !value.trim().is_empty()),
             album: Some(candidate.album.clone()).filter(|value| !value.trim().is_empty()),
+            year: Some(candidate.year.clone()).filter(|value| value.len() == 4),
             ..Default::default()
         };
         self.status = format!("пишу теги из {}", candidate.source);
@@ -1746,6 +1845,15 @@ impl App {
         std::thread::Builder::new()
             .name("musicol-tags".into())
             .spawn(move || {
+                // Обложка из того же поиска — пишется вместе с тегами.
+                if sources.any() {
+                    let covers = crate::net::cover_options(&cover_query, sources, 3);
+                    if let Some(cover) = covers.first() {
+                        if let Some(bytes) = crate::net::download_bytes(&cover.url) {
+                            edit.cover = Some(bytes);
+                        }
+                    }
+                }
                 let result = crate::tags::write_tags(&file, &edit)
                     .map(|_| ())
                     .map_err(|error| error);
@@ -2273,16 +2381,19 @@ impl App {
                     ));
                 }
                 NetEvent::TracksFrom(id, tracks) => {
+                    let query = self
+                        .track_index
+                        .get(&id)
+                        .map(crate::net::make_query);
+                    let duration = self
+                        .track_index
+                        .get(&id)
+                        .map(|track| track.duration_ms)
+                        .unwrap_or(0);
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
-                            for candidate in tracks {
-                                let duplicate = search.tracks.iter().any(|existing| {
-                                    existing.title.eq_ignore_ascii_case(&candidate.title)
-                                        && existing.artist.eq_ignore_ascii_case(&candidate.artist)
-                                });
-                                if !duplicate {
-                                    search.tracks.push(candidate);
-                                }
+                            if let Some(query) = query.as_ref() {
+                                accept_candidates(&mut search.tracks, tracks, query, duration);
                             }
                             search.tracks_done = true;
                         }
@@ -3533,6 +3644,36 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn candidates_drop_foreign_and_merge_sources() {
+        let candidate = |source: &str, artist: &str, title: &str, seconds: u64| TrackCandidate {
+            source: source.to_string(),
+            artist: artist.to_string(),
+            title: title.to_string(),
+            album: String::new(),
+            year: String::new(),
+            duration_ms: seconds * 1000,
+            url: String::new(),
+        };
+        let query = crate::net::Query::new("Sopka", "Bugatti");
+        let mut list = Vec::new();
+        accept_candidates(
+            &mut list,
+            vec![
+                candidate("iTunes", "Sopka", "Bugatti", 120),
+                candidate("Deezer", "Sopka", "Bugatti", 121),
+                candidate("MusicBrainz", "Чужой", "Совсем другая песня", 240),
+                candidate("MusicBrainz", "Другой", "Bugatti", 119),
+            ],
+            &query,
+            120_000,
+        );
+        assert_eq!(list.len(), 2, "чужой трек с другой длиной отброшен");
+        assert_eq!(list[0].source, "iTunes, Deezer", "источники склеены");
+        assert_eq!(list[1].artist, "Другой", "совпадение по названию и длине остаётся");
+    }
+
     #[test]
     fn queue_walks_forward_and_stops() {
         let mut queue = Queue::default();
@@ -3659,3 +3800,4 @@ mod tests {
         assert_eq!(config.rg_mode(), RgMode::Off);
     }
 }
+
