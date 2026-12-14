@@ -514,7 +514,7 @@ pub fn looks_like_site(inner: &str) -> bool {
         tail,
         "cc" | "net" | "com" | "ru" | "me" | "io" | "org" | "biz" | "info" | "site" | "fm"
             | "tv" | "su" | "by" | "kz" | "am" | "ws" | "top" | "xyz" | "club" | "online"
-            | "pro" | "pw" | "site" | "fun" | "life" | "space"
+            | "pro" | "pw" | "fun" | "life" | "space"
     ) && !lower[..dot].contains(' ')
 }
 

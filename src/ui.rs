@@ -452,7 +452,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     "Поиск по названию, исполнителю, альбому… (Ctrl+F)"
                 })
                 .background_color(Color32::TRANSPARENT)
-                .vertical_align(Align::Center)
+                .align(egui::Align2::CENTER_CENTER)
                 .desired_width(field_rect.width()),
         );
         // Клик по любому месту пилюли ставит курсор в поле.
@@ -485,19 +485,6 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(16.0));
-            // Значки показываем, пока для них есть место: иначе прячем.
-            let mut budget = ui.available_width();
-            macro_rules! fits {
-                ($need:expr) => {{
-                    let need = $need;
-                    if budget >= need {
-                        budget -= need;
-                        true
-                    } else {
-                        false
-                    }
-                }};
-            }
             let step = px(34.0);
             // В шапке остаются три кнопки: настройки и обновление справа,
             // скачивание — сразу справа от поля поиска.
@@ -1100,7 +1087,6 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let doc = crate::lyrics::LyricsDoc::parse(&raw);
     let current = doc.line_at(app.position_ms);
     let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
-    let area = ui.available_rect_before_wrap();
     let mut seek_to: Option<u64> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])

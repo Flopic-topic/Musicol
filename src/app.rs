@@ -4048,6 +4048,19 @@ impl eframe::App for App {
             crate::decor::kind_for(&self.config.settings.decor, month, day),
             crate::decor::Kind::None
         );
+        // Сеть и файлы работают в фоне: пока что-то идёт, кадры чаще,
+        // в полном покое — раз в секунду, чтобы не жечь процессор зря.
+        let busy = self.downloading
+            || self.download_searching
+            || self.playlist_loading
+            || self.repairing
+            || self.scan_rx.is_some()
+            || self.auto_lyrics_busy
+            || self
+                .found
+                .as_ref()
+                .map(|search| search.pending > 0)
+                .unwrap_or(false);
         let every = if animated && !hidden {
             if limit == 0 {
                 33
@@ -4055,7 +4068,11 @@ impl eframe::App for App {
                 (1000 / limit as u64).min(33)
             }
         } else if limit == 0 {
-            250
+            if busy {
+                150
+            } else {
+                1000
+            }
         } else if hidden {
             1000 / background
         } else {

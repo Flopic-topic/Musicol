@@ -218,8 +218,10 @@ fn decrypt_cookie(encrypted: &[u8], key: &[u8]) -> Option<String> {
             return None;
         }
         let cipher = Aes256Gcm::new_from_slice(key).ok()?;
-        let nonce = Nonce::from_slice(&rest[..12]);
-        let plain = cipher.decrypt(nonce, &rest[12..]).ok()?;
+        let mut nonce_bytes = [0u8; 12];
+        nonce_bytes.copy_from_slice(&rest[..12]);
+        let nonce = Nonce::from(nonce_bytes);
+        let plain = cipher.decrypt(&nonce, &rest[12..]).ok()?;
         return String::from_utf8(plain).ok();
     }
     dpapi(encrypted, false).and_then(|bytes| String::from_utf8(bytes).ok())
