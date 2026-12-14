@@ -751,6 +751,8 @@ pub struct App {
     pub found: Option<SearchResults>,
     /// Что записали в теги: чтобы список обновился, не дожидаясь сканирования.
     pending_meta: Option<(i64, String, String, String)>,
+    /// Перечитали ли названия из тегов в этом запуске.
+    names_refreshed: bool,
     /// Окно «Найти трек» развёрнуто на весь экран.
     pub search_expanded: bool,
     /// Последняя ошибка записи тегов: её видно в окне.
@@ -915,6 +917,7 @@ impl App {
             show_search: false,
             found: None,
             pending_meta: None,
+            names_refreshed: false,
             search_expanded: false,
             meta_error: None,
             net_sender,
@@ -2534,6 +2537,18 @@ impl App {
                                 if !candidate.source.contains("YouTube") {
                                     continue;
                                 }
+                                // Мусорные ролики («Uncensored AI», «Chemical Recipe»)
+                                // не должны попадать в обложки: нужно совпадение
+                                // названия или та же длительность.
+                                let same_title = query.as_ref().map_or(false, |query| {
+                                    title_matches_query(&candidate.title, &query.title)
+                                });
+                                let same_length = duration > 0
+                                    && candidate.duration_ms > 0
+                                    && candidate.duration_ms.abs_diff(duration) <= 5_000;
+                                if !same_title && !same_length {
+                                    continue;
+                                }
                                 let Some(id) = candidate.url.rsplit('=').next() else {
                                     continue;
                                 };
@@ -3689,6 +3704,12 @@ impl App {
                     "библиотека: новых {}, обновлено {}, убрано {}",
                     result.added, result.updated, result.removed
                 );
+                // Первое сканирование после запуска: названия в базе могли
+                // остаться от старой ошибки чтения — сверяем их с тегами.
+                if !self.names_refreshed {
+                    self.names_refreshed = true;
+                    self.reparse_names();
+                }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {

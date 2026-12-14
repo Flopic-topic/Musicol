@@ -226,7 +226,9 @@ pub fn clean_meta(meta: &mut TrackMeta, path: &Path) {
     }
     let title = parts.title.clone();
     // Название из файла берём, только если в теге остался тот же мусор.
-    if crate::names::needs_cleanup(&meta.title, "") || meta.title.trim().is_empty() {
+    // Пустой исполнитель в проверке означал «мусор всегда» и затирал
+    // правильное название из тега названием из имени файла.
+    if crate::names::needs_cleanup(&meta.title, &meta.artist) || meta.title.trim().is_empty() {
         meta.title = title;
     }
     let artist_dirty = meta.artist.trim().is_empty()
@@ -537,5 +539,26 @@ mod cover_tests {
             println!("декодируется: {:?}", image::load_from_memory(&bytes).map(|i| i.width()));
             println!("цвет: {:?}", crate::decor::dominant_color(&bytes));
         }
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+
+    #[test]
+    fn clean_tag_title_kept_over_file_name() {
+        // Имя файла грязное (сайт и подчёркивания), тег чистый: побеждает тег.
+        let mut meta = TrackMeta {
+            title: "круче чем вы без цензуры".to_string(),
+            artist: "madk1d, cupsize".to_string(),
+            ..TrackMeta::default()
+        };
+        let path = std::path::PathBuf::from(
+            r"C:\music\madk1d_CUPSIZE_-_Kruche_chem_vy_bez_cenzury_(SkySound7.net).mp3",
+        );
+        clean_meta(&mut meta, &path);
+        tidy_fields(&mut meta);
+        assert_eq!(meta.title, "круче чем вы без цензуры");
     }
 }

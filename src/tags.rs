@@ -268,46 +268,8 @@ mod tests {
 
 
 
-    #[test]
-    #[ignore]
-    fn title_roundtrip_on_real_file() {
-        let source = std::path::Path::new(
-            r"C:\Users\Ivan\Music\Musicol\madk1d_CUPSIZE_-_Kruche_chem_vy_bez_cenzury_(SkySound7.net).mp3",
-        );
-        if !source.exists() {
-            println!("файла нет");
-            return;
-        }
-        let dir = crate::model::temp_sub("tests/title-roundtrip");
-        std::fs::create_dir_all(&dir).ok();
-        let copy = dir.join("roundtrip.mp3");
-        std::fs::copy(source, &copy).expect("копия");
-        let before = crate::library::read_meta(&copy);
-        println!(
-            "до: {:?}",
-            before.map(|meta| (meta.artist, meta.title))
-        );
-        let edit = crate::tags::TagEdit {
-            artist: Some("madk1d, cupsize".to_string()),
-            title: Some("круче чем вы без цензуры".to_string()),
-            ..Default::default()
-        };
-        println!("запись: {:?}", crate::tags::write_tags(&copy, &edit));
-        match crate::library::read_meta(&copy) {
-            Some(meta) => println!("после: «{}» — «{}»", meta.artist, meta.title),
-            None => println!("после: не читается"),
-        }
-        // Что лежит в самом теге:
-        if let Ok(tagged) = lofty::read_from_path(&copy) {
-            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
-                println!(
-                    "тег: title={:?} artist={:?}",
-                    tag.get_string(lofty::tag::ItemKey::TrackTitle),
-                    tag.get_string(lofty::tag::ItemKey::TrackArtist)
-                );
-            }
-        }
-    }
+
+
 
     #[test]
     #[ignore]
