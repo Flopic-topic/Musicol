@@ -519,19 +519,28 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
         }
     }
     // Чужие песни не предлагаем: обложка должна быть от нашего трека.
-    let wanted_title = crate::names::clean_text(&query.title).to_lowercase();
-    if !wanted_title.is_empty() {
+    // Совпадением считаем общее слово названия или автора длиной от трёх букв.
+    let words: Vec<String> = format!("{} {}", query.title, query.artist)
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 3)
+        .map(|word| word.to_string())
+        .collect();
+    if !words.is_empty() {
         let matching: Vec<CoverCandidate> = found
             .iter()
             .filter(|candidate| {
+                let haystack = format!("{} {}", candidate.title, candidate.artist).to_lowercase();
                 let title = crate::names::clean_text(&candidate.title).to_lowercase();
-                title.is_empty() || title.contains(&wanted_title) || wanted_title.contains(&title)
+                let wanted = crate::names::clean_text(&query.title).to_lowercase();
+                title.is_empty()
+                    || (!wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title)))
+                    || words.iter().any(|word| haystack.contains(word))
             })
             .cloned()
             .collect();
-        if !matching.is_empty() {
-            found = matching;
-        }
+        // Пустой список честнее случайных картинок.
+        found = matching;
     }
     crate::app::log_line(&format!(
         "поиск обложки: обложек {} за {} мс",

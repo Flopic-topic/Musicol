@@ -753,6 +753,8 @@ pub struct App {
     pub settings_page: usize,
     pub show_search: bool,
     pub found: Option<SearchResults>,
+    /// Что записали в теги: чтобы список обновился, не дожидаясь сканирования.
+    pending_meta: Option<(i64, String, String, String)>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
     net_receiver: std::sync::mpsc::Receiver<NetEvent>,
     pub playlist_rename: Option<(i64, String)>,
@@ -912,6 +914,7 @@ impl App {
             settings_page: 0,
             show_search: false,
             found: None,
+            pending_meta: None,
             net_sender,
             net_receiver,
             playlist_rename: None,
@@ -1937,6 +1940,12 @@ impl App {
             ..Default::default()
         };
         self.status = format!("пишу теги из {}", candidate.source);
+        self.pending_meta = Some((
+            id,
+            candidate.artist.clone(),
+            candidate.title.clone(),
+            candidate.album.clone(),
+        ));
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-tags".into())
@@ -2495,6 +2504,32 @@ impl App {
                     let mut retry = None;
                     if let Some(search) = self.found.as_mut() {
                         if search.track_id == id {
+                            // Ролик с YouTube — это и есть картинка трека: добавляем
+                            // его превью в обложки, иначе окно остаётся пустым.
+                            let mut thumbs = Vec::new();
+                            for candidate in tracks.iter() {
+                                if !candidate.source.contains("YouTube") {
+                                    continue;
+                                }
+                                let Some(id) = candidate.url.rsplit('=').next() else {
+                                    continue;
+                                };
+                                if id.is_empty() {
+                                    continue;
+                                }
+                                thumbs.push(crate::net::CoverCandidate {
+                                    source: "YouTube",
+                                    url: format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"),
+                                    title: candidate.title.clone(),
+                                    artist: candidate.artist.clone(),
+                                    album: candidate.album.clone(),
+                                });
+                            }
+                            for thumb in thumbs {
+                                if !search.covers.iter().any(|cover| cover.url == thumb.url) {
+                                    search.covers.push(thumb);
+                                }
+                            }
                             if let Some(query) = query.as_ref() {
                                 accept_candidates(&mut search.tracks, tracks, query, duration);
                             }
@@ -2587,6 +2622,30 @@ impl App {
                 NetEvent::MetadataApplied(id, result) => match result {
                     Ok(()) => {
                         log_line(&format!("теги трека {id}: записаны"));
+                        if let Some((track_id, artist, title, album)) = self.pending_meta.take() {
+                            if track_id == id {
+                                if let Some(track) = self.track_index.get_mut(&id) {
+                                    if !artist.trim().is_empty() {
+                                        track.artist = artist;
+                                    }
+                                    if !title.trim().is_empty() {
+                                        track.title = title;
+                                    }
+                                    if !album.trim().is_empty() {
+                                        track.album = album;
+                                    }
+                                }
+                                if let Some(existing) =
+                                    self.tracks.iter_mut().find(|track| track.id == id)
+                                {
+                                    if let Some(fresh) = self.track_index.get(&id) {
+                                        existing.artist = fresh.artist.clone();
+                                        existing.title = fresh.title.clone();
+                                        existing.album = fresh.album.clone();
+                                    }
+                                }
+                            }
+                        }
                         self.status = "теги обновлены — перечитываю библиотеку".to_string();
                         self.show_search = false;
                         self.scan_library();
