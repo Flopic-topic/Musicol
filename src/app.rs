@@ -461,16 +461,104 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
         );
         groups.entry(key).or_default().push(track.id);
     }
+
+    // Второй проход: одинаковый исполнитель, та же длина (±2 с) и почти то же
+    // название. Ловит «Но ый Мерин» и «Новый Мерин», опечатки и битые символы.
+    let mut loose: Vec<Vec<i64>> = Vec::new();
+    for track in tracks {
+        let artist = normalize_title(&track.artist_or_unknown());
+        let title = normalize_title(&track.title);
+        if title.is_empty() {
+            continue;
+        }
+        let mut placed = false;
+        for group in loose.iter_mut() {
+            let Some(other) = tracks.iter().find(|candidate| candidate.id == group[0]) else {
+                continue;
+            };
+            let same_artist = normalize_title(&other.artist_or_unknown()) == artist;
+            let close_length = track.duration_ms.abs_diff(other.duration_ms) <= 2_000;
+            let close_title =
+                similar_titles(&title, &normalize_title(&other.title));
+            if same_artist && close_length && close_title {
+                group.push(track.id);
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            loose.push(vec![track.id]);
+        }
+    }
+
     let mut result: Vec<Vec<i64>> = groups
         .into_iter()
         .filter(|(_, ids)| ids.len() > 1)
-        .map(|(_, mut ids)| {
-            ids.sort_unstable();
-            ids
-        })
+        .map(|(_, ids)| ids)
         .collect();
+    for mut group in loose {
+        if group.len() < 2 {
+            continue;
+        }
+        // Добавляем в группы то, что нашлось по сходству, но не попало в точные.
+        let mut merged = false;
+        for existing in result.iter_mut() {
+            if existing.iter().any(|id| group.contains(id)) {
+                for id in group.drain(..) {
+                    if !existing.contains(&id) {
+                        existing.push(id);
+                    }
+                }
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            result.push(group);
+        }
+    }
+    for ids in result.iter_mut() {
+        ids.sort_unstable();
+        ids.dedup();
+    }
+    result.retain(|ids| ids.len() > 1);
     result.sort();
     result
+}
+
+/// Названия почти совпадают: одна опечатка или лишний символ на слово.
+pub fn similar_titles(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    let left_chars: Vec<char> = left.chars().collect();
+    let right_chars: Vec<char> = right.chars().collect();
+    let longest = left_chars.len().max(right_chars.len());
+    if longest == 0 {
+        return false;
+    }
+    // Названия из одного-двух символов сравниваем только точно.
+    if longest < 4 {
+        return false;
+    }
+    let allowed = 1 + longest / 12;
+    levenshtein(&left_chars, &right_chars) <= allowed
+}
+
+fn levenshtein(left: &[char], right: &[char]) -> usize {
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    let mut current = vec![0usize; right.len() + 1];
+    for (index, left_char) in left.iter().enumerate() {
+        current[0] = index + 1;
+        for (position, right_char) in right.iter().enumerate() {
+            let cost = if left_char == right_char { 0 } else { 1 };
+            current[position + 1] = (previous[position + 1] + 1)
+                .min(current[position] + 1)
+                .min(previous[position] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[right.len()]
 }
 
 /// За кем сохраняются эквалайзер и скорость.
@@ -1088,14 +1176,17 @@ impl App {
         };
         let mut updated = 0usize;
         for track in self.tracks.clone() {
-            if !crate::names::needs_cleanup(&track.title, &track.artist) {
-                continue;
-            }
             let stem = track
                 .path
                 .file_stem()
                 .map(|value| value.to_string_lossy().to_string())
                 .unwrap_or_default();
+            // Смотрим и на имя файла: в базе мусор мог уже смениться латиницей.
+            if !crate::names::needs_cleanup(&track.title, &track.artist)
+                && !crate::names::needs_cleanup(&stem, &track.artist)
+            {
+                continue;
+            }
             let parts = crate::names::parse(&stem);
             if parts.title.trim().is_empty() {
                 continue;
@@ -1105,10 +1196,16 @@ impl App {
             } else {
                 parts.artist.clone()
             };
-            if artist == track.artist && parts.title == track.title {
+            // Грязное латинское название показываем по-русски, исполнителя не трогаем.
+            let title = if crate::names::has_latin(&parts.title) {
+                crate::names::to_cyrillic(&parts.title)
+            } else {
+                parts.title.clone()
+            };
+            if artist == track.artist && title == track.title {
                 continue;
             }
-            db.update_names(track.id, &artist, &parts.title);
+            db.update_names(track.id, &artist, &title);
             updated += 1;
         }
         self.reload();
@@ -3380,6 +3477,15 @@ mod tests {
         assert!(config.muted);
         assert_eq!(config.repeat, RepeatMode::One);
         assert_eq!(config.settings.audio_buffer_ms, 80);
+    }
+
+    #[test]
+    #[test]
+    fn похожие_названия_и_дубликаты_с_опечаткой() {
+        assert!(similar_titles("новый мерин", "но ый мерин"));
+        assert!(similar_titles("пыль", "пы ль"));
+        assert!(!similar_titles("пыль", "снег"));
+        assert!(!similar_titles("да", "нет"));
     }
 
     #[test]

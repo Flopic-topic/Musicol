@@ -154,6 +154,11 @@ fn cut_tail(title: &str, artist: &str) -> String {
     }
 }
 
+/// Есть ли в строке латинские буквы.
+pub fn has_latin(value: &str) -> bool {
+    value.chars().any(|symbol| symbol.is_ascii_alphabetic())
+}
+
 /// Стоит ли перечитать имя из файла: в старом названии остался мусор.
 pub fn needs_cleanup(title: &str, artist: &str) -> bool {
     let lower = title.to_lowercase();
