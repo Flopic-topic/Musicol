@@ -832,6 +832,8 @@ pub struct App {
     names_refreshed: bool,
     /// Надо поставить курсор в поле поиска (Ctrl+F или клик по значку).
     pub focus_search: bool,
+    /// Кнопка «свернуть в трей» нажата в этом кадре.
+    hide_requested: bool,
     /// Окно «Найти трек» развёрнуто на весь экран.
     pub search_expanded: bool,
     /// Последняя ошибка записи тегов: её видно в окне.
@@ -1000,6 +1002,7 @@ impl App {
             pending_meta: None,
             names_refreshed: false,
             focus_search: false,
+            hide_requested: false,
             search_expanded: false,
             meta_error: None,
             net_sender,
@@ -1803,6 +1806,11 @@ impl App {
     }
 
     /// Отдельный журнал действий: по нему видно, что именно нажали и что записали.
+    /// Прячет окно в трей по кнопке — то же, что крестик при включённой настройке.
+    pub fn hide_to_tray(&mut self) {
+        self.hide_requested = true;
+    }
+
     pub fn action_log(&self, what: &str) {
         log_action(what);
     }
@@ -4054,6 +4062,11 @@ impl eframe::App for App {
         self.apply_text_scale(&ctx);
         self.apply_font(&ctx);
         self.apply_mode(&ctx);
+        if std::mem::take(&mut self.hide_requested) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden_to_tray = true;
+            self.save_now();
+        }
         if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
             // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

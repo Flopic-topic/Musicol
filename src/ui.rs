@@ -42,11 +42,12 @@ pub(crate) enum Glyph {
     ArrowUp,
     ArrowDown,
     Close,
+    Tray,
 }
 
 impl Glyph {
     /// Все значки: по этому списку они загружаются при старте.
-    pub(crate) const ALL: [Glyph; 27] = [
+    pub(crate) const ALL: [Glyph; 28] = [
         Glyph::Play,
         Glyph::Pause,
         Glyph::Prev,
@@ -74,6 +75,7 @@ impl Glyph {
         Glyph::ArrowUp,
         Glyph::ArrowDown,
         Glyph::Close,
+        Glyph::Tray,
     ];
 }
 
@@ -547,6 +549,19 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             {
                 app.config.mode = "Mini".to_string();
                 app.mark_dirty();
+            }
+            if fits!(step)
+                && icon_tip(
+                    ui,
+                    Glyph::Tray,
+                    px(19.0),
+                    false,
+                    palette,
+                    "Свернуть в трей",
+                )
+                .clicked()
+            {
+                app.hide_to_tray();
             }
             if fits!(step)
                 && icon_tip(
@@ -4726,7 +4741,7 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
                 );
             }
         }
-        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close => {
+        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close | Glyph::Tray => {
             // Эти три всегда приходят картинками из assets/icons; сюда попадать не должны.
             let len = half * 0.9;
             painter.line_segment(
