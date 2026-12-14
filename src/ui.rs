@@ -39,11 +39,14 @@ pub(crate) enum Glyph {
     Note,
     Speaker,
     Refresh,
+    ArrowUp,
+    ArrowDown,
+    Close,
 }
 
 impl Glyph {
     /// Все значки: по этому списку они загружаются при старте.
-    pub(crate) const ALL: [Glyph; 24] = [
+    pub(crate) const ALL: [Glyph; 27] = [
         Glyph::Play,
         Glyph::Pause,
         Glyph::Prev,
@@ -68,6 +71,9 @@ impl Glyph {
         Glyph::Note,
         Glyph::Speaker,
         Glyph::Refresh,
+        Glyph::ArrowUp,
+        Glyph::ArrowDown,
+        Glyph::Close,
     ];
 }
 
@@ -764,8 +770,12 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     if chosen != current {
                         app.set_sort(chosen, descending);
                     }
-                    if ui
-                        .button(if descending { "↓" } else { "↑" })
+                    let arrow = if descending {
+                        Glyph::ArrowDown
+                    } else {
+                        Glyph::ArrowUp
+                    };
+                    if mini_button(ui, arrow, true, palette)
                         .on_hover_text(if descending {
                             "по убыванию — нажмите для возрастания"
                         } else {
@@ -1795,17 +1805,17 @@ fn section_appearance(
     for index in 0..colors.len() {
         ui.horizontal(|ui| {
             ui.add_space(px(16.0));
-            if ui
-                .add_enabled(index > 0, egui::Button::new("↑"))
+            if mini_button(ui, Glyph::ArrowUp, index > 0, palette)
                 .on_hover_text("выше")
                 .clicked()
+                && index > 0
             {
                 shift = Some((index, index - 1));
             }
-            if ui
-                .add_enabled(index + 1 < colors.len(), egui::Button::new("↓"))
+            if mini_button(ui, Glyph::ArrowDown, index + 1 < colors.len(), palette)
                 .on_hover_text("ниже")
                 .clicked()
+                && index + 1 < colors.len()
             {
                 shift = Some((index, index + 1));
             }
@@ -1821,7 +1831,11 @@ fn section_appearance(
                     .size(px(10.0))
                     .color(palette.muted),
             );
-            if colors.len() > 2 && ui.button("✕").on_hover_text("убрать цвет").clicked() {
+            if colors.len() > 2
+                && mini_button(ui, Glyph::Close, true, palette)
+                    .on_hover_text("убрать цвет")
+                    .clicked()
+            {
                 remove = Some(index);
             }
         });
@@ -2912,6 +2926,35 @@ fn glow(painter: &egui::Painter, rect: Rect, color: Color32) {
             px(22.0 + spread * 0.4),
             color.gamma_multiply(1.0).linear_multiply(alpha as f32 / 255.0),
         );
+    }
+}
+
+/// Маленькая кнопка со значком: стрелки и крестики в настройках.
+fn mini_button(ui: &mut Ui, glyph: Glyph, enabled: bool, palette: &Palette) -> Response {
+    let side = px(24.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(
+        response.id.with("mini"),
+        enabled && response.hovered(),
+        0.12,
+    );
+    if hover > 0.01 {
+        ui.painter().rect_filled(
+            rect,
+            px(6.0),
+            theme::translucent(255, 255, 255, (26.0 * hover) as u8),
+        );
+    }
+    let color = if enabled {
+        palette.text
+    } else {
+        palette.muted.gamma_multiply(0.5)
+    };
+    draw_glyph(ui.painter(), rect.center(), px(11.0), glyph, color);
+    if enabled {
+        response
+    } else {
+        response.on_hover_text("")
     }
 }
 
@@ -4514,6 +4557,17 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
                     color,
                 );
             }
+        }
+        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close => {
+            // Эти три всегда приходят картинками из assets/icons; сюда попадать не должны.
+            let len = half * 0.9;
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y - len),
+                    Pos2::new(center.x, center.y + len),
+                ],
+                stroke,
+            );
         }
         Glyph::Refresh => {
             let radius = half * 0.85;

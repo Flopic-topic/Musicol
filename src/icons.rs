@@ -36,6 +36,9 @@ fn bytes(glyph: Glyph) -> Option<&'static [u8]> {
         Glyph::Note => include_bytes!("../assets/icons/white/note.png"),
         Glyph::Speaker => include_bytes!("../assets/icons/white/speaker.png"),
         Glyph::Refresh => include_bytes!("../assets/icons/white/refresh.png"),
+        Glyph::ArrowUp => include_bytes!("../assets/icons/white/arrow-up.png"),
+        Glyph::ArrowDown => include_bytes!("../assets/icons/white/arrow-down.png"),
+        Glyph::Close => include_bytes!("../assets/icons/white/close.png"),
     })
 }
 
