@@ -384,6 +384,7 @@ fn fetch_json_with(url: &str, timeout: Duration) -> Option<Value> {
         .call()
         .ok()?;
     if response.status().as_u16() != 200 {
+        crate::app::log_line(&format!("genius: ответ {}", response.status()));
         return None;
     }
     let text = response.body_mut().read_to_string().ok()?;
@@ -796,6 +797,17 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             .name("musicol-lyrics-netease".into())
             .spawn(move || {
                 let _ = sender.send(("NetEase", netease_lyrics(&query)));
+            })
+            .ok();
+        running += 1;
+    }
+    {
+        let sender = sender.clone();
+        let query = query.clone();
+        std::thread::Builder::new()
+            .name("musicol-lyrics-genius".into())
+            .spawn(move || {
+                let _ = sender.send(("Genius", genius_lyrics(&query)));
             })
             .ok();
         running += 1;
@@ -1527,6 +1539,224 @@ pub fn netease_lyrics(query: &Query) -> Option<String> {
     let body = browser_get(&url, None).ok()?;
     let json: Value = serde_json::from_str(&body).ok()?;
     netease_lyric_json(&json)
+}
+
+/// Текст с Genius: ищет через их открытый поиск, страницу разбирает регуляркой.
+/// У редких русских треков это единственный источник, где текст вообще есть.
+pub fn genius_lyrics(query: &Query) -> Option<String> {
+    if query.title.trim().is_empty() && query.artist.trim().is_empty() {
+        return None;
+    }
+    let mut best: Vec<String> = Vec::new();
+    // Сначала точный запрос «автор + название», потом по одному автору:
+    // у русских треков на Genius название часто записано и латиницей.
+    // Первые два имени из списка авторов: «madk1d, cupsize» → «madk1d cupsize».
+    let short_artist = query
+        .artist
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    // Genius плохо ищет длинные запросы: берём первые три слова названия.
+    let short_title = query
+        .title
+        .split_whitespace()
+        .take(3)
+        .collect::<Vec<_>>()
+        .join(" ");
+    for (text, strict_title) in [
+        (format!("{} {}", query.artist, query.title), false),
+        (format!("{} {}", short_artist, short_title), false),
+        (format!("{short_artist} {}", query.title), false),
+        (short_artist.clone(), true),
+        (format!("{}", query.artist), true),
+        (crate::names::to_cyrillic(&query.text()), false),
+    ] {
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let url = format!("https://genius.com/api/search/multi?q={}", escape(text));
+        let Some(json) = genius_json(&url) else {
+            continue;
+        };
+        for (url, title) in genius_song_hits(&json, query) {
+            if strict_title && !same_song_title(&title, &query.title) {
+                continue;
+            }
+            if !best.contains(&url) {
+                best.push(url);
+            }
+        }
+        if !best.is_empty() {
+            break;
+        }
+    }
+    for url in best.into_iter().take(2) {
+        if let Some(text) = genius_page_lyrics(&url) {
+            return Some(text);
+        }
+    }
+    None
+}
+
+/// Совпадает ли название с искомым: «Круче чем вы (feat…)» и «круче чем вы».
+fn same_song_title(found: &str, wanted: &str) -> bool {
+    let cut = |value: &str| {
+        crate::names::clean_text(value)
+            .to_lowercase()
+            .split('(')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let found = cut(found);
+    let wanted = cut(wanted);
+    !wanted.is_empty()
+        && !found.is_empty()
+        && (found.contains(&wanted) || wanted.contains(&found))
+}
+
+
+/// Запрос к Genius через curl.exe: их Cloudflare не пускает встроенный клиент
+/// (403 на любой набор заголовков), а обычный curl проходит.
+fn genius_fetch(url: &str) -> Option<String> {
+    let output = hidden(std::path::Path::new("curl"))
+        .args([
+            "-sS",
+            "-L",
+            "-m",
+            "20",
+            "-A",
+            BROWSER_AGENT,
+            "-H",
+            "Accept: application/json, text/plain, */*",
+            "-H",
+            "Accept-Language: en-US,en;q=0.9,ru;q=0.8",
+            url,
+        ])
+        .output()
+        .map_err(|error| crate::app::log_line(&format!("genius: curl не запустился: {error}")))
+        .ok()?;
+    if !output.status.success() {
+        crate::app::log_line(&format!(
+            "genius: curl {} {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("")
+        ));
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_string();
+    crate::app::log_line(&format!("genius: ответ {} байт", text.len()));
+    Some(text)
+}
+
+/// Разбор ответа поиска Genius.
+fn genius_json(url: &str) -> Option<Value> {
+    let text = genius_fetch(url)?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Песни из ответа поиска Genius: адрес и название. Сначала те, где совпал автор.
+fn genius_song_hits(json: &Value, query: &Query) -> Vec<(String, String)> {
+    let mut good = Vec::new();
+    let mut other = Vec::new();
+    let sections = json
+        .pointer("/response/sections")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for section in sections {
+        let hits = section
+            .get("hits")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for hit in hits {
+            if hit.get("type").and_then(Value::as_str) != Some("song") {
+                continue;
+            }
+            let Some(song) = hit.get("result") else {
+                continue;
+            };
+            let Some(url) = song.get("url").and_then(Value::as_str) else {
+                continue;
+            };
+            let title = song
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let artist = song
+                .pointer("/primary_artist/name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let entry = (url.to_string(), title);
+            if artist_matches(artist, &query.artist) {
+                good.push(entry);
+            } else {
+                other.push(entry);
+            }
+        }
+    }
+    good.extend(other);
+    good
+}
+
+/// Разбирает страницу Genius: текст лежит в блоках data-lyrics-container.
+fn genius_page_lyrics(url: &str) -> Option<String> {
+    let html = genius_fetch(url)?;
+    let block = regex::Regex::new(r#"(?s)data-lyrics-container="true"[^>]*>(.*?)</div>"#).ok()?;
+    let br = regex::Regex::new(r"(?i)<br\s*/?>").ok()?;
+    let tag = regex::Regex::new(r"<[^>]+>").ok()?;
+    let mut pieces: Vec<String> = Vec::new();
+    for capture in block.captures_iter(&html) {
+        let inner = br.replace_all(&capture[1], "\n");
+        let text = tag.replace_all(&inner, "");
+        pieces.push(unescape_html(&text));
+    }
+    // Genius подмешивает в блок служебные строки и рекламу.
+    let noise = ["Contributors", "You might also like", "Embed", "Read more"];
+    let mut lines: Vec<String> = Vec::new();
+    for line in pieces.join("\n").lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let first_word = trimmed.split_whitespace().next().unwrap_or_default();
+        if first_word.chars().all(|c| c.is_ascii_digit())
+            && trimmed.to_lowercase().contains("contributor")
+        {
+            continue;
+        }
+        if noise.iter().any(|word| trimmed.contains(word)) {
+            continue;
+        }
+        lines.push(trimmed.to_string());
+    }
+    while lines.first().is_some_and(|line| line.is_empty()) {
+        lines.remove(0);
+    }
+    let text = lines.join("\n");
+    let text = text.trim();
+    if text.lines().count() < 4 {
+        return None;
+    }
+    Some(text.to_string())
+}
+
+fn unescape_html(text: &str) -> String {
+    text.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
 }
 
 pub fn ovh_lyrics(query: &Query) -> Option<String> {
@@ -2735,6 +2965,27 @@ mod tests {
 
 
 
+
+
+    #[test]
+    #[ignore]
+    fn live_genius_lyrics() {
+        for (artist, title) in [
+            ("madk1d", "круче чем вы без цензуры"),
+            ("GONE.Fludd", "Зашей"),
+        ] {
+            let query = Query::new(artist, title);
+            match genius_lyrics(&query) {
+                Some(text) => println!(
+                    "=== {artist} — {title}: {} строк
+{}",
+                    text.lines().count(),
+                    text.lines().take(3).collect::<Vec<_>>().join(" / ")
+                ),
+                None => println!("=== {artist} — {title}: не нашлось"),
+            }
+        }
+    }
 
     #[test]
     #[ignore]
