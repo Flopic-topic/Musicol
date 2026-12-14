@@ -253,12 +253,29 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         }
         // В названии ролика обычно «автор - песня», а в канале хвост « - Topic».
         let parsed = crate::names::parse(&title);
-        let (artist, title) = if parsed.artist.trim().is_empty() {
-            let channel = uploader.trim_end_matches(" - Topic").trim();
-            (crate::names::clean_artist(channel), title)
+        let channel = crate::names::clean_artist(uploader.trim_end_matches(" - Topic").trim());
+        let (mut artist, mut parsed_title) = if parsed.artist.trim().is_empty() {
+            (channel.clone(), title.clone())
         } else {
             (parsed.artist, parsed.title)
         };
+        // Разбор не удался, если название совпало с автором или опустело:
+        // тогда берём название ролика целиком, а автора — из канала.
+        if parsed_title.trim().is_empty() || artist.eq_ignore_ascii_case(&parsed_title) {
+            artist = channel.clone();
+            parsed_title = title.clone();
+        }
+        // «Канал - Название» тоже часто пишут в названии ролика.
+        if !channel.is_empty() {
+            let prefix = format!("{channel} - ");
+            if parsed_title
+                .to_lowercase()
+                .starts_with(&prefix.to_lowercase())
+            {
+                parsed_title = parsed_title[prefix.len()..].trim().to_string();
+            }
+        }
+        let (artist, title) = (artist, parsed_title);
         found.push(TrackCandidate {
             source: "YouTube".to_string(),
             artist,
@@ -270,6 +287,26 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         });
     }
     found
+}
+
+/// Превью роликов YouTube в роли обложек: у редких треков других картинок нет.
+pub fn youtube_covers(query: &Query, limit: usize) -> Vec<CoverCandidate> {
+    youtube_tracks(query, limit)
+        .into_iter()
+        .filter_map(|candidate| {
+            let id = candidate.url.rsplit('=').next()?.to_string();
+            if id.is_empty() {
+                return None;
+            }
+            Some(CoverCandidate {
+                source: "YouTube",
+                url: format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"),
+                title: candidate.title,
+                artist: candidate.artist,
+                album: candidate.album,
+            })
+        })
+        .collect()
 }
 
 /// Записывает цифрами первые буквы: «sopka» → «5opka», «lida» → «1ida».
@@ -413,6 +450,9 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
     let mut running = 0;
 
     let yandex_token = crate::cookies::load_token("yandex");
+    // YouTube спрашиваем один раз, не для каждого варианта запроса.
+    let mut youtube_started = false;
+    let youtube_query = query.clone();
     for variant in query_variants(query).into_iter().take(2) {
         if sources.itunes {
             let sender = sender.clone();
@@ -436,6 +476,13 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             let sender = sender.clone();
             let variant = variant.clone();
             spawn(&sender, "Яндекс", move || yandex_covers(&variant, &token, limit));
+            running += 1;
+        }
+        if !youtube_started {
+            youtube_started = true;
+            let sender = sender.clone();
+            let variant = youtube_query.clone();
+            spawn(&sender, "YouTube", move || youtube_covers(&variant, limit));
             running += 1;
         }
     }
@@ -2646,6 +2693,7 @@ mod tests {
             lyrics: None,
         }
     }
+
 
 
 

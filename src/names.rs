@@ -128,6 +128,14 @@ pub fn clean_artist(value: &str) -> String {
     text = parts.join(", ");
     // «Lida x Stint» и «Lida & Stint» для поиска читаются как два артиста.
     text = text.replace(" x ", ", ").replace(" & ", ", ");
+    // Из «GONE.Fludd IROH Muzek.net» адрес сайта надо убрать.
+    let cleaned: Vec<&str> = text
+        .split_whitespace()
+        .filter(|token| !looks_like_site(token))
+        .collect();
+    if !cleaned.is_empty() {
+        text = cleaned.join(" ");
+    }
     text.trim_matches(|c: char| c.is_whitespace() || c == ',').to_string()
 }
 
@@ -241,6 +249,29 @@ pub fn needs_cleanup(title: &str, artist: &str) -> bool {
     };
     let unknown_artist = artist.trim().is_empty() || artist.starts_with("Неизвестный");
     by_words || hex_start || unknown_artist
+}
+
+/// Кириллица в латинскую запись — только для поиска: «Нерпка» → «nerpka».
+pub fn to_latin(value: &str) -> String {
+    let mut result = String::with_capacity(value.len() * 2);
+    for symbol in value.chars() {
+        let lower = symbol.to_lowercase().next().unwrap_or(symbol);
+        let latin = match lower {
+            'а' => "a", 'б' => "b", 'в' => "v", 'г' => "g", 'д' => "d", 'е' => "e",
+            'ё' => "e", 'ж' => "zh", 'з' => "z", 'и' => "i", 'й' => "y", 'к' => "k",
+            'л' => "l", 'м' => "m", 'н' => "n", 'о' => "o", 'п' => "p", 'р' => "r",
+            'с' => "s", 'т' => "t", 'у' => "u", 'ф' => "f", 'х' => "kh", 'ц' => "ts",
+            'ч' => "ch", 'ш' => "sh", 'щ' => "shch", 'ъ' => "", 'ы' => "y", 'ь' => "",
+            'э' => "e", 'ю' => "yu", 'я' => "ya", 'і' => "i", 'ї' => "i", 'є' => "e",
+            'ґ' => "g",
+            _ => {
+                result.push(symbol);
+                continue;
+            }
+        };
+        result.push_str(latin);
+    }
+    result
 }
 
 /// Латинская раскладка в кириллицу: «dinastija» → «династия».
@@ -730,5 +761,16 @@ mod broken_tests {
         assert!(!looks_broken("1000 жизней"));
         assert!(!looks_broken("Bugatti"));
         assert!(!looks_broken("Café del Mar"));
+    }
+}
+
+#[cfg(test)]
+mod clean_probe {
+    use super::*;
+
+    #[test]
+    fn site_tokens_are_dropped() {
+        assert_eq!(clean_artist("GONE.Fludd IROH Muzek.net"), "GONE.Fludd IROH");
+        assert_eq!(clean_artist("Sopka hitmo.net"), "Sopka");
     }
 }

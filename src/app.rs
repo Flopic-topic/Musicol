@@ -451,6 +451,13 @@ pub fn normalize_title(value: &str) -> String {
 }
 
 /// Группы треков, которые похожи на один и тот же в нескольких папках.
+/// Остался ли в имени адрес сайта («Muzek.net» и подобное).
+fn has_site_name(value: &str) -> bool {
+    value
+        .split_whitespace()
+        .any(|token| crate::names::looks_like_site(token))
+}
+
 pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
     let mut groups: HashMap<String, Vec<i64>> = HashMap::new();
     for track in tracks {
@@ -675,8 +682,8 @@ pub struct SearchResults {
     pub tracks_done: bool,
     /// Сколько площадок ещё не ответили.
     pub pending: usize,
-    /// Пробовали ли уже цифровую замену в запросе.
-    pub retried: bool,
+    /// Сколько раз уже пробовали другой запрос: 0 — нет, 1 — цифрами, 2 — только название.
+    pub retry_stage: usize,
 }
 
 /// Ответы фоновых сетевых задач.
@@ -1004,6 +1011,8 @@ impl App {
                 crate::names::looks_broken(&track.artist)
                     || crate::names::looks_broken(&track.title)
                     || crate::names::looks_broken(&track.album)
+                    || has_site_name(&track.artist)
+                    || has_site_name(&track.title)
             })
             .cloned()
             .collect();
@@ -2425,8 +2434,10 @@ impl App {
         self.begin_download(target);
     }
 
-    fn poll_net(&mut self) {
+    fn poll_net(&mut self, ctx: &egui::Context) {
+        let mut arrived = false;
         while let Ok(event) = self.net_receiver.try_recv() {
+            arrived = true;
             match event {
                 NetEvent::Covers(id, covers) => {
                     if let Some(search) = self.found.as_mut() {
@@ -2489,18 +2500,68 @@ impl App {
                             }
                             search.pending = search.pending.saturating_sub(1);
                             search.tracks_done = search.pending == 0;
-                            // Ничего не нашлось: площадки любят писать буквы цифрами
-                            // («5opka» вместо «Sopka») — пробуем такой запрос один раз.
-                            if search.tracks.is_empty() && search.pending == 0 && !search.retried {
+                            // Ничего не нашлось — пробуем другой запрос:
+                            // сначала написание цифрами («5opka» вместо «Sopka»),
+                            // потом только название, без исполнителя.
+                            if search.tracks.is_empty() && search.pending == 0 {
                                 if let Some(query) = query.as_ref() {
-                                    let artist = crate::net::digits_for_letters(&query.artist);
-                                    if artist != query.artist {
-                                        search.retried = true;
-                                        retry = Some(crate::net::Query {
-                                            artist,
-                                            title: query.title.clone(),
-                                            duration_ms: query.duration_ms,
-                                        });
+                                    match search.retry_stage {
+                                        0 => {
+                                            let artist =
+                                                crate::net::digits_for_letters(&query.artist);
+                                            if artist != query.artist {
+                                                search.retry_stage = 1;
+                                                retry = Some(crate::net::Query {
+                                                    artist,
+                                                    title: query.title.clone(),
+                                                    duration_ms: query.duration_ms,
+                                                });
+                                            } else {
+                                                search.retry_stage = 2;
+                                                retry = Some(crate::net::Query {
+                                                    artist: String::new(),
+                                                    title: query.title.clone(),
+                                                    duration_ms: query.duration_ms,
+                                                });
+                                            }
+                                        }
+                                        1 => {
+                                            search.retry_stage = 2;
+                                            retry = Some(crate::net::Query {
+                                                artist: String::new(),
+                                                title: query.title.clone(),
+                                                duration_ms: query.duration_ms,
+                                            });
+                                        }
+                                        // Дальше — другая азбука: «Нерпка» → «nerpka»,
+                                        // «kruche chem vy» → «круче чем вы».
+                                        2 => {
+                                            let title = crate::names::to_latin(&query.title);
+                                            if title != query.title {
+                                                search.retry_stage = 3;
+                                                retry = Some(crate::net::Query {
+                                                    artist: crate::names::to_latin(&query.artist),
+                                                    title,
+                                                    duration_ms: query.duration_ms,
+                                                });
+                                            } else {
+                                                search.retry_stage = 4;
+                                                retry = Some(crate::net::Query {
+                                                    artist: crate::names::to_cyrillic(&query.artist),
+                                                    title: crate::names::to_cyrillic(&query.title),
+                                                    duration_ms: query.duration_ms,
+                                                });
+                                            }
+                                        }
+                                        3 => {
+                                            search.retry_stage = 4;
+                                            retry = Some(crate::net::Query {
+                                                artist: crate::names::to_cyrillic(&query.artist),
+                                                title: crate::names::to_cyrillic(&query.title),
+                                                duration_ms: query.duration_ms,
+                                            });
+                                        }
+                                        _ => {}
                                     }
                                 }
                             }
@@ -2672,6 +2733,9 @@ impl App {
                     }
                 }
             }
+        }
+        if arrived {
+            ctx.request_repaint();
         }
     }
 
@@ -3659,7 +3723,7 @@ impl eframe::App for App {
         self.update_system();
         self.poll_scan();
         self.poll_engine();
-        self.poll_net();
+        self.poll_net(ctx);
         self.flush_if_needed();
         self.art.poll(ctx);
         // Предел кадров из настроек: 0 — только по событиям, иначе ровный интервал.
@@ -3667,15 +3731,15 @@ impl eframe::App for App {
         let hidden = self.hidden_to_tray;
         let background = self.config.settings.bg_fps_limit.max(1) as u64;
         let every = if limit == 0 {
-            if self.is_playing() { 250 } else { 1000 }
+            250
         } else if hidden {
             1000 / background
         } else {
             1000 / limit as u64
         };
-        if self.queue.shuffle || self.is_playing() || hidden {
-            ctx.request_repaint_after(Duration::from_millis(every.max(4)));
-        }
+        // Тик нужен и на паузе: сеть, обложки и скачивание отвечают в чужих
+        // потоках, а без запроса кадра окно выглядит замершим до первого клика.
+        ctx.request_repaint_after(Duration::from_millis(every.max(4)));
 
         // Файлы, брошенные в окно, добавляются в библиотеку папкой.
         let dropped: Vec<PathBuf> = ctx.input(|input| {

@@ -763,7 +763,7 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 let descending = app.config.sort_desc;
                 ui.scope(|ui| {
                     let style = ui.style_mut();
-                    style.spacing.interact_size.y = px(34.0);
+                    style.spacing.interact_size.y = px(26.0);
                     style.spacing.button_padding = egui::vec2(px(12.0), px(5.0));
                     style.visuals.widgets.inactive.weak_bg_fill = theme::translucent(255, 255, 255, 14);
                     style.visuals.widgets.inactive.bg_fill = theme::translucent(255, 255, 255, 14);
@@ -3147,8 +3147,8 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(8.0));
     rounded_divider(ui, palette);
     ui.add_space(px(8.0));
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
+    ui.horizontal_wrapped(|ui| {
+        ui.add_space(px(2.0));
         let has_lyrics = track
             .lyrics
             .as_deref()
@@ -4296,15 +4296,28 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .size(px(11.0))
                         .color(palette.text.gamma_multiply(0.7)),
                 );
-                // У трека может быть свой набор полос: пусть это будет видно.
-                if let Some(id) = app.playing {
-                    if let Some(preset) = app.track_eq_name(id) {
-                        ui.label(
-                            egui::RichText::new(format!("эквалайзер: {preset}"))
-                                .size(px(10.0))
-                                .color(palette.text.gamma_multiply(0.85)),
-                        );
+                // У трека может быть свой набор полос, а может работать общий —
+                // в обоих случаях пишем, какой эквалайзер сейчас звучит.
+                let eq_label = {
+                    let own = app.playing.and_then(|id| app.track_eq_name(id));
+                    match own {
+                        Some(preset) => Some(preset),
+                        None if app.config.eq.enabled => Some(
+                            crate::eq::PRESETS
+                                .iter()
+                                .find(|preset| preset.bands == app.config.eq.bands)
+                                .map(|preset| preset.name.to_string())
+                                .unwrap_or_else(|| "Свои".to_string()),
+                        ),
+                        None => None,
                     }
+                };
+                if let Some(preset) = eq_label {
+                    ui.label(
+                        egui::RichText::new(format!("эквалайзер: {preset}"))
+                            .size(px(10.0))
+                            .color(palette.text.gamma_multiply(0.85)),
+                    );
                 }
             });
         });
