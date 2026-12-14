@@ -18,8 +18,10 @@ use crate::keys::{Chord, Watcher};
 use crate::system::{NowPlaying, SysEvent, System};
 use crate::theme::{self, Settings};
 
+/// Версия для журнала и настроек: в заголовке окна её не показываем.
 pub const VERSION: &str = "0.1-1.2R";
-pub const TITLE: &str = "Musicol v0.1-1.2R";
+/// Имя в заголовке окна и в трее — просто Musicol.
+pub const TITLE: &str = "Musicol";
 
 /// Всё, что Musicol помнит между запусками.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -868,7 +870,7 @@ impl App {
         crate::theme::apply_text_styles(&cc.egui_ctx);
         crate::icons::preload(&cc.egui_ctx);
         log_line(&format!(
-            "запуск {TITLE}, данных в {}",
+            "запуск {TITLE} {VERSION}, данных в {}",
             data_dir().display()
         ));
 

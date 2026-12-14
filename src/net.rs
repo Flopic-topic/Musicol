@@ -213,7 +213,7 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
         return Vec::new();
     };
     let search = format!("ytsearch{}:{} {}", limit, query.artist, query.title);
-    let output = hidden(&ytdlp)
+    let output = ytdlp_command(&ytdlp)
         .args([
             "--encoding",
             "utf-8",
@@ -341,14 +341,73 @@ pub struct LyricsCandidate {
     pub synced: bool,
 }
 
+/// Системный прокси из реестра Windows. Так работает режим «Системный прокси»
+/// у VPN-клиентов: приложение и его дочерние процессы ходят через тот же туннель,
+/// что и браузер, без списка программ.
+pub fn system_proxy() -> Option<String> {
+    static PROXY: OnceLock<Option<String>> = OnceLock::new();
+    PROXY
+        .get_or_init(|| {
+            let enabled = hidden(std::path::Path::new("reg"))
+                .args([
+                    "query",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                    "/v",
+                    "ProxyEnable",
+                ])
+                .output()
+                .ok()
+                .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+                .unwrap_or_default();
+            if !enabled.contains("0x1") {
+                return None;
+            }
+            let server = hidden(std::path::Path::new("reg"))
+                .args([
+                    "query",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                    "/v",
+                    "ProxyServer",
+                ])
+                .output()
+                .ok()
+                .map(|output| String::from_utf8_lossy(&output.stdout).to_string())?;
+            let value = server
+                .split("REG_SZ")
+                .nth(1)?
+                .trim()
+                .lines()
+                .next()?
+                .trim()
+                .to_string();
+            if value.is_empty() {
+                return None;
+            }
+            // «host:port» без схемы и «http=host:port;https=…» — берём первое.
+            let plain = value
+                .split(';')
+                .next()
+                .unwrap_or(&value)
+                .split('=')
+                .next_back()
+                .unwrap_or(&value)
+                .trim()
+                .to_string();
+            Some(format!("http://{plain}"))
+        })
+        .clone()
+}
+
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
+        let mut builder = ureq::Agent::config_builder()
             .user_agent(FORMAT_AGENT)
-            .timeout_global(Some(REQUEST_TIMEOUT))
-            .build()
-            .new_agent()
+            .timeout_global(Some(REQUEST_TIMEOUT));
+        if let Some(proxy) = system_proxy().and_then(|value| ureq::Proxy::new(&value).ok()) {
+            builder = builder.proxy(Some(proxy));
+        }
+        builder.build().new_agent()
     })
 }
 
@@ -401,11 +460,13 @@ pub fn download_bytes(url: &str) -> Option<Vec<u8>> {
 pub fn file_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
-        ureq::Agent::config_builder()
+        let mut builder = ureq::Agent::config_builder()
             .user_agent(BROWSER_AGENT)
-            .timeout_global(Some(Duration::from_secs(600)))
-            .build()
-            .new_agent()
+            .timeout_global(Some(Duration::from_secs(600)));
+        if let Some(proxy) = system_proxy().and_then(|value| ureq::Proxy::new(&value).ok()) {
+            builder = builder.proxy(Some(proxy));
+        }
+        builder.build().new_agent()
     })
 }
 
@@ -1888,6 +1949,21 @@ pub fn is_link(target: &str) -> bool {
 }
 
 
+/// Команда yt-dlp: скрытое окно и системный прокси, если он включён.
+fn ytdlp_command(program: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    if let Some(proxy) = system_proxy() {
+        command.args(["--proxy", &proxy]);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 fn hidden(program: &std::path::Path) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     #[cfg(windows)]
@@ -2262,7 +2338,7 @@ pub fn media_info_json(json: &Value) -> Option<MediaInfo> {
 /// Сведения о ролике через yt-dlp: название, канал и адрес превью.
 pub fn media_info(source: &str) -> Option<MediaInfo> {
     let ytdlp = ensure_ytdlp().ok()?;
-    let output = hidden(&ytdlp)
+    let output = ytdlp_command(&ytdlp)
         .args([
             "--encoding",
             "utf-8",
@@ -2556,7 +2632,7 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     let Ok(ytdlp) = ensure_ytdlp() else {
         return Vec::new();
     };
-    let output = hidden(&ytdlp)
+    let output = ytdlp_command(&ytdlp)
         .args([
             "--dump-single-json",
             "--flat-playlist",
@@ -2702,7 +2778,7 @@ pub fn search_platform_result(
     }
     let ytdlp = ensure_ytdlp()?;
     let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
-    let output = hidden(&ytdlp)
+    let output = ytdlp_command(&ytdlp)
         .args([
             "--dump-single-json",
             "--flat-playlist",
@@ -2850,7 +2926,7 @@ pub fn download_audio(
     args.push(source.clone());
 
     DOWNLOAD_PROGRESS.store(0, std::sync::atomic::Ordering::SeqCst);
-    let mut child = hidden(&ytdlp)
+    let mut child = ytdlp_command(&ytdlp)
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -2960,6 +3036,7 @@ mod tests {
             lyrics: None,
         }
     }
+
 
 
 
