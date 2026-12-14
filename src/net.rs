@@ -450,10 +450,18 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
     let mut running = 0;
 
     let yandex_token = crate::cookies::load_token("yandex");
-    // YouTube спрашиваем один раз, не для каждого варианта запроса.
-    let mut youtube_started = false;
-    let youtube_query = query.clone();
-    for variant in query_variants(query).into_iter().take(2) {
+    // Площадки любят другую азбуку: к вариантам добавляем латиницу и кириллицу.
+    let mut variants = query_variants(query);
+    for extra in [
+        crate::names::to_latin(&query.text()),
+        crate::names::to_cyrillic(&query.text()),
+    ] {
+        if !extra.trim().is_empty() && !variants.contains(&extra) {
+            variants.push(extra);
+        }
+    }
+    variants.truncate(3);
+    for variant in variants {
         if sources.itunes {
             let sender = sender.clone();
             let variant = variant.clone();
@@ -478,11 +486,12 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             spawn(&sender, "Яндекс", move || yandex_covers(&variant, &token, limit));
             running += 1;
         }
-        if !youtube_started {
-            youtube_started = true;
+        {
             let sender = sender.clone();
-            let variant = youtube_query.clone();
-            spawn(&sender, "YouTube", move || youtube_covers(&variant, limit));
+            let text = variant.clone();
+            spawn(&sender, "YouTube", move || {
+                youtube_covers(&Query::new(&text, ""), limit)
+            });
             running += 1;
         }
     }
@@ -1724,6 +1733,11 @@ pub fn ffmpeg_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("musicol-ffmpeg"))
 }
 
+/// Готов ли ffmpeg: свой скачанный или системный.
+pub fn ffmpeg_ready() -> bool {
+    ffmpeg_available()
+}
+
 /// Чем пользуемся: своим ffmpeg, если он уже скачан, иначе тем, что в системе.
 pub fn ffmpeg_program() -> std::path::PathBuf {
     let own = ffmpeg_dir().join("ffmpeg.exe");
@@ -2700,6 +2714,40 @@ mod tests {
 
 
 
+
+
+    #[test]
+    #[ignore]
+    fn live_covers_for_user_tracks() {
+        let db = match crate::db::Db::open(&crate::app::db_path()) {
+            Ok(db) => db,
+            Err(error) => {
+                println!("база не открылась: {error}");
+                return;
+            }
+        };
+        let tracks: Vec<_> = db
+            .tracks()
+            .into_iter()
+            .filter(|track| !track.has_art)
+            .take(10)
+            .collect();
+        let sources = Sources {
+            itunes: true,
+            deezer: true,
+            musicbrainz: true,
+        };
+        for track in tracks {
+            let query = make_query(&track);
+            let covers = cover_options(&query, sources, 6);
+            println!(
+                "{} — {}: обложек {}",
+                track.artist_or_unknown(),
+                track.title,
+                covers.len()
+            );
+        }
+    }
 
     #[test]
     #[ignore]

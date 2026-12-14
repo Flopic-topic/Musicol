@@ -27,6 +27,88 @@ pub struct WriteReport {
 
 /// Пишет теги прямо в аудиофайл (ID3v2 для MP3, Vorbis Comments для FLAC/OGG и т.д.).
 pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
+    match write_tags_lofty(path, edit) {
+        Ok(report) => Ok(report),
+        // Файл со странным контейнером lofty не разбирает: тогда теги
+        // ставит ffmpeg, он перекодирует копию потока без потерь.
+        Err(error) => match write_tags_ffmpeg(path, edit) {
+            Ok(report) => Ok(report),
+            Err(fallback) => Err(format!("{error}; ffmpeg: {fallback}")),
+        },
+    }
+}
+
+/// Запасной путь через ffmpeg: перепаковывает поток и вписывает теги.
+fn write_tags_ffmpeg(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
+    if !crate::net::ffmpeg_ready() {
+        return Err("ffmpeg не установлен".to_string());
+    }
+    let stem = path
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "track".to_string());
+    let extension = path
+        .extension()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_else(|| "mp3".to_string());
+    let target = path.with_file_name(format!("{stem}.musicol-tmp.{extension}"));
+    let mut command = std::process::Command::new(crate::net::ffmpeg_program());
+    command.args(["-y", "-i"]).arg(path);
+    let mut cover_path: Option<std::path::PathBuf> = None;
+    if let Some(bytes) = &edit.cover {
+        let cover = path.with_file_name(format!("{stem}.musicol-cover.jpg"));
+        std::fs::write(&cover, bytes).map_err(|error| error.to_string())?;
+        command.arg("-i").arg(&cover);
+        cover_path = Some(cover);
+    }
+    command.args(["-map", "0"]);
+    if cover_path.is_some() {
+        command.args(["-map", "1", "-c:v", "mjpeg", "-disposition:v", "attached_pic"]);
+    }
+    // Цель — mp3, а внутри может лежать что угодно (часто AAC в файле .mp3):
+    // тогда честно перекодируем, иначе контейнер не собрать.
+    if extension.eq_ignore_ascii_case("mp3") {
+        command.args(["-c:a", "libmp3lame", "-q:a", "2"]);
+    } else {
+        command.args(["-c:a", "copy"]);
+    }
+    for (key, value) in [
+        ("title", &edit.title),
+        ("artist", &edit.artist),
+        ("album", &edit.album),
+        ("album_artist", &edit.album_artist),
+        ("date", &edit.year),
+        ("genre", &edit.genre),
+    ] {
+        if let Some(value) = value {
+            command.arg("-metadata").arg(format!("{key}={value}"));
+        }
+    }
+    command.arg(&target);
+    let output = command.output().map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&target);
+        if let Some(cover) = cover_path {
+            let _ = std::fs::remove_file(cover);
+        }
+        let text = String::from_utf8_lossy(&output.stderr);
+        return Err(text
+            .lines()
+            .last()
+            .unwrap_or("ffmpeg не справился")
+            .to_string());
+    }
+    std::fs::rename(&target, path).map_err(|error| error.to_string())?;
+    if let Some(cover) = cover_path {
+        let _ = std::fs::remove_file(cover);
+    }
+    Ok(WriteReport {
+        lyrics_saved: edit.lyrics.is_none(),
+        cover_saved: edit.cover.is_some(),
+    })
+}
+
+fn write_tags_lofty(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
     let mut tagged = lofty::read_from_path(path).map_err(|e| format!("чтение: {e}"))?;
 
     if tagged.primary_tag_mut().is_none() {
@@ -183,6 +265,31 @@ pub fn cover_sidecar(track_path: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    #[ignore]
+    fn write_tags_on_broken_container() {
+        let source = std::path::Path::new(
+            r"C:\Users\Ivan\Music\Musicol\Modern Talking - Cheri, Cheri Lady (Instrumental).mp3",
+        );
+        let dir = crate::model::temp_sub("tests/broken-tag");
+        std::fs::create_dir_all(&dir).ok();
+        let copy = dir.join("broken.mp3");
+        std::fs::copy(source, &copy).expect("копия");
+        println!("лофти: {:?}", lofty::read_from_path(&copy).map(|_| "ок"));
+        let edit = crate::tags::TagEdit {
+            title: Some("Зашей".to_string()),
+            artist: Some("GONE.Fludd, IROH".to_string()),
+            ..Default::default()
+        };
+        let result = crate::tags::write_tags(&copy, &edit);
+        println!("запись: {result:?}");
+        match crate::library::read_meta(&copy) {
+            Some(meta) => println!("после: {} — {}", meta.artist, meta.title),
+            None => println!("после: не читается"),
+        }
+    }
 
     #[test]
     #[ignore = "одноразовая проверка на реальном mp3"]

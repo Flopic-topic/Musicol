@@ -139,6 +139,22 @@ pub fn clean_artist(value: &str) -> String {
     text.trim_matches(|c: char| c.is_whitespace() || c == ',').to_string()
 }
 
+/// Убирает адреса сайтов из названия: «Чумачечая весна (pesni.fm)» → «Чумачечая весна».
+pub fn strip_sites(title: &str) -> String {
+    let mut kept: Vec<String> = Vec::new();
+    for token in title.split_whitespace() {
+        if looks_like_site(token) {
+            continue;
+        }
+        kept.push(token.to_string());
+    }
+    let cleaned = kept.join(" ");
+    cleaned
+        .trim()
+        .trim_matches(|c: char| c == '-' || c == '—' || c == ':' || c == ',' || c.is_whitespace())
+        .to_string()
+}
+
 /// Убирает из названия исполнителя, если он приписан в конце («RRage Bite Sopka MellSher»).
 pub fn strip_trailing_artist(title: &str, artist: &str) -> String {
     let lower_title = title.to_lowercase();
@@ -446,7 +462,12 @@ fn split_at_separator(text: &str) -> Option<(String, String)> {
 
 /// Похоже ли содержимое скобок на адрес сайта: «SkySound.cc», «hitmo.net», «www.x.ru».
 pub fn looks_like_site(inner: &str) -> bool {
-    let lower = inner.trim().to_lowercase();
+    // Скобки и точки по краям — обычное дело: «(pesni.fm)».
+    let trimmed = inner
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    let lower = trimmed;
     if lower.contains("www.") || lower.contains("http") {
         return true;
     }
@@ -456,7 +477,9 @@ pub fn looks_like_site(inner: &str) -> bool {
     let tail = &lower[dot + 1..];
     matches!(
         tail,
-        "cc" | "net" | "com" | "ru" | "me" | "io" | "org" | "biz" | "info" | "site"
+        "cc" | "net" | "com" | "ru" | "me" | "io" | "org" | "biz" | "info" | "site" | "fm"
+            | "tv" | "su" | "by" | "kz" | "am" | "ws" | "top" | "xyz" | "club" | "online"
+            | "pro" | "pw" | "site" | "fun" | "life" | "space"
     ) && !lower[..dot].contains(' ')
 }
 

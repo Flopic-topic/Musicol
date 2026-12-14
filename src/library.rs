@@ -264,6 +264,7 @@ pub fn tidy_fields(meta: &mut TrackMeta) {
     }
     meta.artist = crate::names::clean_artist(&meta.artist);
     meta.title = crate::names::strip_trailing_artist(&meta.title, &meta.artist);
+    meta.title = crate::names::strip_sites(&meta.title);
 }
 
 fn gain(tag: &lofty::tag::Tag, key: ItemKey) -> Option<f32> {
