@@ -895,7 +895,7 @@ fn track_row(
             .rect_filled(card, px(theme::corner(16.0)), palette.accent.gamma_multiply(0.16));
         ui.painter().rect_stroke(
             card,
-            px(16.0),
+            px(theme::corner(16.0)),
             egui::Stroke::new(1.0, palette.accent.gamma_multiply(0.5)),
             egui::StrokeKind::Inside,
         );
@@ -903,7 +903,7 @@ fn track_row(
         let base = 0.06 + 0.12 * hover;
         ui.painter().rect_filled(
             card,
-            px(16.0),
+            px(theme::corner(16.0)),
             theme::translucent(255, 255, 255, (base * 255.0) as u8),
         );
     }
@@ -1586,7 +1586,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         } else if hover > 0.01 {
             nav.painter().rect_filled(
                 rect,
-                px(12.0),
+                px(theme::corner(12.0)),
                 theme::translucent(255, 255, 255, (10.0 * hover) as u8),
             );
         }
@@ -3031,8 +3031,12 @@ fn pill_button(ui: &mut Ui, text: &str, active: bool, palette: &Palette) -> Resp
     };
     ui.painter()
         .rect_filled(rect, px(theme::corner(13.0)), fill);
-    ui.painter()
-        .rect_stroke(rect, px(13.0), stroke, egui::StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        px(theme::corner(13.0)),
+        stroke,
+        egui::StrokeKind::Inside,
+    );
     ui.painter().galley(
         rect.center() - galley.size() / 2.0,
         galley,
