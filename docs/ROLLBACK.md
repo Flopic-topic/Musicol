@@ -13,7 +13,7 @@
 | Библиотека | `%APPDATA%\Musicol\library.db` |
 | Лог | `%APPDATA%\Musicol\musicol.log` |
 | Паника | `%APPDATA%\Musicol\crash.log` |
-| Сборка плеера | `C:\Users\Ivan\Desktop\Musicol\Musicol-v0.1r-1.1-Windows10.exe` (файл с этим именем всегда содержит свежую сборку) |
+| Сборка плеера | `C:\Users\Ivan\Desktop\Musicol\Musicol-v0.1-1.2R-Windows10.exe` (файл с этим именем всегда содержит свежую сборку) |
 
 ## Вернуть настройки после сброса
 
