@@ -4418,11 +4418,16 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 216, 26, |ui| {
+    panel_card_padded(ui, palette, radius, px(6.0), px(4.0), px(10.0), false, 216, 26, |ui| {
         transport_body(app, ui, palette);
     });
-    // Прослойка между панелью и границей окна: 2 точки фона.
-    ui.add_space(px(2.0));
+    // Прослойка между панелью и границей окна: 2 точки цвета фона,
+    // иначе панель визуально срастается с краем.
+    let bottom_strip = Rect::from_min_size(
+        Pos2::new(ui.max_rect().left(), ui.max_rect().bottom() - px(2.0)),
+        Vec2::new(ui.max_rect().width(), px(2.0)),
+    );
+    ui.painter().rect_filled(bottom_strip, 0.0, palette.bg);
 }
 
 /// Скорость в человеческом виде: «1×», «1.5×».
@@ -4441,7 +4446,10 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let duration = (app.duration_ms as f32 / 1000.0).max(0.1);
     let full = ui.available_width();
     let cover = px(60.0);
-    let text_width = px(196.0);
+    // В узком окне текст короче, а управление — только три кнопки.
+    let compact = full < px(860.0);
+    let text_width = if compact { px(112.0) } else { px(196.0) };
+    let controls_width = if compact { px(146.0) } else { px(190.0) };
 
     // Центр полосы считаем по раскладке нижнего ряда: 12 отступ + время,
     // справа 268 точек под «2:33», скорость и громкость.
@@ -4534,7 +4542,6 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     // Кнопки — над серединой полосы, но не залезая на текст слева и значки
     // справа: при узком окне сдвигаем их в свободный промежуток.
-    let controls_width = px(190.0);
     let left_limit = ui.max_rect().left() + px(10.0) + cover + px(10.0) + text_width + px(10.0);
     let right_limit = ui.max_rect().right() - px(12.0) - px(4.0 * 34.0) - px(10.0);
     let min_center = left_limit + controls_width / 2.0;
@@ -4552,8 +4559,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         let ui = &mut controls_ui;
-        ui.add_space(((ui.available_width() - px(190.0)) * 0.5).max(0.0));
-        if icon_tip(
+        ui.add_space(((ui.available_width() - controls_width + px(14.0)) * 0.5).max(0.0));
+        if !compact
+            && icon_tip(
             ui,
             Glyph::Shuffle,
             px(16.0),
@@ -4603,7 +4611,8 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         } else {
             Glyph::Repeat
         };
-        if icon_tip(
+        if !compact
+            && icon_tip(
             ui,
             repeat_glyph,
             px(15.0),
