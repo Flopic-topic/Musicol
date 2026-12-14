@@ -668,6 +668,15 @@ pub fn accept_candidates(
             if wanted.is_empty() {
                 return false;
             }
+            let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
+                candidate.duration_ms.abs_diff(duration_ms)
+            } else {
+                u64::MAX
+            };
+            // Длительность известна — сверяем её: ролик на 54 секунды не наш трек.
+            if duration_ms > 0 && candidate.duration_ms > 0 {
+                return diff <= 15_000;
+            }
             if title.contains(&wanted) || wanted.contains(&title) {
                 return true;
             }

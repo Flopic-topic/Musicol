@@ -2723,6 +2723,15 @@ fn section_system(
                     let log = crate::app::data_dir().join("actions.log");
                     let _ = std::process::Command::new("notepad").arg(&log).spawn();
                 }
+                if ui
+                    .button("Очистить журнал")
+                    .on_hover_text("стереть записи журнала действий")
+                    .clicked()
+                {
+                    let log = crate::app::data_dir().join("actions.log");
+                    let _ = std::fs::write(&log, "");
+                    app.status = "журнал действий очищен".to_string();
+                }
                 if ui.button("Показать дубликаты").clicked() {
                     app.show_duplicates = true;
                 }
