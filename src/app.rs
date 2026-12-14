@@ -1982,7 +1982,17 @@ impl App {
             );
         }
         // YouTube выручает там, где площадки молчат: канал, название и длина ролика.
-        spawn("youtube", query, Box::new(|q| crate::net::youtube_tracks(q, 8)));
+        spawn(
+            "youtube",
+            query.clone(),
+            Box::new(|q| crate::net::youtube_tracks(q, 15)),
+        );
+        // SoundCloud даёт редкие русские треки, если сеть до него доходит.
+        spawn(
+            "soundcloud",
+            query,
+            Box::new(|q| crate::net::soundcloud_tracks(q, 8)),
+        );
         pending
     }
 

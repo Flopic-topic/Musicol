@@ -289,6 +289,77 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     found
 }
 
+/// Поиск на SoundCloud через yt-dlp. Работает, когда сеть до SoundCloud
+/// доходит (в РФ он блокируется, поэтому результат бывает пустым).
+pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
+    if query.text().trim().is_empty() {
+        return Vec::new();
+    }
+    let Ok(ytdlp) = ensure_ytdlp() else {
+        return Vec::new();
+    };
+    let search = format!("scsearch{}:{}", limit, query.text());
+    let output = ytdlp_command(&ytdlp)
+        .args([
+            "--encoding",
+            "utf-8",
+            "--flat-playlist",
+            "--no-warnings",
+            "--no-playlist",
+            "--socket-timeout",
+            "12",
+            "--print",
+            "%(title)s	%(uploader)s	%(duration)s	%(webpage_url)s",
+            &search,
+        ])
+        .output()
+        .ok();
+    let Some(output) = output else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        crate::app::log_line("поиск SoundCloud: сеть не пустила");
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut found = Vec::new();
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        let Some(raw_title) = parts.next() else {
+            continue;
+        };
+        let uploader = parts.next().unwrap_or_default();
+        let seconds = parts
+            .next()
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(0.0);
+        let url = parts.next().unwrap_or_default();
+        if url.is_empty() {
+            continue;
+        }
+        let title = crate::names::clean_text(raw_title);
+        if title.is_empty() {
+            continue;
+        }
+        let parsed = crate::names::parse(&title);
+        let (artist, title) = if !parsed.artist.trim().is_empty() {
+            (parsed.artist, parsed.title)
+        } else {
+            (crate::names::clean_artist(uploader), title)
+        };
+        found.push(TrackCandidate {
+            source: "SoundCloud".to_string(),
+            artist,
+            title,
+            album: String::new(),
+            year: String::new(),
+            duration_ms: (seconds * 1000.0) as u64,
+            url: url.to_string(),
+        });
+    }
+    found
+}
+
 /// Превью роликов YouTube в роли обложек: у редких треков других картинок нет.
 pub fn youtube_covers(query: &Query, limit: usize) -> Vec<CoverCandidate> {
     youtube_tracks(query, limit)
@@ -3041,6 +3112,7 @@ mod tests {
             lyrics: None,
         }
     }
+
 
 
 
