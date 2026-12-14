@@ -3518,13 +3518,41 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut apply_lyrics = None;
     let mut apply_track = None;
 
-    egui::Window::new("Найти трек")
+    // Размер окна меняется кнопкой: у egui тянется только угол за заголовком,
+    // и это не всегда попадается под курсор.
+    let mut window = egui::Window::new("Найти трек")
         .open(&mut open)
-        .resizable(true)
         .collapsible(true)
-        .default_size(Vec2::new(px(900.0), px(560.0)))
-        .min_size(Vec2::new(px(520.0), px(240.0)))
-        .show(ui.ctx(), |ui| {
+        .resizable(!app.search_expanded);
+    window = if app.search_expanded {
+        let screen = ui.available_rect_before_wrap().size();
+        window
+            .fixed_size(Vec2::new(screen.x * 0.94, screen.y * 0.9))
+            .current_pos(Pos2::new(screen.x * 0.03, screen.y * 0.05))
+    } else {
+        window
+            .default_size(Vec2::new(px(900.0), px(560.0)))
+            .min_size(Vec2::new(px(520.0), px(240.0)))
+    };
+    window.show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                let label = if app.search_expanded {
+                    "Обычный размер"
+                } else {
+                    "Во весь экран"
+                };
+                if ui.button(label).clicked() {
+                    app.search_expanded = !app.search_expanded;
+                }
+                if let Some(error) = app.meta_error.clone() {
+                    ui.label(
+                        egui::RichText::new(format!("теги не записались: {error}"))
+                            .size(px(11.0))
+                            .color(palette.accent),
+                    );
+                }
+            });
+            ui.add_space(px(4.0));
             let Some(results) = app.found.clone() else {
                 ui.label("ничего не ищу");
                 return;

@@ -535,7 +535,14 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
                 let wanted = crate::names::clean_text(&query.title).to_lowercase();
                 let hits = words.iter().filter(|word| haystack.contains(*word)).count();
                 let exact = !wanted.is_empty() && title.contains(&wanted);
-                if title.is_empty() || exact || hits > 0 {
+                // У роликов с YouTube совпадения по одному слову почти всегда мусор
+                // («chem» → «Chemical Recipe»): просим два слова или полное название.
+                let strong = if candidate.source.contains("YouTube") {
+                    exact || hits >= 2
+                } else {
+                    exact || hits > 0
+                };
+                if title.is_empty() || strong {
                     Some((hits + usize::from(exact) * words.len(), candidate.clone()))
                 } else {
                     None

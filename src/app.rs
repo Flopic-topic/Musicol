@@ -629,8 +629,23 @@ pub fn accept_candidates(
         }
         existing.push(candidate);
     }
+    // Если подходящих не осталось вовсе, показываем хотя бы совпадения по названию:
+    // пустой список хуже, чем слабая догадка.
+    if existing.is_empty() {
+        let wanted = query.title.to_lowercase();
+        weak.retain(|candidate| {
+            let title = candidate.title.to_lowercase();
+            !wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title))
+        });
+        existing.append(&mut weak);
+    }
+    sort_candidates(existing, query, duration_ms);
+}
+
+/// Порядок строк в окне: сначала совпадения по автору и названию, ниже ремиксы.
+pub fn sort_candidates(list: &mut [TrackCandidate], query: &crate::net::Query, duration_ms: u64) {
     let query_is_variant = looks_like_variant(&query.title);
-    existing.sort_by_key(|candidate| {
+    list.sort_by_key(|candidate| {
         let artist_ok = query.artist.trim().is_empty()
             || crate::net::artist_matches(&candidate.artist, &query.artist);
         let title_ok = title_matches_query(&candidate.title, &query.title);
@@ -642,25 +657,6 @@ pub fn accept_candidates(
         };
         (!artist_ok, !title_ok, variant, diff, candidate.title.to_lowercase())
     });
-    // Если подходящих не осталось вовсе, показываем хотя бы совпадения по названию:
-    // пустой список хуже, чем слабая догадка.
-    if existing.is_empty() {
-        let wanted = query.title.to_lowercase();
-        weak.retain(|candidate| {
-            let title = candidate.title.to_lowercase();
-            !wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title))
-        });
-        weak.sort_by_key(|candidate| {
-            let diff = if duration_ms > 0 && candidate.duration_ms > 0 {
-                candidate.duration_ms.abs_diff(duration_ms)
-            } else {
-                u64::MAX
-            };
-            let variant = !query_is_variant && looks_like_variant(&candidate.title);
-            (variant, diff, candidate.title.to_lowercase())
-        });
-        existing.append(&mut weak);
-    }
 }
 
 /// За кем сохраняются эквалайзер и скорость.
@@ -755,6 +751,10 @@ pub struct App {
     pub found: Option<SearchResults>,
     /// Что записали в теги: чтобы список обновился, не дожидаясь сканирования.
     pending_meta: Option<(i64, String, String, String)>,
+    /// Окно «Найти трек» развёрнуто на весь экран.
+    pub search_expanded: bool,
+    /// Последняя ошибка записи тегов: её видно в окне.
+    pub meta_error: Option<String>,
     net_sender: std::sync::mpsc::Sender<NetEvent>,
     net_receiver: std::sync::mpsc::Receiver<NetEvent>,
     pub playlist_rename: Option<(i64, String)>,
@@ -915,6 +915,8 @@ impl App {
             show_search: false,
             found: None,
             pending_meta: None,
+            search_expanded: false,
+            meta_error: None,
             net_sender,
             net_receiver,
             playlist_rename: None,
@@ -1816,6 +1818,7 @@ impl App {
             self.status = "у трека нет названия — искать нечего".to_string();
             return;
         }
+        self.meta_error = None;
         self.found = Some(SearchResults {
             track_id: track.id,
             ..SearchResults::default()
@@ -1940,6 +1943,10 @@ impl App {
             ..Default::default()
         };
         self.status = format!("пишу теги из {}", candidate.source);
+        log_line(&format!(
+            "теги трека {id}: пишу «{}» — «{}»",
+            candidate.artist, candidate.title
+        ));
         self.pending_meta = Some((
             id,
             candidate.artist.clone(),
@@ -2535,6 +2542,14 @@ impl App {
                             }
                             search.pending = search.pending.saturating_sub(1);
                             search.tracks_done = search.pending == 0;
+                            // Порядок строк меняем только когда все ответили: иначе
+                            // под курсором оказывался другой вариант и в теги уходило
+                            // чужое название.
+                            if search.tracks_done {
+                                if let Some(query) = query.as_ref() {
+                                    sort_candidates(&mut search.tracks, query, duration);
+                                }
+                            }
                             // Ничего не нашлось — пробуем другой запрос:
                             // сначала написание цифрами («5opka» вместо «Sopka»),
                             // потом только название, без исполнителя.
@@ -2653,6 +2668,7 @@ impl App {
                     Err(error) => {
                         log_line(&format!("теги трека {id}: {error}"));
                         self.status = format!("теги не записались: {error}");
+                        self.meta_error = Some(error);
                     }
                 },
                 NetEvent::Connected(engine, result) => match result {
