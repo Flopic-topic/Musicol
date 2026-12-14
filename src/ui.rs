@@ -44,11 +44,12 @@ pub(crate) enum Glyph {
     Close,
     Tray,
     Clip,
+    ChevronDownLine,
 }
 
 impl Glyph {
     /// Все значки: по этому списку они загружаются при старте.
-    pub(crate) const ALL: [Glyph; 29] = [
+    pub(crate) const ALL: [Glyph; 30] = [
         Glyph::Play,
         Glyph::Pause,
         Glyph::Prev,
@@ -78,6 +79,7 @@ impl Glyph {
         Glyph::Close,
         Glyph::Tray,
         Glyph::Clip,
+        Glyph::ChevronDownLine,
     ];
 }
 
@@ -508,6 +510,18 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .clicked()
             {
                 app.scan_library();
+            }
+            if icon_tip(
+                ui,
+                Glyph::ChevronDownLine,
+                px(19.0),
+                false,
+                palette,
+                "Свернуть в трей",
+            )
+            .clicked()
+            {
+                app.hide_to_tray();
             }
             // Пустое место между поиском и правыми кнопками: скачивание встаёт
             // вплотную к полю поиска.
@@ -4401,6 +4415,15 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     });
 }
 
+/// Скорость в человеческом виде: «1×», «1.5×».
+fn format_speed(value: f32) -> String {
+    if (value - value.round()).abs() < 0.01 {
+        format!("{}×", value.round() as i32)
+    } else {
+        format!("{value:.1}×")
+    }
+}
+
 fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let palette = *palette;
     let item = app.queue.current().cloned();
@@ -4566,6 +4589,28 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .size(px(10.5))
                             .color(palette.text.gamma_multiply(0.75)),
                     );
+                    // Скорость: 0.5×, 1×, 1.5×, 2× — сразу справа от времени.
+                    ui.add_space(px(8.0));
+                    let current = app.config.playback_speed;
+                    egui::ComboBox::from_id_salt("playback-speed")
+                        .width(px(58.0))
+                        .selected_text(
+                            egui::RichText::new(format_speed(current))
+                                .size(px(10.5))
+                                .color(palette.text),
+                        )
+                        .show_ui(ui, |ui| {
+                            for value in [0.5f32, 1.0, 1.5, 2.0] {
+                                let label = format_speed(value);
+                                if ui
+                                    .selectable_label((current - value).abs() < 0.01, label)
+                                    .clicked()
+                                    && (current - value).abs() > 0.01
+                                {
+                                    app.set_playback_speed(value);
+                                }
+                            }
+                        });
                 });
             },
         );
@@ -4763,7 +4808,12 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
                 );
             }
         }
-        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close | Glyph::Tray | Glyph::Clip => {
+        Glyph::ArrowUp
+        | Glyph::ArrowDown
+        | Glyph::Close
+        | Glyph::Tray
+        | Glyph::Clip
+        | Glyph::ChevronDownLine => {
             // Эти три всегда приходят картинками из assets/icons; сюда попадать не должны.
             let len = half * 0.9;
             painter.line_segment(

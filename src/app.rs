@@ -466,8 +466,13 @@ pub fn normalize_title(value: &str) -> String {
 /// Пишет строку в журнал действий: этим пользуются и сетевые потоки.
 pub fn log_action(what: &str) {
     let path = data_dir().join("actions.log");
-    let line = format!("{} {what}
-", now_text());
+    // Больше двух мегабайт не держим: журнал нужен для свежих событий.
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() > 2 * 1024 * 1024 {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let line = format!("{} {what}\n", now_text());
     let _ = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1809,6 +1814,13 @@ impl App {
     }
 
     /// Отдельный журнал действий: по нему видно, что именно нажали и что записали.
+    /// Меняет скорость воспроизведения и сразу применяет её к звуку.
+    pub fn set_playback_speed(&mut self, speed: f32) {
+        self.config.playback_speed = speed.clamp(0.25, 4.0);
+        self.mark_dirty();
+        self.restart_throttled();
+    }
+
     /// Прячет окно в трей по кнопке — то же, что крестик при включённой настройке.
     pub fn hide_to_tray(&mut self) {
         self.hide_requested = true;
