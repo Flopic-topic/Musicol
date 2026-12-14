@@ -2547,10 +2547,32 @@ impl App {
             self.download_status = "вставьте ссылку или название".to_string();
             return;
         }
-        if self.downloading {
+        // Очередь: можно вставлять следующую ссылку, не дожидаясь загрузки.
+        if self.downloading || self.download_current.is_some() {
+            let same_current = self
+                .download_current
+                .as_deref()
+                .map(|current| current.eq_ignore_ascii_case(&target))
+                .unwrap_or(false);
+            let in_queue = self
+                .download_queue
+                .iter()
+                .any(|queued| queued.eq_ignore_ascii_case(&target));
+            if same_current || in_queue {
+                self.download_status = format!("уже в очереди: {target}");
+                return;
+            }
+            self.download_queue.push_back(target.clone());
+            self.download_target.clear();
+            self.download_status =
+                format!("в очереди: {target} (ждёт {})", self.download_queue.len());
             return;
         }
-        self.begin_download(target);
+        self.begin_download(target.clone());
+        if self.download_target.trim() == target {
+            // Поле свободно для следующей ссылки, текущая уже качается.
+            self.download_target.clear();
+        }
     }
 
     fn poll_net(&mut self, ctx: &egui::Context) {
@@ -2872,6 +2894,26 @@ impl App {
                 }
                 NetEvent::Downloaded(result) => match result {
                     Ok(path) => {
+                        // Тот же трек уже может лежать в библиотеке.
+                        if let Some(meta) = crate::library::read_meta(&path) {
+                            let duration = meta.duration_ms;
+                            let duplicate = self.tracks.iter().find(|track| {
+                                track.path != path
+                                    && crate::app::normalize_title(&track.title)
+                                        == crate::app::normalize_title(&meta.title)
+                                    && track.duration_ms.abs_diff(duration) <= 2_000
+                            });
+                            if let Some(track) = duplicate {
+                                self.download_note = format!(
+                                    "похоже, этот трек уже есть: {}",
+                                    track.path_display()
+                                );
+                                log_line(&format!(
+                                    "скачивание: {path:?} похож на {}",
+                                    track.path.display()
+                                ));
+                            }
+                        }
                         let name = path
                             .file_name()
                             .map(|value| value.to_string_lossy().to_string())

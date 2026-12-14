@@ -3919,14 +3919,24 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
                 let busy = app.downloading || app.download_searching;
+                // Ссылку не ищем: её сразу качаем. Иначе поиск уходил в YouTube
+                // с текстом ссылки и приносил случайный ролик.
+                let link = crate::net::is_link(app.download_target.trim());
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Найти"))
+                    .add_enabled(!busy && !link, egui::Button::new("Найти"))
+                    .on_disabled_hover_text("это ссылка — нажмите «Скачать»")
                     .clicked()
                 {
                     search = true;
                 }
+                let download_label = if link { "Скачать" } else { "Скачать по ссылке" };
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Скачать по ссылке"))
+                    .add_enabled(!busy, egui::Button::new(download_label))
+                    .on_hover_text(if app.downloading {
+                        "поставит ссылку в очередь"
+                    } else {
+                        "скачает эту ссылку или лучший вариант по названию"
+                    })
                     .clicked()
                 {
                     start = true;
