@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [430.0, 176.0];
+pub const SIZE: [f32; 2] = [380.0, 210.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -56,6 +56,24 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             if icon_button(ui, Glyph::Expand, px(13.0), false, palette).clicked() {
                 expand(app);
+            }
+            // «Закрепить»: мини-плеер остаётся поверх других окон.
+            if icon_button(
+                ui,
+                Glyph::Clip,
+                px(13.0),
+                app.config.settings.mini_on_top,
+                palette,
+            )
+            .on_hover_text(if app.config.settings.mini_on_top {
+                "не держать поверх окон"
+            } else {
+                "держать поверх окон"
+            })
+            .clicked()
+            {
+                app.config.settings.mini_on_top = !app.config.settings.mini_on_top;
+                app.mark_dirty();
             }
         });
     });
@@ -123,31 +141,25 @@ fn progress(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    // Только предыдущий, пауза/играть и следующий: остальное живёт в обычном окне.
     ui.horizontal(|ui| {
-        ui.add_space(px(12.0));
+        let full = ui.available_width();
+        let button = px(34.0);
+        let controls = button * 3.0;
+        ui.add_space(((full - controls) / 2.0).max(0.0));
         if icon_button(ui, Glyph::Prev, px(15.0), false, palette).clicked() {
             app.prev_track();
         }
         let playing = app.is_playing();
         let glyph = if playing { Glyph::Pause } else { Glyph::Play };
-        if icon_button(ui, glyph, px(19.0), playing, palette).clicked() {
+        if icon_button(ui, glyph, px(19.0), playing, palette)
+            .on_hover_text("играть / пауза")
+            .clicked()
+        {
             app.toggle_pause();
         }
         if icon_button(ui, Glyph::Next, px(15.0), false, palette).clicked() {
             app.next_track();
-        }
-        ui.add_space(px(8.0));
-        ui.label(
-            egui::RichText::new("громкость")
-                .size(px(10.0))
-                .color(palette.muted),
-        );
-        let mut volume = app.volume;
-        if ui
-            .add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false))
-            .changed()
-        {
-            app.set_volume(volume);
         }
     });
 }

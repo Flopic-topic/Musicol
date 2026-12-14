@@ -43,11 +43,12 @@ pub(crate) enum Glyph {
     ArrowDown,
     Close,
     Tray,
+    Clip,
 }
 
 impl Glyph {
     /// Все значки: по этому списку они загружаются при старте.
-    pub(crate) const ALL: [Glyph; 28] = [
+    pub(crate) const ALL: [Glyph; 29] = [
         Glyph::Play,
         Glyph::Pause,
         Glyph::Prev,
@@ -76,6 +77,7 @@ impl Glyph {
         Glyph::ArrowDown,
         Glyph::Close,
         Glyph::Tray,
+        Glyph::Clip,
     ];
 }
 
@@ -549,21 +551,6 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .size(px(11.0))
                         .color(palette.text),
                 );
-            }
-            if !app.status.is_empty() {
-                // Статус показываем, только если он не наезжает на поиск:
-                // ширину берём у текущего места в строке, а не у старого бюджета.
-                let room = ui.available_width() - px(16.0);
-                // Статус не показываем, если места мало: иначе он наезжает
-                // на текст в поле поиска.
-                if room > px(280.0) {
-                    let width = (room - px(24.0)).min(px(260.0));
-                    ui.label(
-                        egui::RichText::new(ellipsize(&app.status, width, 11.0))
-                            .size(px(11.0))
-                            .color(palette.muted),
-                    );
-                }
             }
         });
     });
@@ -4715,7 +4702,7 @@ fn draw_glyph(painter: &egui::Painter, center: Pos2, size: f32, glyph: Glyph, co
                 );
             }
         }
-        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close | Glyph::Tray => {
+        Glyph::ArrowUp | Glyph::ArrowDown | Glyph::Close | Glyph::Tray | Glyph::Clip => {
             // Эти три всегда приходят картинками из assets/icons; сюда попадать не должны.
             let len = half * 0.9;
             painter.line_segment(

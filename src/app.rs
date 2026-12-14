@@ -832,6 +832,8 @@ pub struct App {
     names_refreshed: bool,
     /// Надо поставить курсор в поле поиска (Ctrl+F или клик по значку).
     pub focus_search: bool,
+    /// Держим ли окно поверх остальных (мини-плеер с закреплением).
+    on_top_applied: Option<bool>,
     /// Кнопка «свернуть в трей» нажата в этом кадре.
     hide_requested: bool,
     /// Окно «Найти трек» развёрнуто на весь экран.
@@ -1002,6 +1004,7 @@ impl App {
             pending_meta: None,
             names_refreshed: false,
             focus_search: false,
+            on_top_applied: None,
             hide_requested: false,
             search_expanded: false,
             meta_error: None,
@@ -2192,6 +2195,16 @@ impl App {
     /// Подгоняет окно под режим: мини-плеер узкий, обычный — прежнего размера.
     fn apply_mode(&mut self, ctx: &egui::Context) {
         let mini = self.config.mode == "Mini";
+        // «Закрепить» в мини-плеере: окно поверх остальных.
+        let want_top = mini && self.config.settings.mini_on_top;
+        if self.on_top_applied != Some(want_top) {
+            self.on_top_applied = Some(want_top);
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if want_top {
+                egui::WindowLevel::AlwaysOnTop
+            } else {
+                egui::WindowLevel::Normal
+            }));
+        }
         if self.mode_applied == Some(mini) {
             return;
         }

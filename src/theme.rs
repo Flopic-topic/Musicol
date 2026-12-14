@@ -31,6 +31,9 @@ pub struct Settings {
     pub show_play_count: bool,
     /// Обложки в списке треков.
     pub show_covers: bool,
+    /// Мини-плеер держится поверх остальных окон.
+    #[serde(default)]
+    pub mini_on_top: bool,
     /// Компактный список: строки ниже, шрифт мельче.
     pub list_compact: bool,
     pub show_path: bool,
@@ -149,6 +152,7 @@ impl Default for Settings {
             show_eq_button: true,
             show_play_count: true,
             show_covers: true,
+            mini_on_top: false,
             list_compact: false,
             show_path: false,
             gradient_enabled: true,
