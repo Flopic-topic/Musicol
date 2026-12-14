@@ -4421,6 +4421,8 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 216, 26, |ui| {
         transport_body(app, ui, palette);
     });
+    // Прослойка между панелью и границей окна: 2 точки фона.
+    ui.add_space(px(2.0));
 }
 
 /// Скорость в человеческом виде: «1×», «1.5×».
@@ -4530,10 +4532,17 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     });
 
-    // Кнопки — ровно над серединой полосы времени.
+    // Кнопки — над серединой полосы, но не залезая на текст слева и значки
+    // справа: при узком окне сдвигаем их в свободный промежуток.
+    let controls_width = px(190.0);
+    let left_limit = ui.max_rect().left() + px(10.0) + cover + px(10.0) + text_width + px(10.0);
+    let right_limit = ui.max_rect().right() - px(12.0) - px(4.0 * 34.0) - px(10.0);
+    let min_center = left_limit + controls_width / 2.0;
+    let max_center = (right_limit - controls_width / 2.0).max(min_center);
+    let center_x = seek_center_x.clamp(min_center, max_center);
     let centered = Rect::from_center_size(
-        Pos2::new(seek_center_x, row_top + px(30.0)),
-        Vec2::new(px(224.0), px(58.0)),
+        Pos2::new(center_x, row_top + px(30.0)),
+        Vec2::new(controls_width, px(58.0)),
     );
     let _ = left_top;
     {
@@ -4675,6 +4684,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             if let Some(value) = sleek_slider_keyed(ui, px(96.0), app.volume, &palette, px(7.5), "volume") {
                 app.set_volume(value);
             }
+            ui.add_space(px(0.0));
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(px(16.0)), Sense::hover());
             draw_glyph(
                 ui.painter(),
