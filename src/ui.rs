@@ -2379,6 +2379,17 @@ fn section_interface(
             }
             *changed = true;
         }
+        if rounded {
+            ui.add_space(px(10.0));
+            ui.label("Степень, px");
+            let mut degree = settings.radius as f32;
+            let response = ui.add(egui::Slider::new(&mut degree, 2.0..=32.0).show_value(true));
+            if response.drag_stopped() || (response.changed() && !response.dragged()) {
+                settings.radius = degree.round() as u8;
+                settings.panel_radius = degree + 2.0;
+                *changed = true;
+            }
+        }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
