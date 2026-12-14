@@ -200,8 +200,9 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .frame(egui::Frame::NONE)
         .resizable(true)
         .show_separator_line(false)
-        .default_size(px(settings.transport_height.clamp(108.0, 120.0)))
-        .size_range(px(104.0)..=px(200.0))
+        // Содержимое плеера занимает около 130 точек: меньше — и низ обрезался.
+        .default_size(px(settings.transport_height.max(138.0).clamp(138.0, 160.0)))
+        .size_range(px(132.0)..=px(260.0))
         .show(ui, |ui| transport(app, ui, &palette));
     let transport_height = bottom.response.rect.height() / theme::zoom().max(0.1);
     if (transport_height - settings.transport_height).abs() > 1.0 {
@@ -4335,8 +4336,10 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let radius = px(theme::settings().panel_radius + 6.0).max(0.0);
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
-    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 208, 26, |ui| {
-        transport_body(app, ui, palette)
+    panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 216, 26, |ui| {
+        transport_body(app, ui, palette);
+        // Небольшой запас снизу: без него строка громкости упиралась в край.
+        ui.add_space(px(6.0));
     });
 }
 

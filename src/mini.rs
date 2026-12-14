@@ -131,10 +131,18 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
     // Одна строка: «0:05» у левого края, кнопки по центру, «2:33» у правого.
     ui.horizontal(|ui| {
         ui.add_space(px(12.0));
-        ui.label(
-            egui::RichText::new(format_duration(app.position_ms))
-                .size(px(10.0))
-                .color(palette.muted),
+        // Подпись времени выравниваем по центру строки кнопок, иначе она
+        // стоит на пару пикселей выше.
+        ui.allocate_ui_with_layout(
+            Vec2::new(px(32.0), px(34.0)),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    egui::RichText::new(format_duration(app.position_ms))
+                        .size(px(10.0))
+                        .color(palette.muted),
+                );
+            },
         );
         let full = ui.available_width();
         let button = px(40.0);
@@ -156,10 +164,16 @@ fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(12.0));
-            ui.label(
-                egui::RichText::new(format_duration(app.duration_ms))
-                    .size(px(10.0))
-                    .color(palette.muted),
+            ui.allocate_ui_with_layout(
+                Vec2::new(px(32.0), px(34.0)),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.label(
+                        egui::RichText::new(format_duration(app.duration_ms))
+                            .size(px(10.0))
+                            .color(palette.muted),
+                    );
+                },
             );
         });
     });
