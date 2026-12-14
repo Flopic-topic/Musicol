@@ -4415,9 +4415,13 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 fn transport(app: &mut App, ui: &mut Ui, palette: &Palette) {
-    // У панели плеера свои скругления: они не должны зависеть от того,
-    // выключил ли пользователь скругления в настройках.
-    let radius = px(theme::settings().panel_radius.max(16.0));
+    // Скругления панели подчиняются настройке: выключили — углы прямые.
+    let settings = theme::settings();
+    let radius = if settings.radius == 0 && settings.panel_radius <= 0.0 {
+        0.0
+    } else {
+        px(settings.panel_radius.max(16.0))
+    };
     // Плотная подложка: фон окна не просвечивает полосами через панель.
     // Панель плеера достаёт до низа окна: полоски фона под ней больше нет.
     panel_card_padded(ui, palette, radius, px(6.0), px(3.0), px(10.0), false, 150, 30, |ui| {

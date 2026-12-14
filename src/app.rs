@@ -2591,31 +2591,30 @@ impl App {
             self.download_status = "вставьте ссылку или название".to_string();
             return;
         }
-        // Очередь: можно вставлять следующую ссылку, не дожидаясь загрузки.
-        if self.downloading || self.download_current.is_some() {
-            let same_current = self
-                .download_current
-                .as_deref()
-                .map(|current| current.eq_ignore_ascii_case(&target))
-                .unwrap_or(false);
-            let in_queue = self
-                .download_queue
-                .iter()
-                .any(|queued| queued.eq_ignore_ascii_case(&target));
-            if same_current || in_queue {
-                self.download_status = format!("уже в очереди: {target}");
-                return;
-            }
-            self.download_queue.push_back(target.clone());
-            self.download_target.clear();
-            self.download_status =
-                format!("в очереди: {target} (ждёт {})", self.download_queue.len());
+        // Кнопка «Скачать» всегда ставит в очередь: если сейчас ничего не
+        // качается — стартует сразу, иначе ждёт своей очереди.
+        let same_current = self
+            .download_current
+            .as_deref()
+            .map(|current| current.eq_ignore_ascii_case(&target))
+            .unwrap_or(false);
+        let in_queue = self
+            .download_queue
+            .iter()
+            .any(|queued| queued.eq_ignore_ascii_case(&target));
+        if same_current || in_queue {
+            self.download_status = format!("уже в очереди: {target}");
             return;
         }
-        self.begin_download(target.clone());
-        if self.download_target.trim() == target {
-            // Поле свободно для следующей ссылки, текущая уже качается.
-            self.download_target.clear();
+        self.download_queue.push_back(target.clone());
+        self.download_target.clear();
+        if self.downloading {
+            self.download_status = format!(
+                "в очереди: {target} (ждёт {})",
+                self.download_queue.len()
+            );
+        } else {
+            self.next_queued_download();
         }
     }
 

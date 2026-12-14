@@ -364,6 +364,14 @@ pub fn apply_text_styles(ctx: &egui::Context) {
 /// Общий вид приложения: тёмная основа, скругления и полупрозрачные элементы.
 pub fn design_visuals(palette: &Palette) -> egui::Visuals {
     let mut visuals = egui::Visuals::dark();
+    // Выключенные скругления дают прямые углы везде: у окон, меню, кнопок,
+    // списков и полей.
+    let settings = crate::sync::read(state());
+    let rounding = if settings.radius == 0 && settings.panel_radius <= 0.0 {
+        0
+    } else {
+        settings.radius.max(10) as u8
+    };
     visuals.panel_fill = palette.bg;
     visuals.window_fill = palette.card;
     visuals.extreme_bg_color = palette.card;
@@ -372,26 +380,26 @@ pub fn design_visuals(palette: &Palette) -> egui::Visuals {
     visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
     visuals.selection.stroke = egui::Stroke::new(1.0, palette.accent);
     visuals.hyperlink_color = palette.accent;
-    visuals.window_corner_radius = egui::CornerRadius::same(px(16.0) as u8);
+    visuals.window_corner_radius = egui::CornerRadius::same(rounding.saturating_add(4));
     visuals.window_stroke = egui::Stroke::new(1.0, translucent(255, 255, 255, 20));
     visuals.widgets.noninteractive.bg_stroke =
         egui::Stroke::new(1.0, translucent(255, 255, 255, 14));
-    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(rounding);
     visuals.widgets.inactive.weak_bg_fill = translucent(255, 255, 255, 12);
     visuals.widgets.inactive.bg_fill = translucent(255, 255, 255, 12);
     visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, translucent(255, 255, 255, 20));
-    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(rounding);
     visuals.widgets.hovered.weak_bg_fill = translucent(255, 255, 255, 24);
     visuals.widgets.hovered.bg_fill = translucent(255, 255, 255, 24);
     visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, palette.accent.gamma_multiply(0.7));
-    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(rounding);
     visuals.widgets.active.weak_bg_fill = palette.accent.gamma_multiply(0.28);
     visuals.widgets.active.bg_fill = palette.accent.gamma_multiply(0.28);
     visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, palette.accent);
-    visuals.widgets.active.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.active.corner_radius = egui::CornerRadius::same(rounding);
     visuals.widgets.open.weak_bg_fill = translucent(255, 255, 255, 18);
     visuals.widgets.open.bg_fill = translucent(255, 255, 255, 18);
-    visuals.widgets.open.corner_radius = egui::CornerRadius::same(px(12.0) as u8);
+    visuals.widgets.open.corner_radius = egui::CornerRadius::same(rounding);
     // Ползунки и числовые поля: тёмная дорожка, зелёное заполнение, светлый бегунок.
     visuals.extreme_bg_color = translucent(255, 255, 255, 10);
     visuals.widgets.inactive.fg_stroke.color = palette.text;
