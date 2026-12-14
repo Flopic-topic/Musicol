@@ -8,7 +8,7 @@ use crate::theme::{px, Palette};
 use crate::ui::{ellipsize, icon_button, Glyph};
 
 /// Размер окна в режиме мини-плеера.
-pub const SIZE: [f32; 2] = [360.0, 200.0];
+pub const SIZE: [f32; 2] = [360.0, 182.0];
 
 /// Возвращает окно к обычному виду.
 fn expand(app: &mut App) {
@@ -78,10 +78,11 @@ pub fn draw(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     });
 
-    ui.add_space(px(6.0));
+    ui.add_space(px(2.0));
     transport(app, ui, palette);
-    progress(app, ui, palette);
+    // Время над полосой: снизу места нет, полоса идёт последней.
     time(app, ui, palette);
+    progress(app, ui, palette);
 }
 
 fn cover(app: &mut App, ui: &mut Ui, track: &Track, palette: &Palette) {
@@ -108,7 +109,13 @@ fn time(app: &App, ui: &mut Ui, palette: &Palette) {
         format_duration(app.duration_ms)
     );
     ui.horizontal(|ui| {
-        ui.add_space(px(12.0));
+        let width = ui.available_width();
+        let galley = ui.painter().layout_no_wrap(
+            text.clone(),
+            egui::FontId::proportional(px(10.0)),
+            palette.muted,
+        );
+        ui.add_space(((width - galley.size().x) / 2.0).max(px(8.0)));
         ui.label(
             egui::RichText::new(text)
                 .size(px(10.0))
