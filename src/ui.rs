@@ -2906,6 +2906,9 @@ fn sleek_slider(ui: &mut Ui, width: f32, value: f32, palette: &Palette, handle: 
         let filled = Rect::from_min_size(track.min, Vec2::new(track.width() * value, track.height()));
         ui.painter().rect_filled(filled, px(2.0), palette.accent);
     }
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(egui::Id::new("musicol-seek-rect"), rect);
+    });
     let point = Pos2::new(track.left() + track.width() * value, rect.center().y);
     // Кружок ровно цвета оформления, без белой заливки и обводки.
     ui.painter().circle_filled(point, handle, palette.accent);
@@ -4418,18 +4421,18 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     let cover = px(60.0);
     let text_width = px(200.0);
-    let full = ui.available_width();
-    let icons_area = px(4.0 * 34.0 + 8.0);
-    let center = (full - cover - text_width - icons_area - px(34.0)).max(px(180.0));
 
+    // Верхний ряд: обложка с названием слева, значки справа,
+    // управление — по центру всей панели.
     ui.add_space(px(4.0));
+    let row_top = ui.cursor().top();
     ui.horizontal(|ui| {
         ui.add_space(px(10.0));
         transport_cover(app, ui, &item, &palette);
         ui.add_space(px(10.0));
         ui.allocate_ui(Vec2::new(text_width, cover), |ui| {
             ui.vertical(|ui| {
-                ui.add_space(px(6.0));
+                ui.add_space(px(4.0));
                 let title = item
                     .as_ref()
                     .map(|item| item.title.clone())
@@ -4453,8 +4456,6 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .size(px(11.0))
                         .color(palette.text.gamma_multiply(0.7)),
                 );
-                // У трека может быть свой набор полос, а может работать общий —
-                // в обоих случаях пишем, какой эквалайзер сейчас звучит.
                 let eq_label = {
                     let own = app.playing.and_then(|id| app.track_eq_name(id));
                     match own {
@@ -4479,123 +4480,173 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
         });
 
-        // Кнопки ставим ровно по центру всей панели: слева обложка с текстом,
-        // справа значки, а между ними — управление.
-        let left_block = cover + px(20.0) + text_width;
-        let right_block = icons_area + px(12.0);
-        // Центр полосы времени смещён влево от центра панели: справа стоят
-        // время и выбор скорости, слева — только «0:05».
-        let shift = (full / 2.0 - left_block - center / 2.0 - px(78.0)).max(px(0.0));
-        ui.add_space(shift);
-        // Центр: кнопки, а сразу под ними — время по центру.
-        ui.allocate_ui_with_layout(
-            Vec2::new(center, px(88.0)),
-            Layout::top_down(Align::Center),
-            |ui| {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(center, px(54.0)),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.add_space(((ui.available_width() - px(112.0)) * 0.5).max(0.0));
-                        if icon_tip(
-                            ui,
-                            Glyph::Shuffle,
-                            px(16.0),
-                            app.queue.shuffle,
-                            &palette,
-                            "Перемешать",
-                        )
-                        .clicked()
-                        {
-                            app.toggle_shuffle();
-                        }
-                        if icon_tip(
-                            ui,
-                            Glyph::Prev,
-                            px(16.0),
-                            false,
-                            &palette,
-                            "Предыдущий трек (стрелка вверх)",
-                        )
-                        .clicked()
-                        {
-                            app.prev_track();
-                        }
-                        let playing = app.is_playing();
-                        let tip = if playing {
-                            "Пауза (пробел)"
-                        } else {
-                            "Играть (пробел)"
-                        };
-                        if play_button(ui, playing, &palette).on_hover_text(tip).clicked() {
-                            app.toggle_pause();
-                        }
-                        if icon_tip(
-                            ui,
-                            Glyph::Next,
-                            px(16.0),
-                            false,
-                            &palette,
-                            "Следующий трек (стрелка вниз)",
-                        )
-                        .clicked()
-                        {
-                            app.next_track();
-                        }
-                        ui.add_space(px(4.0));
-                        let repeat_glyph = if app.config.repeat == crate::model::RepeatMode::One {
-                            Glyph::RepeatOne
-                        } else {
-                            Glyph::Repeat
-                        };
-                        if icon_tip(
-                            ui,
-                            repeat_glyph,
-                            px(15.0),
-                            app.config.repeat != crate::model::RepeatMode::Off,
-                            &palette,
-                            "Повтор",
-                        )
-                        .clicked()
-                        {
-                            app.cycle_repeat();
-                        }
-                    },
-                );
-                ui.add_space(px(2.0));
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format_duration(app.position_ms))
-                            .size(px(10.5))
-                            .color(palette.text.gamma_multiply(0.75)),
-                    );
-                    let width = (ui.available_width() - px(76.0)).max(px(80.0));
-                    let fraction = if duration > 0.0 {
-                        (position / duration).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    if let Some(value) = sleek_slider(ui, width, fraction, &palette, px(8.0)) {
-                        app.seek((value * duration * 1000.0) as u64);
+        // Правый блок: четыре значка в один ряд.
+        let mut actions: Vec<(Glyph, bool, &str)> = vec![
+            (Glyph::Equalizer, app.show_eq, "Эквалайзер"),
+            (Glyph::Mic, app.karaoke, "Текст песни на весь экран"),
+            (Glyph::Mini, false, "Мини-плеер"),
+            (Glyph::ChevronDownLine, false, "Свернуть в трей"),
+        ];
+        actions.reverse();
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(px(12.0));
+            for (glyph, active, tip) in actions {
+                if !icon_tip(ui, glyph, px(15.0), active, &palette, tip).clicked() {
+                    continue;
+                }
+                match glyph {
+                    Glyph::Equalizer => app.show_eq = !app.show_eq,
+                    Glyph::Mic => app.karaoke = !app.karaoke,
+                    Glyph::Mini => {
+                        app.config.mode = "Mini".to_string();
+                        app.mark_dirty();
                     }
-                    ui.label(
-                        egui::RichText::new(format_duration(app.duration_ms))
-                            .size(px(10.5))
-                            .color(palette.text.gamma_multiply(0.75)),
-                    );
-                    // Скорость: 0.5×, 1×, 1.5×, 2× — сразу справа от времени.
-                    ui.add_space(px(8.0));
-                    let current = app.config.playback_speed;
-                    ui.scope(|ui| {
+                    _ => app.hide_to_tray(),
+                }
+            }
+        });
+    });
+
+    // Управление по центру панели, под ним — полоса времени.
+    let panel = ui.max_rect();
+    let controls = Rect::from_center_size(
+        Pos2::new(panel.center().x, row_top + px(30.0)),
+        Vec2::new(px(230.0), px(58.0)),
+    );
+    {
+        let mut controls_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(controls)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        let ui = &mut controls_ui;
+        {
+            ui.add_space(((ui.available_width() - px(196.0)) * 0.5).max(0.0));
+            if icon_tip(
+                ui,
+                Glyph::Shuffle,
+                px(16.0),
+                app.queue.shuffle,
+                &palette,
+                "Перемешать",
+            )
+            .clicked()
+            {
+                app.toggle_shuffle();
+            }
+            if icon_tip(
+                ui,
+                Glyph::Prev,
+                px(16.0),
+                false,
+                &palette,
+                "Предыдущий трек (стрелка вверх)",
+            )
+            .clicked()
+            {
+                app.prev_track();
+            }
+            let playing = app.is_playing();
+            let tip = if playing {
+                "Пауза (пробел)"
+            } else {
+                "Играть (пробел)"
+            };
+            if play_button(ui, playing, &palette).on_hover_text(tip).clicked() {
+                app.toggle_pause();
+            }
+            if icon_tip(
+                ui,
+                Glyph::Next,
+                px(16.0),
+                false,
+                &palette,
+                "Следующий трек (стрелка вниз)",
+            )
+            .clicked()
+            {
+                app.next_track();
+            }
+            let repeat_glyph = if app.config.repeat == crate::model::RepeatMode::One {
+                Glyph::RepeatOne
+            } else {
+                Glyph::Repeat
+            };
+            if icon_tip(
+                ui,
+                repeat_glyph,
+                px(15.0),
+                app.config.repeat != crate::model::RepeatMode::Off,
+                &palette,
+                "Повтор",
+            )
+            .clicked()
+            {
+                app.cycle_repeat();
+            }
+        }
+        }
+
+    // Нижний ряд: слева время, справа скорость и громкость — полоса строго
+    // по центру панели, поэтому кнопки над ней тоже по центру.
+    ui.add_space(px(2.0));
+    let side = px(300.0);
+    ui.horizontal(|ui| {
+        // Слева столько же места, сколько справа: полоса встаёт по центру,
+        // а подпись времени идёт прямо перед ней.
+        ui.add_space((side - px(56.0)).max(px(8.0)));
+        ui.label(
+            egui::RichText::new(format_duration(app.position_ms))
+                .size(px(10.5))
+                .color(palette.text.gamma_multiply(0.75)),
+        );
+        ui.add_space(px(8.0));
+        let width = (ui.available_width() - side + px(40.0)).max(px(120.0));
+        let fraction = if duration > 0.0 {
+            (position / duration).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if let Some(value) = sleek_slider(ui, width, fraction, &palette, px(8.0)) {
+            app.seek((value * duration * 1000.0) as u64);
+        }
+        ui.allocate_ui_with_layout(
+            Vec2::new(side, px(22.0)),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.add_space(px(12.0));
+                ui.label(
+                    egui::RichText::new(format!("{}%", (app.volume * 100.0).round() as i32))
+                        .size(px(10.5))
+                        .color(palette.text.gamma_multiply(0.75)),
+                );
+                if let Some(value) = sleek_slider(ui, px(104.0), app.volume, &palette, px(7.5)) {
+                    app.set_volume(value);
+                }
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(px(16.0)), Sense::hover());
+                draw_glyph(
+                    ui.painter(),
+                    icon_rect.center(),
+                    px(13.0),
+                    Glyph::Speaker,
+                    palette.text.gamma_multiply(0.75),
+                );
+                let current = app.config.playback_speed;
+                ui.scope(|ui| {
                     let style = ui.style_mut();
                     style.spacing.interact_size.y = px(22.0);
                     style.spacing.button_padding = egui::vec2(px(10.0), px(3.0));
-                    style.visuals.widgets.inactive.weak_bg_fill = theme::translucent(255, 255, 255, 14);
-                    style.visuals.widgets.inactive.bg_fill = theme::translucent(255, 255, 255, 14);
-                    style.visuals.widgets.hovered.weak_bg_fill = theme::translucent(255, 255, 255, 24);
-                    style.visuals.widgets.hovered.bg_fill = theme::translucent(255, 255, 255, 24);
+                    style.visuals.widgets.inactive.weak_bg_fill =
+                        theme::translucent(255, 255, 255, 14);
+                    style.visuals.widgets.inactive.bg_fill =
+                        theme::translucent(255, 255, 255, 14);
+                    style.visuals.widgets.hovered.weak_bg_fill =
+                        theme::translucent(255, 255, 255, 24);
+                    style.visuals.widgets.hovered.bg_fill =
+                        theme::translucent(255, 255, 255, 24);
                     egui::ComboBox::from_id_salt("playback-speed")
-                        .width(px(64.0))
+                        .width(px(62.0))
                         .selected_text(
                             egui::RichText::new(format_speed(current))
                                 .size(px(11.5))
@@ -4613,88 +4664,14 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 }
                             }
                         });
-                    });
                 });
+                ui.label(
+                    egui::RichText::new(format_duration(app.duration_ms))
+                        .size(px(10.5))
+                        .color(palette.text.gamma_multiply(0.75)),
+                );
             },
         );
-
-        // Справа: значки, под ними громкость.
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(px(12.0));
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_tip(
-                            ui,
-                            Glyph::Equalizer,
-                            px(15.0),
-                            app.show_eq,
-                            &palette,
-                            "Эквалайзер",
-                        )
-                        .clicked()
-                        {
-                            app.show_eq = !app.show_eq;
-                        }
-                        if icon_tip(
-                            ui,
-                            Glyph::Mic,
-                            px(15.0),
-                            app.karaoke,
-                            &palette,
-                            "Текст песни на весь экран",
-                        )
-                        .clicked()
-                        {
-                            app.karaoke = !app.karaoke;
-                        }
-                        if icon_tip(ui, Glyph::Mini, px(15.0), false, &palette, "Мини-плеер")
-                            .clicked()
-                        {
-                            app.config.mode = "Mini".to_string();
-                            app.mark_dirty();
-                        }
-                        if icon_tip(
-                            ui,
-                            Glyph::ChevronDownLine,
-                            px(15.0),
-                            false,
-                            &palette,
-                            "Свернуть в трей",
-                        )
-                        .clicked()
-                        {
-                            app.hide_to_tray();
-                        }
-                    });
-                });
-                // Отступ подобран так, чтобы полоса громкости встала вровень
-                // со строкой времени трека слева.
-                ui.add_space(px(26.0));
-                ui.horizontal(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(
-                            egui::RichText::new(format!("{}%", (app.volume * 100.0).round() as i32))
-                                .size(px(10.5))
-                                .color(palette.text.gamma_multiply(0.75)),
-                        );
-                        if let Some(value) = sleek_slider(ui, px(124.0), app.volume, &palette, px(7.5))
-                        {
-                            app.set_volume(value);
-                        }
-                        let (icon_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(px(16.0)), Sense::hover());
-                        draw_glyph(
-                            ui.painter(),
-                            icon_rect.center(),
-                            px(13.0),
-                            Glyph::Speaker,
-                            palette.text.gamma_multiply(0.75),
-                        );
-                    });
-                });
-            });
-        });
     });
 }
 
