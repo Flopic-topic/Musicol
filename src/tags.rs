@@ -289,3 +289,4 @@ mod mime_tests {
         assert!(matches!(detect_mime(b"xxxx"), MimeType::Jpeg));
     }
 }
+

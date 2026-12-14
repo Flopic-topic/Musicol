@@ -983,6 +983,7 @@ impl App {
         app.start_key_watcher();
         app.prefetch_ytdlp();
         app.reload();
+        app.repair_broken_text();
         app.restore_queue();
         app.scan_library();
         app
@@ -990,6 +991,54 @@ impl App {
 
     pub fn plain_path(path: &std::path::Path) -> PathBuf {
         crate::app::plain_path(path)
+    }
+
+    /// Латает в базе строки, которые когда-то сохранились испорченной
+    /// кодировкой: такие видны по знакам замены или латинице вместо кириллицы.
+    /// Значения берутся заново из тегов файла, база правится на месте.
+    pub fn repair_broken_text(&mut self) {
+        let broken: Vec<Track> = self
+            .tracks
+            .iter()
+            .filter(|track| {
+                crate::names::looks_broken(&track.artist)
+                    || crate::names::looks_broken(&track.title)
+                    || crate::names::looks_broken(&track.album)
+            })
+            .cloned()
+            .collect();
+        if broken.is_empty() {
+            return;
+        }
+        let Some(db) = self.db.as_ref() else {
+            return;
+        };
+        let mut fixed = 0usize;
+        for track in broken {
+            let Some(meta) = crate::library::read_meta(&track.path) else {
+                continue;
+            };
+            let pick = |fresh: &str, old: &str| {
+                if fresh.trim().is_empty() || crate::names::looks_broken(fresh) {
+                    old.to_string()
+                } else {
+                    fresh.to_string()
+                }
+            };
+            let artist = pick(&meta.artist, &track.artist);
+            let title = pick(&meta.title, &track.title);
+            let album = pick(&meta.album, &track.album);
+            if artist == track.artist && title == track.title && album == track.album {
+                continue;
+            }
+            db.update_track_fields(track.id, &artist, &title, &album);
+            fixed += 1;
+        }
+        if fixed > 0 {
+            log_line(&format!("кодировка: исправлено названий {fixed}"));
+            self.reload();
+            self.status = format!("починил кодировку в {fixed} треках");
+        }
     }
 
     /// Перечитывает треки из базы и пересобирает группы.

@@ -256,9 +256,7 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let track = app.current_track().cloned();
     let key = track.as_ref().map(|track| crate::art::track_key(track.id));
     if let (Some(track), Some(key)) = (track.as_ref(), key.as_ref()) {
-        if track.has_art {
-            app.art.ensure(key, Some(&track.path));
-        }
+        app.art.ensure(key, Some(&track.path));
     }
 
     let side = px(64.0);
@@ -851,7 +849,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             for index in range {
                 let track = &tracks[index];
                 let key = crate::art::track_key(track.id);
-                if track.has_art && settings.show_covers {
+                if settings.show_covers {
                     art.ensure(&key, Some(&track.path));
                 }
                 let cover = if settings.show_covers { art.get(&key) } else { None };
@@ -1150,23 +1148,6 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
             ui.add_space(px(120.0));
         });
-    // Края текста растворяются в фоне: видно, что список длиннее экрана.
-    let fade = px(56.0);
-    edge_fade(
-        ui.painter(),
-        Rect::from_min_size(area.min, Vec2::new(area.width(), fade)),
-        palette.bg,
-        false,
-    );
-    edge_fade(
-        ui.painter(),
-        Rect::from_min_size(
-            Pos2::new(area.min.x, area.max.y - fade),
-            Vec2::new(area.width(), fade),
-        ),
-        palette.bg,
-        true,
-    );
     app.karaoke_line = current;
     if let Some(position) = seek_to {
         app.seek(position);
@@ -1174,25 +1155,6 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Растворение края: полоса из ступенек прозрачности от фона к тексту.
-fn edge_fade(painter: &egui::Painter, rect: Rect, color: Color32, from_bottom: bool) {
-    let steps = 10;
-    let height = rect.height() / steps as f32;
-    for step in 0..steps {
-        let progress = (step as f32 + 1.0) / steps as f32;
-        // Верхняя полоса плотная сверху, нижняя — снизу.
-        let alpha = if from_bottom { progress } else { 1.0 - progress };
-        let y = rect.top() + height * step as f32;
-        let strip = Rect::from_min_size(
-            Pos2::new(rect.left(), y),
-            Vec2::new(rect.width(), height + 1.0),
-        );
-        painter.rect_filled(
-            strip,
-            0.0,
-            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 235.0) as u8),
-        );
-    }
-}
 
 fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(40.0));
@@ -3088,9 +3050,7 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     };
 
     let key = crate::art::track_key(track.id);
-    if track.has_art {
-        app.art.ensure(&key, Some(&track.path));
-    }
+    app.art.ensure(&key, Some(&track.path));
     let side = (ui.available_width() - px(8.0)).clamp(px(96.0), px(430.0));
     let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), side), Sense::hover());
     let cover_rect = Rect::from_center_size(area.center(), Vec2::splat(side));
@@ -3755,7 +3715,7 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     egui::Window::new("Похожие треки")
         .open(&mut open)
         .resizable(true)
-        .collapsible(false)
+        .collapsible(true)
         .default_size(Vec2::new(px(560.0), px(420.0)))
         .min_size(Vec2::new(px(520.0), px(360.0)))
         .show(ui.ctx(), |ui| {

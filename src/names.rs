@@ -699,3 +699,36 @@ mod probe_tests {
         }
     }
 }
+
+/// Похоже ли, что строку когда-то сохранили испорченной кодировкой:
+/// знаки замены от неудачного UTF-8 или латиница с диакритикой вместо кириллицы.
+pub fn looks_broken(text: &str) -> bool {
+    if text.contains('\u{FFFD}') {
+        return true;
+    }
+    let mut latin_high = 0usize;
+    let mut cyrillic = 0usize;
+    for symbol in text.chars() {
+        let code = symbol as u32;
+        if (0x00C0..=0x00FF).contains(&code) {
+            latin_high += 1;
+        } else if (0x0400..=0x04FF).contains(&code) {
+            cyrillic += 1;
+        }
+    }
+    latin_high >= 3 && cyrillic == 0
+}
+
+#[cfg(test)]
+mod broken_tests {
+    use super::*;
+
+    #[test]
+    fn broken_text_is_recognized() {
+        assert!(looks_broken("1000 \u{FFFD}\u{FFFD}\u{FFFD}"));
+        assert!(looks_broken("æèçíåé"));
+        assert!(!looks_broken("1000 жизней"));
+        assert!(!looks_broken("Bugatti"));
+        assert!(!looks_broken("Café del Mar"));
+    }
+}
