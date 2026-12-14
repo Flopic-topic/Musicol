@@ -1492,13 +1492,13 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Верхние разделы настроек; у «Оформления» и «Системы» есть подстраницы.
-const SETTINGS_TABS: [&str; 5] = ["Оформление", "Плеер", "Интерфейс", "Источники", "Система"];
+const SETTINGS_TABS: [&str; 5] = ["Оформление", "Интерфейс", "Плеер", "Источники", "Система"];
 
 /// Подписи подстраниц; у разделов без подстраниц — одна запись.
 const SETTINGS_PAGES: [&[&str]; 5] = [
-    &["Цвета", "Фон", "Эффекты"],
+    &["Фон", "Эффекты"],
+    &["Цвета", "Шрифты", "Треки", "Панели"],
     &["Звук", "Переходы"],
-    &["Список", "Панели", "Шрифты"],
     &["Сервисы", "Загрузки", "Тексты"],
     &["Общие", "Клавиши", "Аккаунты"],
 ];
@@ -1506,18 +1506,18 @@ const SETTINGS_PAGES: [&[&str]; 5] = [
 /// Слова для поиска в шапке: по ним открывается нужная подстраница.
 const SETTINGS_KEYWORDS: [&[&[&str]]; 5] = [
     &[
-        &["цвет", "акцент", "палитр", "контраст", "стил", "схем"],
         &["фон", "градиент", "размытие", "затемнение", "картин"],
-        &["волн", "эффект", "свечен", "украш", "прозрачн", "скруглен", "масштаб текста"],
+        &["волн", "эффект", "свечен", "украш", "прозрачн", "скруглен"],
+    ],
+    &[
+        &["цвет", "акцент", "палитр", "контраст", "стил", "схем"],
+        &["шрифт", "размер шрифта", "текст песни"],
+        &["строка", "список", "плотност", "обложк", "колонк", "треки", "имена"],
+        &["панел", "навигац", "карточк", "масштаб интерфейса", "разделы слева"],
     ],
     &[
         &["буфер", "replaygain", "скорость", "плеер", "клик", "звук", "похож"],
         &["переход", "кроссфейд", "затухан", "плавн"],
-    ],
-    &[
-        &["строка", "список", "плотност", "обложк", "колонк", "разделы слева"],
-        &["панел", "навигац", "карточк", "масштаб интерфейса"],
-        &["шрифт", "текст песни", "интерфейс"],
     ],
     &[
         &["источник", "itunes", "deezer", "musicbrainz", "spotify", "сервис"],
@@ -1686,8 +1686,8 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .auto_shrink([false, false])
         .show(&mut card, |ui| match app.settings_tab {
             0 => section_appearance(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            1 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
-            2 => section_interface(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            1 => section_interface(app, ui, palette, app.settings_page, &mut settings, &mut changed),
+            2 => section_player(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             3 => section_library(app, ui, palette, app.settings_page, &mut settings, &mut changed),
             _ => section_system(app, ui, palette, app.settings_page, &mut settings, &mut changed),
         });
@@ -1709,17 +1709,6 @@ fn section_appearance(
     changed: &mut bool,
 ) {
     if page == 0 {
-        style_picker(ui, settings, changed, palette);
-        ui.add_space(px(6.0));
-        color_row(ui, "Акцент", &mut settings.accent, changed);
-        color_row(ui, "Фон", &mut settings.bg, changed);
-        color_row(ui, "Карточки", &mut settings.card, changed);
-        color_row(ui, "Текст", &mut settings.text, changed);
-        color_row(ui, "Второй план", &mut settings.muted, changed);
-        return;
-    }
-
-    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
@@ -1911,7 +1900,7 @@ fn section_appearance(
         }
     });    }
 
-    if page == 2 {
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Прозрачность панелей");
@@ -1920,7 +1909,7 @@ fn section_appearance(
             .changed();
     });    }
 
-    if page == 1 {
+    if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui.button("Выбрать картинку фона").clicked() {
@@ -1952,7 +1941,7 @@ fn section_appearance(
             .changed();
     });    }
 
-    if page == 2 {
+    if page == 1 {
     ui.add_space(px(8.0));
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -2193,7 +2182,18 @@ fn section_interface(
     settings: &mut theme::Settings,
     changed: &mut bool,
 ) {
-    if page == 2 {
+    // Подстраница «Цвета»: готовые схемы и ручная палитра.
+    if page == 0 {
+        style_picker(ui, settings, changed, palette);
+        ui.add_space(px(6.0));
+        color_row(ui, "Акцент", &mut settings.accent, changed);
+        color_row(ui, "Фон", &mut settings.bg, changed);
+        color_row(ui, "Карточки", &mut settings.card, changed);
+        color_row(ui, "Текст", &mut settings.text, changed);
+        color_row(ui, "Второй план", &mut settings.muted, changed);
+    }
+
+    if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Шрифт");
@@ -2250,7 +2250,7 @@ fn section_interface(
             .changed();
     });    }
 
-    if page == 0 {
+    if page == 2 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui
@@ -2302,7 +2302,7 @@ fn section_interface(
             .changed();
     });    }
 
-    if page == 1 {
+    if page == 3 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label("Ширина навигации");
@@ -2330,7 +2330,7 @@ fn section_interface(
 
 
     ui.add_space(px(10.0));
-    if page == 0 {
+    if page == 2 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
@@ -2395,7 +2395,7 @@ fn section_interface(
 
 
     ui.add_space(px(10.0));
-    if page == 0 {
+    if page == 3 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
@@ -4905,8 +4905,8 @@ mod settings_tests {
 
     #[test]
     fn поиск_открывает_подстраницу_фона() {
-        assert_eq!(settings_target(1, 0, "градиент"), (0, 1));
-        assert_eq!(settings_target(4, 2, "размытие"), (0, 1));
+        assert_eq!(settings_target(1, 0, "градиент"), (0, 0));
+        assert_eq!(settings_target(4, 2, "размытие"), (0, 0));
     }
 
     #[test]
