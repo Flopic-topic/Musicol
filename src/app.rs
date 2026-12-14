@@ -658,9 +658,22 @@ pub fn accept_candidates(
     // пустой список хуже, чем слабая догадка.
     if existing.is_empty() {
         let wanted = query.title.to_lowercase();
+        let words: Vec<String> = wanted
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() >= 3)
+            .map(|word| word.to_string())
+            .collect();
         weak.retain(|candidate| {
             let title = candidate.title.to_lowercase();
-            !wanted.is_empty() && (title.contains(&wanted) || wanted.contains(&title))
+            if wanted.is_empty() {
+                return false;
+            }
+            if title.contains(&wanted) || wanted.contains(&title) {
+                return true;
+            }
+            // Иначе нужны два слова названия: одного «mode» мало — иначе
+            // в список попадают французские мессы и всё подряд.
+            words.iter().filter(|word| title.contains(*word)).count() >= 2
         });
         existing.append(&mut weak);
     }
@@ -4161,4 +4174,5 @@ mod tests {
         assert_eq!(config.rg_mode(), RgMode::Off);
     }
 }
+
 
