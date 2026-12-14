@@ -436,6 +436,16 @@ pub fn write_config_backup(config: &Config) {
 }
 
 /// Название для сравнения дублей: без мусора, регистра и лишних знаков.
+/// Первый исполнитель без соавторов: «madk1d, тёмный принц» → «madk1d».
+/// Дубликаты часто отличаются только списком гостей в теге, и одинаковые
+/// треки из-за этого не попадали в группы.
+fn primary_artist(value: &str) -> String {
+    let cleaned = crate::names::clean_text(value).to_lowercase();
+    let first = cleaned.split([',', '&', ';']).next().unwrap_or(&cleaned);
+    let first = first.split(" feat").next().unwrap_or(first);
+    normalize_title(first)
+}
+
 pub fn normalize_title(value: &str) -> String {
     let cleaned = crate::names::clean_text(value).to_lowercase();
     let mut result = String::with_capacity(cleaned.len());
@@ -500,7 +510,7 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
     for track in tracks {
         let key = format!(
             "{}\u{1}{}",
-            normalize_title(&track.artist_or_unknown()),
+            primary_artist(&track.artist_or_unknown()),
             normalize_title(&track.title)
         );
         groups.entry(key).or_default().push(track.id);
@@ -510,7 +520,7 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
     // название. Ловит «Но ый Мерин» и «Новый Мерин», опечатки и битые символы.
     let mut loose: Vec<Vec<i64>> = Vec::new();
     for track in tracks {
-        let artist = normalize_title(&track.artist_or_unknown());
+        let artist = primary_artist(&track.artist_or_unknown());
         let title = normalize_title(&track.title);
         if title.is_empty() {
             continue;
@@ -520,7 +530,7 @@ pub fn find_duplicates(tracks: &[Track]) -> Vec<Vec<i64>> {
             let Some(other) = tracks.iter().find(|candidate| candidate.id == group[0]) else {
                 continue;
             };
-            let same_artist = normalize_title(&other.artist_or_unknown()) == artist;
+            let same_artist = primary_artist(&other.artist_or_unknown()) == artist;
             let close_length = track.duration_ms.abs_diff(other.duration_ms) <= 2_000;
             let close_title =
                 similar_titles(&title, &normalize_title(&other.title));
@@ -4057,6 +4067,18 @@ mod tests {
     }
 
 
+
+
+    #[test]
+    fn duplicates_ignore_coauthors() {
+        let mut first = track(1, "Ты че обиделась", "madk1d");
+        first.duration_ms = 92_000;
+        let mut second = track(2, "Ты че обиделась", "madk1d, тёмный принц");
+        second.duration_ms = 90_000;
+        let groups = find_duplicates(&[first, second]);
+        assert_eq!(groups.len(), 1, "должна быть одна группа");
+        assert_eq!(groups[0].len(), 2);
+    }
 
     #[test]
     fn weak_matches_need_duration_or_exact_title() {
