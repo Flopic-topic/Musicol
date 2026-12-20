@@ -816,6 +816,8 @@ pub struct App {
     pub queue_save_name: Option<String>,
     /// Какое действие ждёт нажатия клавиш для нового сочетания.
     pub hotkey_capture: Option<String>,
+    /// Плейлист, удаление которого подтверждают (и когда нажали).
+    pub playlist_delete_armed: Option<(i64, Instant)>,
     pub duration_ms: u64,
     pub engine: Option<Engine>,
     pub art: ArtCache,
@@ -1005,6 +1007,7 @@ impl App {
             wipe_armed_at: None,
             queue_save_name: None,
             hotkey_capture: None,
+            playlist_delete_armed: None,
             duration_ms: 0,
             engine: None,
             art: ArtCache::new(art_dir()),
@@ -1937,6 +1940,22 @@ impl App {
         if let Some(db) = self.db.as_ref() {
             db.move_playlist_item(playlist_id, track_id, delta);
         }
+    }
+
+    /// Дописывает все треки очереди в конец плейлиста.
+    pub fn add_queue_to_playlist(&mut self, playlist_id: i64) {
+        if self.queue.items.is_empty() {
+            self.status = "очередь пуста".to_string();
+            return;
+        }
+        let count = self.queue.items.len();
+        if let Some(db) = self.db.as_ref() {
+            for item in self.queue.items.clone() {
+                db.add_to_playlist(playlist_id, item.track_id);
+            }
+        }
+        self.reload();
+        self.status = format!("в плейлист добавлено треков: {count}");
     }
 
     /// Сохраняет очередь отдельным плейлистом.

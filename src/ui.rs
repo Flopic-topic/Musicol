@@ -826,7 +826,10 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let ids: Vec<i64> = tracks.iter().map(|track| track.id).collect();
     let settings = theme::settings();
     let row_height = px(settings.row_height.max(28.0) * if settings.list_compact { 0.78 } else { 1.0 });
-    let available = (ui.available_width() - px(24.0)).max(px(120.0));
+    // В очередях справа стоят стрелки перемещения — оставляем им место.
+    let move_gutter = matches!(app.view, View::Queue | View::PlaylistDetail(_));
+    let available = (ui.available_width() - px(24.0) - if move_gutter { px(34.0) } else { 0.0 })
+        .max(px(120.0));
     let keys = columns::active_keys(&settings.columns);
     let layout = columns::layout(available, &keys);
     let playlists = app.playlists_snapshot();
@@ -1141,6 +1144,21 @@ fn track_row(
         }
         if down.clicked() {
             return Some(TrackAction::MoveDown);
+        }
+        // Можно зажать строку и тащить: вверх — выше, вниз — ниже.
+        if response.dragged() {
+            if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                if pointer.y < rect.center().y - row_height * 0.25 {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    return Some(TrackAction::MoveUp);
+                }
+                if pointer.y > rect.center().y + row_height * 0.25 {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    return Some(TrackAction::MoveDown);
+                }
+            }
+        } else if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
     }
     if response.clicked() {
@@ -1518,13 +1536,48 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 app.open_eq_target(crate::app::EqTarget::Playlist(id));
                 ui.close();
             }
+            if ui
+                .button("Добавить очередь сюда")
+                .on_hover_text("все треки из очереди встанут в конец плейлиста")
+                .clicked()
+            {
+                app.add_queue_to_playlist(id);
+                ui.close();
+            }
             if ui.button("Экспорт в .m3u").clicked() {
                 app.export_playlist_file(id);
                 ui.close();
             }
-            if ui.button("Удалить плейлист").clicked() {
-                deleted = Some(id);
-                ui.close();
+            // Удаление плейлиста — с отсчётом три секунды.
+            let armed = app
+                .playlist_delete_armed
+                .filter(|(armed_id, _)| *armed_id == id)
+                .map(|(_, at)| at.elapsed());
+            match armed {
+                Some(waited) if waited < std::time::Duration::from_secs(3) => {
+                    let left = 3u64.saturating_sub(waited.as_secs());
+                    if ui
+                        .add_enabled(false, egui::Button::new(format!("Подождите {left} с…")))
+                        .clicked()
+                    {}
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(200));
+                }
+                Some(_) => {
+                    if ui
+                        .button(egui::RichText::new("Точно удалить").color(palette.accent))
+                        .clicked()
+                    {
+                        deleted = Some(id);
+                        app.playlist_delete_armed = None;
+                        ui.close();
+                    }
+                }
+                None => {
+                    if ui.button("Удалить плейлист").clicked() {
+                        app.playlist_delete_armed = Some((id, std::time::Instant::now()));
+                    }
+                }
             }
         });
         if response.clicked() && !renaming {
@@ -2847,32 +2900,6 @@ fn section_system(
                     let _ = std::process::Command::new("notepad").arg(&log).spawn();
                 }
                 if ui
-                    .button("Удалить приложение и все данные")
-                    .on_hover_text("настройки, база, кэш, автозапуск и сам файл Musicol.exe")
-                    .clicked()
-                    && app.wipe_armed_at.is_none()
-                {
-                    app.wipe_armed_at = Some(std::time::Instant::now());
-                }
-                if let Some(armed) = app.wipe_armed_at {
-                    let ready = armed.elapsed() >= std::time::Duration::from_secs(5);
-                    let label = if ready {
-                        "Точно удалить всё".to_string()
-                    } else {
-                        format!(
-                            "Подождите {} с…",
-                            5u64.saturating_sub(armed.elapsed().as_secs())
-                        )
-                    };
-                    if ui.add_enabled(ready, egui::Button::new(label)).clicked() {
-                        app.wipe_everything();
-                    }
-                    if !ready {
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(200));
-                    }
-                }
-                if ui
                     .button("Добавить папку с музыкой")
                     .on_hover_text("выбрать папку, которую Musicol будет слушать")
                     .clicked()
@@ -2926,6 +2953,50 @@ fn section_system(
                         .color(palette.muted),
                 );
             });
+            ui.add_space(px(16.0));
+            // Удаление приложения — отдельно внизу и красным: не для случайного клика.
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui
+                    .button(
+                        egui::RichText::new("Удалить приложение и все данные")
+                            .color(Color32::from_rgb(255, 110, 110)),
+                    )
+                    .on_hover_text("настройки, база, кэш, автозапуск и сам файл Musicol.exe")
+                    .clicked()
+                    && app.wipe_armed_at.is_none()
+                {
+                    app.wipe_armed_at = Some(std::time::Instant::now());
+                }
+                if let Some(armed) = app.wipe_armed_at {
+                    let ready = armed.elapsed() >= std::time::Duration::from_secs(5);
+                    let label = if ready {
+                        "Точно удалить всё".to_string()
+                    } else {
+                        format!(
+                            "Подождите {} с…",
+                            5u64.saturating_sub(armed.elapsed().as_secs())
+                        )
+                    };
+                    if ui
+                        .add_enabled(
+                            ready,
+                            egui::Button::new(
+                                egui::RichText::new(label)
+                                    .color(Color32::from_rgb(255, 110, 110)),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        app.wipe_everything();
+                    }
+                    if !ready {
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                }
+            });
+            ui.add_space(px(8.0));
         }
     }
 }
