@@ -936,7 +936,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn default_queue_name() -> String {
     let now = crate::app::now_text();
     let date = now.get(0..16).unwrap_or(crate::i18n::say("Очередь")).to_string();
-    format!("Очередь {date}")
+    crate::i18n::fill("Очередь {}", &[&date])
 }
 
 /// Одна строка списка.
@@ -1066,7 +1066,7 @@ fn track_row(
     }
     if let (Some(left), Some(width)) = (layout.left_of("quality"), layout.width_of("quality")) {
         let text = match track.bitrate {
-            Some(bitrate) => format!("{bitrate} кбит/с"),
+            Some(bitrate) => crate::i18n::fill("{} кбит/с", &[&bitrate]),
             None => String::new(),
         };
         ui.painter().text(
@@ -1458,7 +1458,7 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.painter().text(
             Pos2::new(rect.right() - px(16.0), rect.center().y),
             egui::Align2::RIGHT_CENTER,
-            format!("{tracks} / {albums} альб."),
+            crate::i18n::fill("{} / {} альб.", &[&tracks, &albums]),
             egui::FontId::proportional(px(12.0)),
             palette.muted,
         );
@@ -1608,7 +1608,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 Some(waited) if waited < std::time::Duration::from_secs(3) => {
                     let left = 3u64.saturating_sub(waited.as_secs());
                     if ui
-                        .add_enabled(false, egui::Button::new(format!("Подождите {left} с…")))
+                        .add_enabled(false, egui::Button::new(crate::i18n::fill("Подождите {} с…", &[&left])))
                         .clicked()
                     {}
                     ui.ctx()
@@ -2845,7 +2845,7 @@ fn section_library(
                     .desired_width(px(260.0)),
             );
             ui.label(
-                egui::RichText::new(format!("{} из {}", app.repair_done, app.repair_total))
+                egui::RichText::new(crate::i18n::fill("{} из {}", &[&app.repair_done, &app.repair_total]))
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -2941,7 +2941,7 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 ui.label(
-                    egui::RichText::new(format!("Браузеры: {}", crate::browser_login::summary()))
+                    egui::RichText::new(crate::i18n::fill("Браузеры: {}", &[&crate::browser_login::summary()]))
                         .size(px(11.0))
                         .color(palette.muted),
                 );
@@ -3127,7 +3127,7 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 ui.label(
-                    egui::RichText::new(format!("Данные: {}", crate::app::data_dir().display()))
+                    egui::RichText::new(crate::i18n::fill("Данные: {}", &[&crate::app::data_dir().display()]))
                         .size(px(11.0))
                         .color(palette.muted),
                 );
@@ -3173,7 +3173,7 @@ fn section_system(
                 ui.horizontal(|ui| {
                     ui.add_space(px(16.0));
                     ui.label(
-                        egui::RichText::new(format!("Заменить базу копией {name}? Текущая уйдёт в library.old.db"))
+                        egui::RichText::new(crate::i18n::fill("Заменить базу копией {}? Текущая уйдёт в library.old.db", &[&name]))
                             .size(px(11.0))
                             .color(Color32::from_rgb(255, 170, 90)),
                     );
@@ -3196,9 +3196,12 @@ fn section_system(
                         .on_hover_text(crate::i18n::t("settings.language.hint"))
                         .clicked()
                     {
+                        // Язык меняем сразу в настройках: тему заново не применяем,
+                        // иначе стили и палитра мигают при переключении.
                         settings.lang = code.to_string();
+                        app.config.settings.lang = code.to_string();
                         crate::i18n::set(crate::i18n::Lang::from_code(code));
-                        *changed = true;
+                        app.mark_dirty();
                     }
                 }
             });
@@ -4145,7 +4148,7 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             let left = (3.0 - waited).max(0.0);
             ui.horizontal(|ui| {
                 let label = if left > 0.1 {
-                    format!("Удалить ({})", left.ceil() as u32)
+                    crate::i18n::fill("Удалить ({})", &[&(left.ceil() as u32)])
                 } else {
                     crate::i18n::say("Удалить").to_string()
                 };
@@ -5003,7 +5006,7 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 return;
             }
             ui.label(
-                egui::RichText::new(format!("групп: {}", groups.len()))
+                egui::RichText::new(crate::i18n::fill("групп: {}", &[&groups.len()]))
                     .size(px(11.0))
                     .color(palette.muted),
             );

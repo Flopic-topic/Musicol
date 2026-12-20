@@ -48,6 +48,18 @@ pub fn say(text: &'static str) -> &'static str {
         .unwrap_or(text)
 }
 
+/// Подставляет значения в переведённый шаблон: `fill("треков: {}", &[&count])`.
+/// Так переводятся строки, которые собираются с числами.
+pub fn fill(template: &'static str, args: &[&dyn std::fmt::Display]) -> String {
+    let mut text = say(template).to_string();
+    for value in args {
+        if let Some(position) = text.find("{}") {
+            text.replace_range(position..position + 2, &value.to_string());
+        }
+    }
+    text
+}
+
 /// Русский текст → английский. Пополняется по разделам интерфейса.
 const EN_BY_RU: &[(&str, &str)] = &[
     ("Ничего не играет", "Nothing playing"),
@@ -359,6 +371,16 @@ const EN_BY_RU: &[(&str, &str)] = &[
     ("звук идёт прямо в устройство, мимо микшера Windows: другие программы в это время звука не получат. Кроссфейд и мэшап в этом режиме не работают; при ошибке плеер вернётся к обычному выходу", "audio goes straight to the device, bypassing the Windows mixer: other apps get no sound meanwhile. Crossfade and mashup do not work here; on any error the player falls back"),
     ("ничего не нашлось", "nothing found"),
     ("Плейлистов пока нет", "No playlists yet"),
+    ("{} / {} альб.", "{} / {} albums"),
+    ("Браузеры: {}", "Browsers: {}"),
+    ("Данные: {}", "Data: {}"),
+    ("Заменить базу копией {}? Текущая уйдёт в library.old.db", "Replace the database with {}? The current one goes to library.old.db"),
+    ("Подождите {} с…", "Wait {} s…"),
+    ("{} из {}", "{} of {}"),
+    ("групп: {}", "groups: {}"),
+    ("Удалить ({})", "Delete ({})"),
+    ("{} кбит/с", "{} kbps"),
+    ("Очередь {}", "Queue {}"),
 ];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
