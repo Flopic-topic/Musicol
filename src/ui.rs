@@ -1147,16 +1147,29 @@ fn track_row(
         if down.clicked() {
             return Some(TrackAction::MoveDown);
         }
-        // Можно зажать строку и тащить: вверх — выше, вниз — ниже.
+        // Тащим строку: шаг считаем от точки, где её взяли. Каждая
+        // перестановка сдвигает эту точку на строку, иначе два трека
+        // бесконечно менялись бы местами.
+        let drag_id = egui::Id::new(("row-drag-origin", track.id));
+        if response.drag_started() {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(drag_id, rect.center().y));
+        }
         if response.dragged() {
             if let Some(pointer) = ui.ctx().pointer_interact_pos() {
-                if pointer.y < rect.center().y - row_height * 0.45 {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    return Some(TrackAction::MoveUp);
-                }
-                if pointer.y > rect.center().y + row_height * 0.45 {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    return Some(TrackAction::MoveDown);
+                if let Some(origin) = ui.ctx().data(|data| data.get_temp::<f32>(drag_id)) {
+                    if pointer.y < origin - row_height * 0.9 {
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(drag_id, origin - row_height));
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        return Some(TrackAction::MoveUp);
+                    }
+                    if pointer.y > origin + row_height * 0.9 {
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(drag_id, origin + row_height));
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                        return Some(TrackAction::MoveDown);
+                    }
                 }
             }
         } else if let Some(pointer) = ui.ctx().pointer_hover_pos() {
