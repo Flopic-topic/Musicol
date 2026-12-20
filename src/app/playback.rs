@@ -474,11 +474,12 @@ impl App {
             .name("musicol-listenbrainz".into())
             .spawn(move || {
                 crate::paths::mark_background_thread();
-                let ok = crate::listenbrainz::playing_now(&token, &artist, &title, "");
-                crate::paths::log_line(&format!(
-                    "listenbrainz: «сейчас играет» — {}",
-                    if ok { "отправлено" } else { "не принято" }
-                ));
+                match crate::listenbrainz::playing_now(&token, &artist, &title, "") {
+                    Ok(()) => crate::paths::log_line("listenbrainz: «сейчас играет» — отправлено"),
+                    Err(error) => {
+                        crate::paths::log_line(&format!("listenbrainz: «сейчас играет» — {error}"))
+                    }
+                }
             })
             .ok();
     }
@@ -497,11 +498,12 @@ impl App {
             .name("musicol-listenbrainz".into())
             .spawn(move || {
                 crate::paths::mark_background_thread();
-                let ok = crate::listenbrainz::single_listen(&token, &artist, &title, "", started);
-                crate::paths::log_line(&format!(
-                    "listenbrainz: прослушивание — {}",
-                    if ok { "отправлено" } else { "не принято" }
-                ));
+                match crate::listenbrainz::single_listen(&token, &artist, &title, "", started) {
+                    Ok(()) => crate::paths::log_line("listenbrainz: прослушивание — отправлено"),
+                    Err(error) => {
+                        crate::paths::log_line(&format!("listenbrainz: прослушивание — {error}"))
+                    }
+                }
             })
             .ok();
     }

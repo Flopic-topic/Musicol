@@ -8,19 +8,21 @@ use serde_json::json;
 
 const ENDPOINT: &str = "https://api.listenbrainz.org/1/submit-listens";
 
-fn send(token: &str, payload: serde_json::Value) -> bool {
+fn send(token: &str, payload: serde_json::Value) -> Result<(), String> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()
         .new_agent();
-    match agent
+    let result = agent
         .post(ENDPOINT)
         .header("Authorization", &format!("Token {token}"))
         .header("Content-Type", "application/json")
-        .send_json(payload)
-    {
-        Ok(response) => response.status().as_u16() == 200,
-        Err(_) => false,
+        .send_json(payload);
+    match result {
+        Ok(response) if response.status().as_u16() == 200 => Ok(()),
+        Ok(response) => Err(format!("ответ {}", response.status())),
+        Err(ureq::Error::StatusCode(code)) => Err(format!("ответ {code}")),
+        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -36,11 +38,37 @@ fn track(artist: &str, title: &str, album: &str) -> serde_json::Value {
 }
 
 /// «Сейчас играет».
-pub fn playing_now(token: &str, artist: &str, title: &str, album: &str) -> bool {
+pub fn playing_now(token: &str, artist: &str, title: &str, album: &str) -> Result<(), String> {
     send(
         token,
         json!({ "listen_type": "playing_now", "payload": [track(artist, title, album)] }),
     )
+}
+
+/// Проверка токена: возвращает имя пользователя.
+pub fn validate(token: &str) -> Result<String, String> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .build()
+        .new_agent();
+    let text = agent
+        .get("https://api.listenbrainz.org/1/validate-token")
+        .header("Authorization", &format!("Token {token}"))
+        .call()
+        .map_err(|error| error.to_string())?
+        .body_mut()
+        .read_to_string()
+        .map_err(|error| error.to_string())?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    if json.get("valid").and_then(|value| value.as_bool()) == Some(true) {
+        Ok(json
+            .get("user_name")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string())
+    } else {
+        Err("токен не принят".to_string())
+    }
 }
 
 /// Прослушивание: `listened_at` — когда трек начался, в секундах эпохи.
@@ -50,7 +78,7 @@ pub fn single_listen(
     title: &str,
     album: &str,
     listened_at: i64,
-) -> bool {
+) -> Result<(), String> {
     let mut entry = track(artist, title, album);
     entry["listened_at"] = json!(listened_at);
     send(
