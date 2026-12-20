@@ -76,28 +76,44 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+const AGENT: &str = "Musicol-downloads-plugin/1.0 (+https://github.com/musicol)";
+
 fn fetch_text(url: &str) -> Option<String> {
     let agent = ureq::Agent::config_builder()
+        .user_agent(AGENT)
         .timeout_global(Some(std::time::Duration::from_secs(20)))
-        .build()
-        .new_agent();
-    agent.get(url).call().ok()?.body_mut().read_to_string().ok()
-}
-
-fn fetch_json(url: &str) -> Option<Value> {
-    serde_json::from_str(&fetch_text(url)?).ok()
-}
-
-fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(120)))
         .build()
         .new_agent();
     let mut response = agent.get(url).call().ok()?;
     if response.status().as_u16() != 200 {
         return None;
     }
-    response.body_mut().read_to_vec().ok()
+    response.body_mut().read_to_string().ok()
+}
+
+fn fetch_json(url: &str) -> Option<Value> {
+    serde_json::from_str(&fetch_text(url)?).ok()
+}
+
+fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    let agent = ureq::Agent::config_builder()
+        .user_agent(AGENT)
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .build()
+        .new_agent();
+    let mut response = agent
+        .get(url)
+        .call()
+        .map_err(|error| format!("запрос не прошёл: {error}"))?;
+    if response.status().as_u16() != 200 {
+        return Err(format!("ответ {}", response.status()));
+    }
+    response
+        .body_mut()
+        .with_config()
+        .limit(256 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|error| format!("тело не прочиталось: {error}"))
 }
 
 /// Хеш файла из списка вида `<hex>  yt-dlp.exe`.
@@ -157,7 +173,7 @@ fn ensure_ytdlp() -> Result<PathBuf, String> {
         return Ok(found);
     }
     let target = home().join("yt-dlp.exe");
-    let bytes = fetch_bytes(YTDLP_URL).ok_or("yt-dlp не скачался: нет связи с GitHub")?;
+    let bytes = fetch_bytes(YTDLP_URL).map_err(|error| format!("yt-dlp не скачался: {error}"))?;
     if let Some(sums) = fetch_text(YTDLP_SUMS) {
         if let Some(expected) = checksum_for(&sums, "yt-dlp.exe") {
             if !expected.eq_ignore_ascii_case(&sha256_hex(&bytes)) {
@@ -182,7 +198,7 @@ fn ensure_ffmpeg() -> Option<PathBuf> {
     let pairs = [("ffmpeg-win32-x64.gz", "ffmpeg.exe"), ("ffprobe-win32-x64.gz", "ffprobe.exe")];
     let urls = [FFMPEG_URL, FFPROBE_URL];
     for (index, (asset, name)) in pairs.iter().enumerate() {
-        let bytes = fetch_bytes(urls[index])?;
+        let bytes = fetch_bytes(urls[index]).ok()?;
         if let Some(expected) = asset_digest(asset) {
             if !expected.eq_ignore_ascii_case(&sha256_hex(&bytes)) {
                 return None;
@@ -200,21 +216,16 @@ fn ensure_ffmpeg() -> Option<PathBuf> {
     }
 }
 
-fn ytdlp(youtube: bool) -> Result<Command, String> {
+/// Готовая команда yt-dlp. ffmpeg добавляется только при скачивании: поиску он не нужен,
+/// а весит больше полутора сотен мегабайт.
+fn ytdlp() -> Result<Command, String> {
     let program = ensure_ytdlp()?;
     let mut command = hidden(&program);
-    if let Some(ffmpeg) = ensure_ffmpeg() {
-        let dir = ffmpeg.parent().map(Path::to_path_buf).unwrap_or_default();
-        if !dir.as_os_str().is_empty() {
-            command.arg("--ffmpeg-location").arg(dir);
-        }
-    }
     command
         .arg("--encoding")
         .arg("utf-8")
         .arg("--no-playlist")
         .arg("--no-warnings");
-    let _ = youtube;
     Ok(command)
 }
 
@@ -223,7 +234,7 @@ fn search(query: &str, limit: usize) -> Result<Vec<Value>, String> {
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let output = ytdlp(true)?
+    let output = ytdlp()?
         .arg(format!("ytsearch{limit}:{query}"))
         .arg("--flat-playlist")
         .arg("--dump-single-json")
@@ -301,7 +312,14 @@ fn download(target: &str, out_dir: &Path, id: Value) -> Result<Value, String> {
     std::fs::create_dir_all(out_dir).map_err(|error| format!("папка не создалась: {error}"))?;
     let before = newest_audio(out_dir);
     let template = out_dir.join("%(title)s.%(ext)s");
-    let mut child = ytdlp(true)?
+    let mut command = ytdlp()?;
+    if let Some(ffmpeg) = ensure_ffmpeg() {
+        let dir = ffmpeg.parent().map(Path::to_path_buf).unwrap_or_default();
+        if !dir.as_os_str().is_empty() {
+            command.arg("--ffmpeg-location").arg(dir);
+        }
+    }
+    let mut child = command
         .arg(target)
         .arg("-f")
         .arg("bestaudio[ext=m4a]/bestaudio")
