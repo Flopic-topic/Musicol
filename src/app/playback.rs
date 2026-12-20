@@ -318,7 +318,15 @@ impl App {
                 "старт трека {} «{}» с {} мс, скорость {}, режим {:?}",
                 item.track_id, item.title, start_ms, config.speed, config.rg
             ));
+        } else if start_ms > 0 {
+            // Не открылось с середины — пробуем с начала, прежде чем уходить дальше.
+            log_line(&format!(
+                "звук: «{}» не открылся с {start_ms} мс, пробую с начала",
+                item.title
+            ));
+            self.start_current(0);
         } else {
+            log_line(&format!("звук: «{}» не открылся", item.title));
             self.status = format!("не удалось открыть «{}»", item.title);
             self.next_track();
         }
@@ -446,15 +454,34 @@ impl App {
     /// Плавная смена трека за несколько секунд до конца, если она включена.
     /// Перезапускает звук после смены устройства: трек продолжается с того же места.
     pub fn restart_audio(&mut self) {
-        let position = self.position_ms;
-        let was_playing = self.playing.is_some();
+        // Позиция не должна оказаться за концом трека: иначе новый источник
+        // откроется уже после конца и промолчит.
+        let duration = self.duration_ms;
+        let position = self.position_ms.min(duration.saturating_sub(2000));
+        let was_loaded = self.playing.is_some();
+        log_line(&format!(
+            "аудио: перезапуск (эксклюзив {}, позиция {} мс)",
+            if self.config.settings.wasapi_exclusive { "да" } else { "нет" },
+            position
+        ));
         if let Some(engine) = self.engine.as_mut() {
             engine.stop();
         }
         self.engine = None;
-        if was_playing {
-            self.start_current(position);
+        if !was_loaded {
+            return;
         }
+        // Устройство освобождается не мгновенно: даём ему несколько попыток.
+        for attempt in 1..=3 {
+            self.start_current(position);
+            if self.engine.is_some() {
+                return;
+            }
+            log_line(&format!("аудио: устройство не открылось, попытка {attempt}"));
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        self.engine_error = Some("звуковое устройство недоступно".to_string());
+        self.status = "звук не открылся — проверьте устройство вывода".to_string();
     }
 
     /// Заранее ставит следующий трек в очередь плеера, чтобы стык не был слышен.

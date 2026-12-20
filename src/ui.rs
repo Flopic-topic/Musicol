@@ -2334,7 +2334,10 @@ fn section_player(
                 });
         });
         if chosen_device != settings.output_device {
-            settings.output_device = chosen_device;
+            // Пишем сразу в настройки: перезапуск звука читает их, а не копию в окне.
+            settings.output_device = chosen_device.clone();
+            app.config.settings.output_device = chosen_device;
+            app.mark_dirty();
             app.restart_audio();
             *changed = true;
         }
@@ -2347,6 +2350,8 @@ fn section_player(
             .changed()
         {
             settings.wasapi_exclusive = exclusive;
+            app.config.settings.wasapi_exclusive = exclusive;
+            app.mark_dirty();
             app.restart_audio();
             *changed = true;
         }
