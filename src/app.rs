@@ -97,6 +97,76 @@ impl Config {
     }
 }
 
+/// Умный плейлист: список, который не хранит треки, а считает их по правилу.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmartList {
+    /// Добавленные за последний месяц.
+    Recent,
+    /// Те, что слушали чаще всего.
+    MostPlayed,
+    /// Те, что не играли ни разу.
+    Unplayed,
+}
+
+impl SmartList {
+    pub fn all() -> [SmartList; 3] {
+        [SmartList::Recent, SmartList::MostPlayed, SmartList::Unplayed]
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            SmartList::Recent => "Недавно добавленные",
+            SmartList::MostPlayed => "Чаще всего слушаю",
+            SmartList::Unplayed => "Ни разу не играли",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            SmartList::Recent => "добавленные за последние 30 дней, свежие сверху",
+            SmartList::MostPlayed => "по числу прослушиваний",
+            SmartList::Unplayed => "ни одного прослушивания",
+        }
+    }
+}
+
+/// Треки для умного плейлиста: список собирается на месте, ничего не хранится.
+pub fn smart_tracks(tracks: &[Track], rule: SmartList) -> Vec<Track> {
+    let now = crate::model::now_secs();
+    let month = 30 * 86_400;
+    let mut list: Vec<Track> = match rule {
+        SmartList::Recent => tracks
+            .iter()
+            .filter(|track| now.saturating_sub(track.added_at) <= month)
+            .cloned()
+            .collect(),
+        SmartList::MostPlayed => tracks
+            .iter()
+            .filter(|track| track.play_count > 0)
+            .cloned()
+            .collect(),
+        SmartList::Unplayed => tracks
+            .iter()
+            .filter(|track| track.play_count == 0)
+            .cloned()
+            .collect(),
+    };
+    match rule {
+        SmartList::Recent => list.sort_by(|left, right| right.added_at.cmp(&left.added_at)),
+        SmartList::MostPlayed => list.sort_by(|left, right| right.play_count.cmp(&left.play_count)),
+        SmartList::Unplayed => list.sort_by(|left, right| right.added_at.cmp(&left.added_at)),
+    }
+    list.truncate(300);
+    // Пусто за месяц — показываем хотя бы последние добавленные.
+    if list.is_empty() && rule == SmartList::Recent {
+        let mut all = tracks.to_vec();
+        all.sort_by(|left, right| right.added_at.cmp(&left.added_at));
+        all.truncate(50);
+        return all;
+    }
+    list
+}
+
 /// Куда смотрит правая часть окна.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
@@ -109,6 +179,8 @@ pub enum View {
     AlbumDetail(String),
     Artists,
     ArtistDetail(String),
+    /// Умный плейлист: считается по правилу, а не хранится в базе.
+    Smart(SmartList),
     Playlists,
     PlaylistDetail(i64),
     Settings,
@@ -127,6 +199,7 @@ impl View {
             Self::Artists => "Исполнители".into(),
             Self::ArtistDetail(name) => name.clone(),
             Self::Playlists => "Плейлисты".into(),
+            Self::Smart(rule) => rule.title().into(),
             Self::PlaylistDetail(_) => "Плейлист".into(),
             Self::Settings => "Настройки".into(),
         }
@@ -1271,6 +1344,38 @@ impl App {
     }
 
     /// Сохраняет плейлист в файл .m3u.
+    /// Экспорт всей библиотеки в один `.m3u` — способ забрать порядок и состав из приложения.
+    pub fn export_library_file(&mut self) {
+        if self.tracks.is_empty() {
+            self.status = "библиотека пуста — экспортировать нечего".to_string();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("плейлист", &["m3u"])
+            .set_file_name("Musicol.m3u")
+            .save_file()
+        else {
+            return;
+        };
+        let mut tracks = self.tracks.clone();
+        crate::model::sort_tracks(&mut tracks, self.sort_key(), self.config.sort_desc);
+        let text = crate::m3u::build(tracks.iter().map(|track| {
+            (
+                track.artist.as_str(),
+                track.title.as_str(),
+                track.duration_ms,
+                track.path.as_path(),
+            )
+        }));
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                self.status = format!("библиотека сохранена: {} треков в {}", tracks.len(), path.display());
+                log_line(&format!("экспорт библиотеки: {} треков", tracks.len()));
+            }
+            Err(error) => self.status = format!("не сохранилось: {error}"),
+        }
+    }
+
     pub fn export_playlist_file(&mut self, playlist_id: i64) {
         let Some(db) = self.db.as_ref() else {
             return;
@@ -1513,6 +1618,7 @@ impl App {
                         .count()
                 })
                 .unwrap_or(0),
+            View::Smart(rule) => smart_tracks(&self.tracks, *rule).len(),
             View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => 0,
         }
     }
@@ -1594,6 +1700,18 @@ impl App {
                 .filter(|track| matches(track))
                 .cloned()
                 .collect(),
+            View::Smart(rule) => {
+                let filter = self.search.to_lowercase();
+                smart_tracks(&self.tracks, *rule)
+                    .into_iter()
+                    .filter(|track| {
+                        filter.is_empty()
+                            || track.title.to_lowercase().contains(&filter)
+                            || track.artist.to_lowercase().contains(&filter)
+                            || track.album.to_lowercase().contains(&filter)
+                    })
+                    .collect()
+            }
             View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => {
                 Vec::new()
             }
@@ -2693,6 +2811,36 @@ mod tests {
             normalize_title("Пыль [Remastered 2011]"),
             normalize_title("Пыль - Remastered")
         );
+    }
+
+    #[test]
+    fn smart_lists_choose_the_right_tracks() {
+        let now = crate::model::now_secs();
+        let mut old = track(1, "Старый", "А");
+        old.added_at = now - 90 * 86_400;
+        old.play_count = 5;
+        let mut fresh = track(2, "Новый", "Б");
+        fresh.added_at = now - 86_400;
+        fresh.play_count = 0;
+        let mut played = track(3, "Играный", "В");
+        played.added_at = now - 200 * 86_400;
+        played.play_count = 42;
+        let list = [old, fresh, played];
+        assert_eq!(smart_tracks(&list, SmartList::Recent).len(), 1);
+        assert_eq!(smart_tracks(&list, SmartList::MostPlayed)[0].id, 3);
+        assert_eq!(smart_tracks(&list, SmartList::Unplayed)[0].id, 2);
+    }
+
+    #[test]
+    fn recent_falls_back_to_newest_when_month_is_empty() {
+        let now = crate::model::now_secs();
+        let mut first = track(1, "Первый", "А");
+        first.added_at = now - 400 * 86_400;
+        let mut second = track(2, "Второй", "Б");
+        second.added_at = now - 90 * 86_400;
+        let list = smart_tracks(&[first, second], SmartList::Recent);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, 2, "свежие сверху");
     }
 
     #[test]

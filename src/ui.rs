@@ -1477,6 +1477,29 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button("Импорт .m3u").clicked() {
             app.import_playlist_file();
         }
+        if ui.button("Экспорт в .m3u").clicked() {
+            app.export_library_file();
+        }
+    });
+    ui.add_space(px(6.0));
+    // Умные плейлисты: считаются по правилу, хранить их не нужно.
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        ui.label(
+            egui::RichText::new("Умные")
+                .size(px(11.0))
+                .color(palette.muted),
+        );
+        for rule in crate::app::SmartList::all() {
+            let active = app.view == View::Smart(rule);
+            if ui
+                .add(egui::Button::new(rule.title()).selected(active))
+                .on_hover_text(rule.hint())
+                .clicked()
+            {
+                app.view = View::Smart(rule);
+            }
+        }
     });
     ui.add_space(px(6.0));
 
@@ -2995,6 +3018,24 @@ fn section_system(
                         .size(px(11.0))
                         .color(palette.muted),
                 );
+            });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui
+                    .button("Экспорт библиотеки в .m3u")
+                    .on_hover_text("весь список треков одним плейлистом — для переноса или резерва")
+                    .clicked()
+                {
+                    app.export_library_file();
+                }
+                if ui
+                    .button("Импорт .m3u")
+                    .on_hover_text("добавить чужие плейлисты как новые")
+                    .clicked()
+                {
+                    app.import_playlist_file();
+                }
             });
             ui.add_space(px(16.0));
             // Удаление приложения — отдельно внизу и красным: не для случайного клика.
