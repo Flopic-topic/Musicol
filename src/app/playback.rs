@@ -323,6 +323,7 @@ impl App {
             self.lastfm_sent = None;
             self.lastfm_started_at = crate::model::now_secs();
             self.lastfm_now_playing(&item);
+            self.listenbrainz_playing(&item);
         } else if start_ms > 0 {
             // Не открылось с середины — пробуем с начала, прежде чем уходить дальше.
             log_line(&format!(
@@ -480,6 +481,55 @@ impl App {
                 );
                 crate::paths::log_line(&format!(
                     "lastfm: «сейчас играет» — {}",
+                    if ok { "отправлено" } else { "не принято" }
+                ));
+            })
+            .ok();
+    }
+
+    fn listenbrainz_token(&self) -> Option<String> {
+        let token = self.config.settings.listenbrainz_token.trim().to_string();
+        if !self.config.settings.listenbrainz_enabled || token.is_empty() {
+            return None;
+        }
+        Some(token)
+    }
+
+    fn listenbrainz_playing(&self, item: &QueueItem) {
+        let Some(token) = self.listenbrainz_token() else {
+            return;
+        };
+        let (artist, title) = (item.artist.clone(), item.title.clone());
+        std::thread::Builder::new()
+            .name("musicol-listenbrainz".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                let ok = crate::listenbrainz::playing_now(&token, &artist, &title, "");
+                crate::paths::log_line(&format!(
+                    "listenbrainz: «сейчас играет» — {}",
+                    if ok { "отправлено" } else { "не принято" }
+                ));
+            })
+            .ok();
+    }
+
+    fn listenbrainz_scrobble(&mut self, track_id: i64, item: &QueueItem) {
+        if self.lastfm_sent == Some(-track_id) {
+            return;
+        }
+        let Some(token) = self.listenbrainz_token() else {
+            return;
+        };
+        self.lastfm_sent = Some(-track_id);
+        let (artist, title) = (item.artist.clone(), item.title.clone());
+        let started = self.lastfm_started_at;
+        std::thread::Builder::new()
+            .name("musicol-listenbrainz".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                let ok = crate::listenbrainz::single_listen(&token, &artist, &title, "", started);
+                crate::paths::log_line(&format!(
+                    "listenbrainz: прослушивание — {}",
                     if ok { "отправлено" } else { "не принято" }
                 ));
             })
@@ -682,6 +732,7 @@ impl App {
             if self.duration_ms > 30_000 && self.position_ms * 2 >= self.duration_ms {
                 if let (Some(track_id), Some(item)) = (self.playing, self.queue.current().cloned()) {
                     self.lastfm_scrobble(track_id, &item);
+                    self.listenbrainz_scrobble(track_id, &item);
                 }
             }
             if self.status.starts_with(crate::i18n::say("открываю")) {

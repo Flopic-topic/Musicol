@@ -37,6 +37,10 @@ pub struct Settings {
     pub lastfm_secret: String,
     /// Отправлять прослушивания в Last.fm.
     pub lastfm_enabled: bool,
+    /// Токен ListenBrainz: открытый скробблинг без платного ключа.
+    pub listenbrainz_token: String,
+    /// Отправлять прослушивания в ListenBrainz.
+    pub listenbrainz_enabled: bool,
     /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -169,6 +173,8 @@ impl Default for Settings {
             lastfm_key: String::new(),
             lastfm_secret: String::new(),
             lastfm_enabled: false,
+            listenbrainz_token: String::new(),
+            listenbrainz_enabled: false,
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,

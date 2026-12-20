@@ -3120,6 +3120,51 @@ fn section_system(
                     app.mark_dirty();
                 }
             });
+            ui.add_space(px(10.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label("ListenBrainz");
+                ui.label(
+                    egui::RichText::new(crate::i18n::say("бесплатный скробблинг, ключ не нужен"))
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.add_sized(
+                    [px(150.0), px(20.0)],
+                    egui::Label::new(crate::i18n::say("Токен пользователя")),
+                );
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut settings.listenbrainz_token)
+                            .hint_text("listenbrainz token")
+                            .password(true)
+                            .desired_width(px(220.0)),
+                    )
+                    .changed()
+                {
+                    app.config.settings.listenbrainz_token = settings.listenbrainz_token.clone();
+                    app.mark_dirty();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui
+                    .checkbox(
+                        &mut settings.listenbrainz_enabled,
+                        crate::i18n::say("Отправлять прослушивания"),
+                    )
+                    .on_hover_text(crate::i18n::say(
+                        "токен берётся в профиле listenbrainz.org — подписка не нужна",
+                    ))
+                    .changed()
+                {
+                    app.config.settings.listenbrainz_enabled = settings.listenbrainz_enabled;
+                    app.mark_dirty();
+                }
+            });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 if ui

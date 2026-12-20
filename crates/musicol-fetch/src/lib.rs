@@ -6,4 +6,5 @@
 
 pub mod accounts;
 pub mod lastfm;
+pub mod listenbrainz;
 pub mod net;
