@@ -90,7 +90,7 @@ pub fn yandex_playlists_with(token: &str, artist: &str, title: &str, budget: Dur
     let mut found = Vec::new();
     for playlist in playlists.iter().take(60) {
         if started.elapsed() >= budget {
-            crate::app::log_line("плейлисты аккаунта: срок вышел, часть не проверена");
+            crate::paths::log_line("плейлисты аккаунта: срок вышел, часть не проверена");
             break;
         }
         let url = format!(
@@ -111,7 +111,7 @@ pub fn yandex_playlists_with(token: &str, artist: &str, title: &str, budget: Dur
             found.push(playlist.title.clone());
         }
     }
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "плейлисты аккаунта: проверено {}, совпадений {}, {} мс",
         playlists.len().min(60),
         found.len(),

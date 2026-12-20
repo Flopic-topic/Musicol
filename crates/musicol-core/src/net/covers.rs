@@ -143,7 +143,7 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
         scored.sort_by(|left, right| right.0.cmp(&left.0));
         found = scored.into_iter().map(|(_, candidate)| candidate).collect();
     }
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "поиск обложки: обложек {} за {} мс",
         found.len(),
         started.elapsed().as_millis()

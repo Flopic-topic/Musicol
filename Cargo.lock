@@ -2432,6 +2432,7 @@ dependencies = [
  "flate2",
  "image",
  "lofty",
+ "musicol-core",
  "musicol-tokens",
  "raw-window-handle",
  "regex",
@@ -2444,6 +2445,31 @@ dependencies = [
  "souvlaki",
  "toml 0.8.23",
  "tray-icon",
+ "ureq",
+ "walkdir",
+ "zip",
+]
+
+[[package]]
+name = "musicol-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "eframe",
+ "egui",
+ "flate2",
+ "image",
+ "lofty",
+ "musicol-tokens",
+ "regex",
+ "rfd",
+ "rodio",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml 0.8.23",
  "ureq",
  "walkdir",
  "zip",

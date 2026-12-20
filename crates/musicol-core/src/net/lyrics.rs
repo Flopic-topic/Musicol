@@ -78,7 +78,7 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "поиск текста: вариантов {} за {} мс",
         found.len(),
         started.elapsed().as_millis()
@@ -384,10 +384,10 @@ pub fn genius_fetch(url: &str) -> Option<String> {
             url,
         ])
         .output()
-        .map_err(|error| crate::app::log_line(&format!("genius: curl не запустился: {error}")))
+        .map_err(|error| crate::paths::log_line(&format!("genius: curl не запустился: {error}")))
         .ok()?;
     if !output.status.success() {
-        crate::app::log_line(&format!(
+        crate::paths::log_line(&format!(
             "genius: curl {} {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("")
@@ -395,7 +395,7 @@ pub fn genius_fetch(url: &str) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).to_string();
-    crate::app::log_line(&format!("genius: ответ {} байт", text.len()));
+    crate::paths::log_line(&format!("genius: ответ {} байт", text.len()));
     Some(text)
 }
 

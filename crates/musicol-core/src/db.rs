@@ -305,7 +305,7 @@ impl Db {
             ],
         );
         if let Err(error) = result {
-            crate::app::log_line(&format!("база: трек не сохранён ({}): {error}", track.path.display()));
+            crate::paths::log_line(&format!("база: трек не сохранён ({}): {error}", track.path.display()));
             return 0;
         }
         self.conn

@@ -305,7 +305,7 @@ pub fn install_fonts(ctx: &egui::Context, font: &str) {
     let mut definitions = egui::FontDefinitions::default();
     let wanted = font_file(font);
     if wanted.is_some() && read_system_font(wanted.unwrap_or_default()).is_none() {
-        crate::app::log_line(&format!(
+        crate::paths::log_line(&format!(
             "шрифт «{font}»: файла нет, остаётся встроенный"
         ));
     }

@@ -121,7 +121,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_covers_for_user_tracks() {
-        let db = match crate::db::Db::open(&crate::app::db_path()) {
+        let db = match crate::db::Db::open(&crate::paths::db_path()) {
             Ok(db) => db,
             Err(error) => {
                 println!("база не открылась: {error}");

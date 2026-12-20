@@ -145,7 +145,7 @@ pub fn soundcloud_search(text: &str, limit: usize) -> Vec<TrackCandidate> {
     let Some(output) = output else {
         return Vec::new();
     };
-    crate::app::log_action(&format!(
+    crate::paths::log_action(&format!(
         "поиск SoundCloud «{text}»: код {}, строк {}, ошибок {}",
         output
             .status

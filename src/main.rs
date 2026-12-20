@@ -1,39 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod accounts;
-#[cfg(feature = "builtin-downloads")]
-pub use musicol_tokens::login as browser_login;
-#[cfg(not(feature = "builtin-downloads"))]
-#[path = "browser_login_off.rs"]
-pub mod browser_login;
-#[cfg(feature = "builtin-downloads")]
-pub use musicol_tokens::tokens as cookies;
-#[cfg(not(feature = "builtin-downloads"))]
-#[path = "cookies_off.rs"]
-pub mod cookies;
-mod decor;
+// Ядро вынесено в отдельный пакет: пути crate::model, crate::net и остальные
+// остаются рабочими, потому что имена приходят из musicol_core.
+pub use musicol_core::{
+    accounts, art, audio, browser_login, columns, cookies, db, decor, eq, library, logo, lyrics,
+    m3u, model, names, net, plugins, svgpath, sync, tags, theme,
+};
+
 mod app;
-mod columns;
-mod art;
-mod audio;
-mod db;
-mod eq;
 mod icons;
-mod library;
-mod m3u;
-mod logo;
 mod keys;
-mod lyrics;
 mod mini;
-mod net;
-mod plugins;
 mod system;
-mod tags;
-mod svgpath;
-mod sync;
-mod theme;
-mod model;
-mod names;
 mod ui;
 
 /// Один экземпляр приложения: вторая копия показывает уже запущенное окно.

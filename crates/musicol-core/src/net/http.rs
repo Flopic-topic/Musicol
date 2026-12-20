@@ -104,7 +104,7 @@ pub fn fetch_json_with(url: &str, timeout: Duration) -> Option<Value> {
         .call()
         .ok()?;
     if response.status().as_u16() != 200 {
-        crate::app::log_line(&format!("genius: ответ {}", response.status()));
+        crate::paths::log_line(&format!("genius: ответ {}", response.status()));
         return None;
     }
     let text = response.body_mut().read_to_string().ok()?;
@@ -188,15 +188,15 @@ pub fn check_download(bytes: &[u8], expected: Option<String>, name: &str) -> Res
     let actual = sha256_hex(bytes);
     match expected {
         Some(hash) if hash.eq_ignore_ascii_case(&actual) => {
-            crate::app::log_line(&format!("{name}: хеш сверен"));
+            crate::paths::log_line(&format!("{name}: хеш сверен"));
             Ok(())
         }
         Some(_) => {
-            crate::app::log_line(&format!("{name}: ХЕШ НЕ СОВПАЛ, файл не установлен"));
+            crate::paths::log_line(&format!("{name}: ХЕШ НЕ СОВПАЛ, файл не установлен"));
             Err(format!("{name}: скачанное не совпало с релизом по хешу"))
         }
         None => {
-            crate::app::log_line(&format!("{name}: хеш недоступен, установка без проверки"));
+            crate::paths::log_line(&format!("{name}: хеш недоступен, установка без проверки"));
             Ok(())
         }
     }

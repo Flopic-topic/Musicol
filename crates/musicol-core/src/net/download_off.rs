@@ -11,7 +11,7 @@ use super::types::{DownloadOption, DownloadSearch, Platform};
 
 /// Где приложение ищет yt-dlp: без загрузчика путь нужен только для подсказок в настройках.
 pub fn ytdlp_path() -> std::path::PathBuf {
-    crate::app::data_dir().join("yt-dlp.exe")
+    crate::paths::data_dir().join("yt-dlp.exe")
 }
 
 pub fn is_link(target: &str) -> bool {

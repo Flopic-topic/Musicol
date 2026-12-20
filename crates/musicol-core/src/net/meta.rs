@@ -95,7 +95,7 @@ pub fn metadata_options_for(
             &candidate.artist,
         )
     });
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "поиск трека: вариантов {} за {} мс",
         found.len(),
         started.elapsed().as_millis()
@@ -423,11 +423,11 @@ pub fn fill_album(path: &std::path::Path, actual_s: f64) {
         ..Default::default()
     };
     match crate::tags::write_tags(path, &edit) {
-        Ok(_) => crate::app::log_line(&format!(
+        Ok(_) => crate::paths::log_line(&format!(
             "скачивание: альбом «{}» найден на площадке",
             candidate.album
         )),
-        Err(error) => crate::app::log_line(&format!("скачивание: альбом не записался: {error}")),
+        Err(error) => crate::paths::log_line(&format!("скачивание: альбом не записался: {error}")),
     }
 }
 
@@ -471,7 +471,7 @@ pub fn tag_external_file(path: &std::path::Path) -> Result<String, String> {
 /// Записывает в скачанный файл название, автора и обложку с площадки.
 pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     let Some(info) = media_info(source) else {
-        crate::app::log_line("скачивание: сведения о ролике не получены");
+        crate::paths::log_line("скачивание: сведения о ролике не получены");
         return;
     };
     let parts = crate::names::parse(&info.title);
@@ -497,10 +497,10 @@ pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
         ..Default::default()
     };
     match crate::tags::write_tags(path, &edit) {
-        Ok(report) => crate::app::log_line(&format!(
+        Ok(report) => crate::paths::log_line(&format!(
             "скачивание: теги записаны («{artist} — {title}», обложка {})",
             if report.cover_saved { "есть" } else { "нет" }
         )),
-        Err(error) => crate::app::log_line(&format!("скачивание: теги не записались: {error}")),
+        Err(error) => crate::paths::log_line(&format!("скачивание: теги не записались: {error}")),
     }
 }

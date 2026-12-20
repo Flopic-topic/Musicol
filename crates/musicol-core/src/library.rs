@@ -118,7 +118,7 @@ pub fn read_meta(path: &Path) -> Option<TrackMeta> {
     let tagged = match lofty::read_from_path(path) {
         Ok(tagged) => Some(tagged),
         Err(error) => {
-            crate::app::log_line(&format!(
+            crate::paths::log_line(&format!(
                 "теги не читаются ({}): {error}",
                 path.display()
             ));
@@ -305,7 +305,7 @@ pub fn spawn_scan(
     std::thread::Builder::new()
         .name("musicol-scan".into())
         .spawn(move || {
-            crate::app::mark_background_thread();
+            crate::paths::mark_background_thread();
             let result = scan(request, &progress);
             let _ = tx.send(result);
         })
@@ -319,7 +319,7 @@ pub fn scan(request: ScanRequest, progress: &crate::sync::Shared<ScanProgress>) 
     let db = match Db::open(&request.db_path) {
         Ok(db) => db,
         Err(error) => {
-            crate::app::log_line(&format!("сканирование: база не открылась: {error}"));
+            crate::paths::log_line(&format!("сканирование: база не открылась: {error}"));
             return result;
         }
     };
@@ -350,7 +350,7 @@ pub fn scan(request: ScanRequest, progress: &crate::sync::Shared<ScanProgress>) 
             continue;
         }
         let Some(meta) = read_meta(path) else {
-            crate::app::log_line(&format!("сканирование: не прочитан {}", path.display()));
+            crate::paths::log_line(&format!("сканирование: не прочитан {}", path.display()));
             continue;
         };
         let track = Track {
@@ -406,7 +406,7 @@ pub fn scan(request: ScanRequest, progress: &crate::sync::Shared<ScanProgress>) 
         current.finished = true;
         current.current.clear();
     }
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "сканирование: файлов {}, новых {}, обновлено {}, пропущено {}, убрано {}, {} мс",
         files.len(),
         result.added,

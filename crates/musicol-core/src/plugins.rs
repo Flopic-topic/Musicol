@@ -87,7 +87,7 @@ impl Installed {
 
 /// Где живут расширения.
 pub fn plugins_dir() -> PathBuf {
-    crate::app::data_dir().join("plugins")
+    crate::paths::data_dir().join("plugins")
 }
 
 /// Всё, что установлено и понятно этой версии приложения.

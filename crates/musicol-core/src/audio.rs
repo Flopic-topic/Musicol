@@ -559,7 +559,7 @@ impl Engine {
         let rate = sink.config().sample_rate().get();
         let channels = sink.config().channel_count().get();
         let (sender, receiver) = channel();
-        crate::app::log_line(&format!(
+        crate::paths::log_line(&format!(
             "аудиовыход: частота {rate}, каналов {channels}, буфер {buffer_ms} мс"
         ));
         Some(Self {
@@ -693,7 +693,7 @@ impl Engine {
         std::thread::Builder::new()
             .name("musicol-crossfade".into())
             .spawn(move || {
-                crate::app::mark_background_thread();
+                crate::paths::mark_background_thread();
                 let steps = 24u32;
                 for step in 1..=steps {
                     old.set_volume(level * (1.0 - step as f32 / steps as f32));

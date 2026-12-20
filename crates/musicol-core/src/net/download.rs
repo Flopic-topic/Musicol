@@ -73,7 +73,7 @@ pub fn ensure_ytdlp() -> Result<std::path::PathBuf, String> {
         let _ = std::fs::create_dir_all(parent);
     }
     std::fs::write(&target, bytes).map_err(|error| error.to_string())?;
-    crate::app::log_line(&format!("yt-dlp скачан: {}", target.display()));
+    crate::paths::log_line(&format!("yt-dlp скачан: {}", target.display()));
     Ok(target)
 }
 
@@ -178,7 +178,7 @@ pub fn ensure_ffmpeg() -> Result<std::path::PathBuf, String> {
         if target.exists() {
             continue;
         }
-        crate::app::log_line(&format!("скачивание ffmpeg: {name}"));
+        crate::paths::log_line(&format!("скачивание ffmpeg: {name}"));
         let Some(bytes) = download_bytes_limit(url, 96 * 1024 * 1024) else {
             return Err("не удалось скачать ffmpeg".to_string());
         };
@@ -190,7 +190,7 @@ pub fn ensure_ffmpeg() -> Result<std::path::PathBuf, String> {
             .map_err(|error| format!("распаковка {name}: {error}"))?;
         std::fs::write(&target, &unpacked).map_err(|error| error.to_string())?;
     }
-    crate::app::log_line(&format!("ffmpeg готов: {}", dir.display()));
+    crate::paths::log_line(&format!("ffmpeg готов: {}", dir.display()));
     Ok(dir)
 }
 
@@ -355,7 +355,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
                         let _ = sender.send((2usize, true, found));
                     }
                     Err(error) => {
-                        crate::app::log_line(&format!("поиск Яндекс.Музыки: {error}"));
+                        crate::paths::log_line(&format!("поиск Яндекс.Музыки: {error}"));
                         let _ = sender.send((2usize, false, Vec::new()));
                     }
                 }
@@ -393,7 +393,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "поиск скачивания: YouTube {}, SoundCloud {}, Яндекс {} за {} мс",
         youtube.len(),
         soundcloud.len(),
@@ -422,7 +422,7 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     }
     if url.to_lowercase().contains("music.yandex") {
         let found = yandex_playlist_options(url, 300);
-        crate::app::log_line(&format!("плейлист Яндекс: треков {}", found.len()));
+        crate::paths::log_line(&format!("плейлист Яндекс: треков {}", found.len()));
         return found;
     }
     let Ok(ytdlp) = ensure_ytdlp() else {
@@ -445,7 +445,7 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     };
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
-        crate::app::log_line(&format!(
+        crate::paths::log_line(&format!(
             "плейлист: {}",
             error.lines().last().unwrap_or("ошибка")
         ));
@@ -459,7 +459,7 @@ pub fn playlist_options(url: &str) -> Vec<DownloadOption> {
     let found = serde_json::from_slice::<Value>(&output.stdout)
         .map(|json| parse_platform_json(&json, platform))
         .unwrap_or_default();
-    crate::app::log_line(&format!("плейлист: треков {}", found.len()));
+    crate::paths::log_line(&format!("плейлист: треков {}", found.len()));
     found
 }
 
@@ -488,16 +488,16 @@ pub fn yandex_playlist_path(url: &str) -> Option<String> {
 /// Треки плейлиста Яндекс.Музыки: нужен вход в аккаунт, зато без yt-dlp.
 pub fn yandex_playlist_options(url: &str, limit: usize) -> Vec<DownloadOption> {
     let Some(token) = crate::cookies::load_token("yandex") else {
-        crate::app::log_line("плейлист Яндекс: нужен вход в аккаунт");
+        crate::paths::log_line("плейлист Яндекс: нужен вход в аккаунт");
         return Vec::new();
     };
     let Some(path) = yandex_playlist_path(url) else {
-        crate::app::log_line("плейлист Яндекс: не понял ссылку");
+        crate::paths::log_line("плейлист Яндекс: не понял ссылку");
         return Vec::new();
     };
     let api = format!("https://api.music.yandex.net/{path}");
     let Ok(body) = browser_get(&api, Some(&format!("OAuth {}", token.trim()))) else {
-        crate::app::log_line("плейлист Яндекс: сервер не ответил");
+        crate::paths::log_line("плейлист Яндекс: сервер не ответил");
         return Vec::new();
     };
     let Ok(json) = serde_json::from_str::<Value>(&body) else {
@@ -589,13 +589,13 @@ pub fn search_platform_result(
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
         let error = error.lines().last().unwrap_or("ошибка").to_string();
-        crate::app::log_line(&format!("поиск на {}: {error}", platform.name()));
+        crate::paths::log_line(&format!("поиск на {}: {error}", platform.name()));
         return Err(error);
     }
     let found = serde_json::from_slice::<Value>(&output.stdout)
         .map(|json| parse_platform_json(&json, platform))
         .unwrap_or_default();
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "поиск на {}: вариантов {}",
         platform.name(),
         found.len()
@@ -690,7 +690,7 @@ pub fn download_audio(
         format!("{}1:{}", platform.prefix(), target.trim())
     };
     let expected = source_duration(&ytdlp, &source);
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "скачивание: цель «{source}», оригинал {} с",
         expected.map(|value| format!("{value:.0}")).unwrap_or_else(|| "?".into())
     ));
@@ -793,7 +793,7 @@ pub fn download_audio(
     }
     embed_download_metadata(&path, &source);
     fill_album(&path, actual);
-    crate::app::log_line(&format!(
+    crate::paths::log_line(&format!(
         "скачивание: готово {} ({actual:.0} с)",
         path.display()
     ));
