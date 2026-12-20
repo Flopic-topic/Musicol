@@ -2341,6 +2341,23 @@ fn section_player(
             app.restart_audio();
             *changed = true;
         }
+        let mut big = settings.big_buffer;
+        if ui
+            .checkbox(&mut big, "Большой буфер (HDD и сеть)")
+            .on_hover_text(
+                "вдвое больше запаса звука и буфер вывода 200 мс: для медленных дисков и сетевых папок. Перемотка станет чуть менее отзывчивой",
+            )
+            .changed()
+        {
+            settings.big_buffer = big;
+            settings.audio_buffer_ms = if big { 200 } else { 80 };
+            app.config.settings.big_buffer = big;
+            app.config.settings.audio_buffer_ms = settings.audio_buffer_ms;
+            crate::audio::set_big_buffer(big);
+            app.mark_dirty();
+            app.restart_audio();
+            *changed = true;
+        }
         let mut exclusive = settings.wasapi_exclusive;
         if ui
             .checkbox(&mut exclusive, "Эксклюзивный режим (WASAPI)")

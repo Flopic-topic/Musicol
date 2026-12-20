@@ -29,6 +29,8 @@ pub struct Settings {
     pub output_device: String,
     /// WASAPI exclusive: звук напрямую в устройство, мимо микшера Windows.
     pub wasapi_exclusive: bool,
+    /// Большой буфер для медленных носителей: HDD, сетевая папка.
+    pub big_buffer: bool,
     /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -157,6 +159,7 @@ impl Default for Settings {
             gapless: true,
             output_device: String::new(),
             wasapi_exclusive: false,
+            big_buffer: false,
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,

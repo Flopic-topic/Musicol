@@ -959,6 +959,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut config = load_config();
         crate::i18n::set(crate::i18n::Lang::from_code(&config.settings.lang));
+        crate::audio::set_big_buffer(config.settings.big_buffer);
         // Старые настройки помнят слишком низкую панель — поднимаем до рабочей.
         config.settings.transport_height = config.settings.transport_height.clamp(120.0, 170.0);
         theme::apply(&config.settings);

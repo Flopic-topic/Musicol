@@ -33,6 +33,30 @@ const CROSS_FRAMES: usize = 128;
 /// Сколько секунд держать в буфере уже декодированного звука.
 const BUFFER_SECONDS: f32 = 2.0;
 
+/// Запас для медленных носителей (HDD, сеть): декодер не успевает за звуком.
+const BIG_BUFFER_SECONDS: f32 = 4.0;
+
+/// Включён ли большой буфер: ставится из настроек при старте и смене.
+static BIG_BUFFER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// «Большой буфер (HDD и сеть)»: больше запаса звука и крупнее буфер вывода.
+pub fn set_big_buffer(on: bool) {
+    BIG_BUFFER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn big_buffer() -> bool {
+    BIG_BUFFER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Запас декодированного звука в секундах: с большим буфером вдвое больше.
+fn buffer_seconds() -> f32 {
+    if big_buffer() {
+        BIG_BUFFER_SECONDS
+    } else {
+        BUFFER_SECONDS
+    }
+}
+
 /// Предпросмотр в окне поиска длится столько секунд.
 pub const PREVIEW_SECONDS: u32 = 30;
 
@@ -349,7 +373,7 @@ impl TrackSource {
         if self.decoder_done {
             return;
         }
-        let want = (BUFFER_SECONDS * self.out_rate as f32) as usize * self.src_channels.max(1);
+        let want = (buffer_seconds() * self.out_rate as f32) as usize * self.src_channels.max(1);
         let mut taken = 0;
         while taken < want {
             match self.decoder.next() {
@@ -1079,6 +1103,15 @@ pub(crate) mod tests {
             }
         }
         (count, peak, frames.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn big_buffer_doubles_the_reserve() {
+        set_big_buffer(false);
+        assert_eq!(buffer_seconds(), BUFFER_SECONDS);
+        set_big_buffer(true);
+        assert_eq!(buffer_seconds(), BIG_BUFFER_SECONDS);
+        set_big_buffer(false);
     }
 
     #[test]
