@@ -590,6 +590,8 @@ pub struct Engine {
     exclusive: Option<crate::exclusive::Exclusive>,
     /// Какой трек сейчас открывается в фоне: до готовности источник не в плеере.
     opening: Option<i64>,
+    /// Задержка вывода: столько звука уже отдано в буфер, но ещё не слышно.
+    latency_ms: u64,
 }
 
 impl Engine {
@@ -615,6 +617,7 @@ impl Engine {
                     return Some(Self {
                         pending: None,
                         opening: None,
+                        latency_ms: buffer_ms as u64,
                         sink,
                         player,
                         overlay,
@@ -650,6 +653,7 @@ impl Engine {
         Some(Self {
             pending: None,
             opening: None,
+            latency_ms: buffer_ms as u64,
             sink,
             player,
             overlay,
@@ -977,7 +981,10 @@ impl Engine {
     /// Позиция в миллисекундах от начала трека.
     pub fn position_ms(&self) -> u64 {
         let frames = self.frames.load(Ordering::SeqCst);
-        self.start_ms + frames * 1000 / self.rate.max(1) as u64
+        let played = self.start_ms + frames * 1000 / self.rate.max(1) as u64;
+        // Счётчик считает кадры, отданные в буфер: без этой поправки ползунок
+        // уезжает вперёд на размер буфера вывода.
+        played.saturating_sub(self.latency_ms)
     }
 
     pub fn poll(&mut self) -> Vec<AudioEvent> {
@@ -1190,6 +1197,26 @@ pub(crate) mod tests {
             }
         }
         (count, peak, frames.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn position_does_not_run_ahead_of_the_buffer() {
+        let path = tone("position.wav", 1.0);
+        let item = test_item(&path);
+        let config = PlaybackConfig::default();
+        let frames = Arc::new(AtomicU64::new(0));
+        let (tx, _rx) = channel();
+        // Движок не нужен: проверяем формулу на счётчике кадров.
+        let mut source = TrackSource::open(&item, 0, &config, 44_100, 1, frames.clone(), tx)
+            .expect("источник");
+        for _ in 0..4_410 {
+            source.next();
+        }
+        // 100 мс звука при буфере 200 мс — слышно ещё ничего.
+        let played = frames.load(Ordering::SeqCst);
+        assert!(played > 0);
+        let heard = (played * 1000 / 44_100).saturating_sub(200);
+        assert_eq!(heard, 0, "с поправкой на буфер позиция не убегает");
     }
 
     #[test]

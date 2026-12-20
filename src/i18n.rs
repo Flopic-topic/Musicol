@@ -208,6 +208,35 @@ mod tests {
         set(Lang::Ru);
     }
 
+    /// Страж локализации: кириллицы в интерфейсе не должно становиться больше.
+    /// Пока переведено не всё — бюджет только уменьшается, вырасти не может.
+    #[test]
+    fn cyrillic_literals_only_decrease() {
+        const BUDGET: usize = 511;
+        let files = [
+            include_str!("ui.rs"),
+            include_str!("app/playback.rs"),
+            include_str!("app/plugins_ui.rs"),
+            include_str!("app/queue.rs"),
+            include_str!("app/search.rs"),
+        ];
+        let mut count = 0;
+        for text in files {
+            for line in text.lines() {
+                let cyrillic = line
+                    .chars()
+                    .any(|symbol| ('А'..='я').contains(&symbol) || symbol == 'Ё' || symbol == 'ё');
+                if cyrillic && line.contains('"') {
+                    count += 1;
+                }
+            }
+        }
+        assert!(
+            count <= BUDGET,
+            "кириллических строк стало {count}, бюджет {BUDGET}: вынесите текст в i18n"
+        );
+    }
+
     #[test]
     fn language_codes_round_trip() {
         assert_eq!(Lang::from_code("en"), Lang::En);
