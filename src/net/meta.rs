@@ -431,6 +431,43 @@ pub fn fill_album(path: &std::path::Path, actual_s: f64) {
     }
 }
 
+
+/// Дописывает теги и обложку файлу, который скачало расширение.
+/// Сведения берутся из имени файла, обложка — из открытых каталогов (iTunes, Deezer, MusicBrainz).
+pub fn tag_external_file(path: &std::path::Path) -> Result<String, String> {
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    let parts = crate::names::parse(stem);
+    let title = if parts.title.trim().is_empty() {
+        stem.trim().to_string()
+    } else {
+        parts.title.trim().to_string()
+    };
+    let artist = parts.artist.trim().to_string();
+    let cover = if artist.is_empty() {
+        None
+    } else {
+        let query = Query::new(&artist, &title);
+        let sources = Sources {
+            itunes: true,
+            deezer: true,
+            musicbrainz: true,
+        };
+        let candidates = crate::net::cover_options(&query, sources, 3);
+        crate::net::pick_cover(&candidates, Duration::from_secs(5)).map(|(_, bytes)| bytes)
+    };
+    let edit = crate::tags::TagEdit {
+        title: Some(title.clone()),
+        artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
+        cover,
+        ..Default::default()
+    };
+    crate::tags::write_tags(path, &edit).map_err(|error| error.to_string())?;
+    Ok(format!("{artist} — {title}"))
+}
+
 /// Записывает в скачанный файл название, автора и обложку с площадки.
 pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     let Some(info) = media_info(source) else {

@@ -693,7 +693,14 @@ impl App {
                 .name("musicol-plugin-download".into())
                 .spawn(move || {
                     crate::app::mark_background_thread();
-                    let result = crate::plugins::download_with(&plugin, &target, &dir);
+                    let result = crate::plugins::download_with(&plugin, &target, &dir).map(|path| {
+                        if let Ok(what) = crate::net::tag_external_file(&path) {
+                            crate::app::log_line(&format!(
+                                "расширение: теги записаны ({what})"
+                            ));
+                        }
+                        path
+                    });
                     let _ = sender.send(NetEvent::Downloaded(result));
                 })
                 .ok();

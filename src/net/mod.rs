@@ -28,8 +28,14 @@ mod accounts;
 pub use accounts::*;
 mod similar;
 pub use similar::*;
+#[cfg(feature = "builtin-downloads")]
 mod download;
+#[cfg(feature = "builtin-downloads")]
 pub use download::*;
+#[cfg(not(feature = "builtin-downloads"))]
+mod download_off;
+#[cfg(not(feature = "builtin-downloads"))]
+pub use download_off::*;
 
 /// Сколько ждём ответы всех источников вместе.
 pub const SEARCH_BUDGET: Duration = Duration::from_secs(8);
