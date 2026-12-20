@@ -818,6 +818,8 @@ pub struct App {
     pub hotkey_capture: Option<String>,
     /// Плейлист, удаление которого подтверждают (и когда нажали).
     pub playlist_delete_armed: Option<(i64, Instant)>,
+    /// Какой трек сейчас тащат мышью (для перестановки в очереди).
+    pub dragging_track: Option<i64>,
     pub duration_ms: u64,
     pub engine: Option<Engine>,
     pub art: ArtCache,
@@ -1008,6 +1010,7 @@ impl App {
             queue_save_name: None,
             hotkey_capture: None,
             playlist_delete_armed: None,
+            dragging_track: None,
             duration_ms: 0,
             engine: None,
             art: ArtCache::new(art_dir()),
@@ -1908,6 +1911,44 @@ impl App {
         self.queue.items = items;
         self.status = "очередь перемешана".to_string();
         self.mark_dirty();
+    }
+
+    /// Переносит трек на нужную позицию в очереди или плейлисте.
+    pub fn move_track_to(&mut self, track_id: i64, target: usize) {
+        match self.view {
+            View::Queue => {
+                let Some(from) = self
+                    .queue
+                    .items
+                    .iter()
+                    .position(|item| item.track_id == track_id)
+                else {
+                    return;
+                };
+                let target = target.min(self.queue.items.len().saturating_sub(1));
+                if from == target {
+                    return;
+                }
+                let item = self.queue.items.remove(from);
+                self.queue.items.insert(target, item);
+                if let Some(cursor) = self.queue.cursor {
+                    if cursor == from {
+                        self.queue.cursor = Some(target);
+                    } else if from < cursor && target >= cursor {
+                        self.queue.cursor = Some(cursor - 1);
+                    } else if from > cursor && target <= cursor {
+                        self.queue.cursor = Some(cursor + 1);
+                    }
+                }
+                self.mark_dirty();
+            }
+            View::PlaylistDetail(playlist) => {
+                if let Some(db) = self.db.as_ref() {
+                    db.move_playlist_to(playlist, track_id, target);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Двигает трек в очереди на одну позицию.

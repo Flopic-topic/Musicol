@@ -814,6 +814,7 @@ enum TrackAction {
     Detach(i64),
     MoveUp,
     MoveDown,
+    DragStart,
 }
 
 fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -844,9 +845,13 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let allow_move = matches!(app.view, View::Queue | View::PlaylistDetail(_));
     let sources = app.track_sources.clone();
     let art = &mut app.art;
+    let mut rows_top: Option<f32> = None;
+    let mut rows_start = 0usize;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_rows(ui, row_height, tracks.len(), |ui, range| {
+            rows_start = range.start;
+            rows_top = Some(ui.cursor().min.y);
             for index in range {
                 let track = &tracks[index];
                 let key = crate::art::track_key(track.id);
@@ -885,6 +890,20 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
         });
 
+    // Перетаскивание: пока кнопка зажата, трек едет туда, где курсор.
+    if let Some(track_id) = app.dragging_track {
+        let held = ui.ctx().input(|input| input.pointer.primary_down());
+        if !held {
+            app.dragging_track = None;
+        } else if let (Some(top), Some(pointer)) = (rows_top, ui.ctx().pointer_interact_pos()) {
+            let relative = ((pointer.y - top) / row_height).floor();
+            if relative >= 0.0 {
+                let target = rows_start + relative as usize;
+                app.move_track_to(track_id, target.min(tracks.len().saturating_sub(1)));
+            }
+        }
+    }
+
     if let Some((track_id, action)) = pending {
         match action {
             TrackAction::Favorite => app.toggle_favorite(track_id),
@@ -894,6 +913,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::Play => app.play_track(track_id, &ids),
             TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
             TrackAction::Delete => app.ask_delete(track_id),
+            TrackAction::DragStart => app.dragging_track = Some(track_id),
             TrackAction::MoveUp | TrackAction::MoveDown => {
                 let delta = if matches!(action, TrackAction::MoveUp) { -1 } else { 1 };
                 match app.view {
@@ -1147,32 +1167,11 @@ fn track_row(
         if down.clicked() {
             return Some(TrackAction::MoveDown);
         }
-        // Тащим строку: шаг считаем от точки, где её взяли. Каждая
-        // перестановка сдвигает эту точку на строку, иначе два трека
-        // бесконечно менялись бы местами.
-        let drag_id = egui::Id::new(("row-drag-origin", track.id));
+        // Начало перетаскивания: саму перестановку делает список по позиции курсора.
         if response.drag_started() {
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(drag_id, rect.center().y));
+            return Some(TrackAction::DragStart);
         }
-        if response.dragged() {
-            if let Some(pointer) = ui.ctx().pointer_interact_pos() {
-                if let Some(origin) = ui.ctx().data(|data| data.get_temp::<f32>(drag_id)) {
-                    if pointer.y < origin - row_height * 0.9 {
-                        ui.ctx()
-                            .data_mut(|data| data.insert_temp(drag_id, origin - row_height));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        return Some(TrackAction::MoveUp);
-                    }
-                    if pointer.y > origin + row_height * 0.9 {
-                        ui.ctx()
-                            .data_mut(|data| data.insert_temp(drag_id, origin + row_height));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                        return Some(TrackAction::MoveDown);
-                    }
-                }
-            }
-        } else if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+        if let Some(pointer) = ui.ctx().pointer_hover_pos() {
             // Рука — только у правого края, где живут стрелки.
             if pointer.x > rect.right() - px(44.0) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);

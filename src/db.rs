@@ -505,6 +505,26 @@ impl Db {
         }
     }
 
+    /// Ставит трек плейлиста на нужную позицию (с нуля).
+    pub fn move_playlist_to(&self, playlist_id: i64, track_id: i64, target: usize) {
+        let mut order = self.playlist_tracks(playlist_id);
+        let Some(from) = order.iter().position(|item| *item == track_id) else {
+            return;
+        };
+        let target = target.min(order.len().saturating_sub(1));
+        if from == target {
+            return;
+        }
+        let item = order.remove(from);
+        order.insert(target, item);
+        for (position, item) in order.iter().enumerate() {
+            let _ = self.conn.execute(
+                "UPDATE playlist_items SET pos = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                params![position as i64 + 1, playlist_id, item],
+            );
+        }
+    }
+
     pub fn remove_from_playlist(&self, playlist_id: i64, track_id: i64) {
         let position: Option<i64> = self
             .conn
