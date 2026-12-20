@@ -286,7 +286,7 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
             let title = track
                 .as_ref()
                 .map(|track| track.title.clone())
-                .unwrap_or_else(|| "Ничего не играет".to_string());
+                .unwrap_or_else(|| crate::i18n::t("player.nothing").to_string());
             let artist = track
                 .as_ref()
                 .map(|track| track.artist_or_unknown().to_string())
@@ -450,9 +450,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         let field = field_ui.add(
             egui::TextEdit::singleline(&mut app.search)
                 .hint_text(if matches!(app.view, View::Settings) {
-                    "Поиск по настройкам…"
+                    crate::i18n::t("top.search_settings")
                 } else {
-                    "Поиск по названию, исполнителю, альбому… (Ctrl+F)"
+                    crate::i18n::t("top.search")
                 })
                 .background_color(Color32::TRANSPARENT)
                 .align(egui::Align2::LEFT_CENTER)
@@ -734,24 +734,24 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
             );
             ui.add_space(px(10.0));
             if app.view == View::Queue {
-                if pill_button(ui, "Перемешать", app.queue.shuffle, palette)
-                    .on_hover_text("перемешать все треки в очереди один раз")
+                if pill_button(ui, crate::i18n::t("header.shuffle"), app.queue.shuffle, palette)
+                    .on_hover_text(crate::i18n::t("header.shuffle.hint"))
                     .clicked()
                 {
                     app.shuffle_queue_once();
                 }
-                if pill_button(ui, "В плейлист", false, palette)
-                    .on_hover_text("сохранить очередь отдельным плейлистом")
+                if pill_button(ui, crate::i18n::t("header.to_playlist"), false, palette)
+                    .on_hover_text(crate::i18n::t("header.to_playlist.hint"))
                     .clicked()
                 {
                     app.queue_save_name = Some(default_queue_name());
                 }
             }
-            if pill_button(ui, "Дубликаты", app.show_duplicates, palette).clicked() {
+            if pill_button(ui, crate::i18n::t("header.duplicates"), app.show_duplicates, palette).clicked() {
                 app.show_duplicates = true;
             }
-            if pill_button(ui, "Имена из файлов", false, palette)
-                .on_hover_text("перечитать исполнителя и название там, где остались адреса сайтов и мусор")
+            if pill_button(ui, crate::i18n::t("header.names"), false, palette)
+                .on_hover_text(crate::i18n::t("header.names.hint"))
                 .clicked()
             {
                 app.reparse_names();
@@ -5187,14 +5187,14 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 .iter()
                                 .find(|preset| preset.bands == app.config.eq.bands)
                                 .map(|preset| preset.name.to_string())
-                                .unwrap_or_else(|| "Свои".to_string()),
+                                .unwrap_or_else(|| crate::i18n::t("player.custom").to_string()),
                         ),
                         None => None,
                     }
                 };
                 if let Some(preset) = eq_label {
                     ui.label(
-                        egui::RichText::new(format!("эквалайзер: {preset}"))
+                        egui::RichText::new(crate::i18n::t("player.eq_preset").replace("{}", &preset))
                             .size(px(10.0))
                             .color(palette.text.gamma_multiply(0.85)),
                     );
@@ -5205,10 +5205,10 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         // Значки: слева направо — трей, мини-плеер, текст, эквалайзер.
         // В узком окне оставляем только самые нужные, иначе наезжают.
         let mut actions: Vec<(Glyph, bool, &str)> = vec![
-            (Glyph::ChevronDownLine, false, "Свернуть в трей"),
-            (Glyph::Mini, false, "Мини-плеер"),
-            (Glyph::Mic, app.karaoke, "Текст песни на весь экран"),
-            (Glyph::Equalizer, app.show_eq, "Эквалайзер"),
+            (Glyph::ChevronDownLine, false, crate::i18n::t("player.to_tray")),
+            (Glyph::Mini, false, crate::i18n::t("player.mini")),
+            (Glyph::Mic, app.karaoke, crate::i18n::t("player.karaoke")),
+            (Glyph::Equalizer, app.show_eq, crate::i18n::t("player.eq")),
         ];
         if full < px(560.0) {
             actions.clear();
@@ -5262,7 +5262,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             px(16.0),
             app.queue.shuffle,
             &palette,
-            "Перемешать",
+            crate::i18n::t("player.shuffle"),
         )
         .clicked()
         {
@@ -5274,7 +5274,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             px(16.0),
             false,
             &palette,
-            "Предыдущий трек (стрелка вверх)",
+            crate::i18n::t("player.prev"),
         )
         .clicked()
         {
@@ -5282,9 +5282,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
         let playing = app.is_playing();
         let tip = if playing {
-            "Пауза (пробел)"
+            crate::i18n::t("player.pause")
         } else {
-            "Играть (пробел)"
+            crate::i18n::t("player.play")
         };
         if play_button(ui, playing, &palette).on_hover_text(tip).clicked() {
             app.toggle_pause();
@@ -5295,7 +5295,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             px(16.0),
             false,
             &palette,
-            "Следующий трек (стрелка вниз)",
+            crate::i18n::t("player.next"),
         )
         .clicked()
         {
@@ -5313,7 +5313,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             px(15.0),
             app.config.repeat != crate::model::RepeatMode::Off,
             &palette,
-            "Повтор",
+            crate::i18n::t("player.repeat"),
         )
         .clicked()
         {
