@@ -4,7 +4,6 @@
 //! работа с тегами, сеть и тема оформления. Приложение (`src/`) собирает из
 //! этого окно и поведение.
 
-pub mod accounts;
 pub mod art;
 pub mod audio;
 #[cfg(feature = "builtin-downloads")]
@@ -21,13 +20,13 @@ pub mod cookies;
 pub mod db;
 pub mod decor;
 pub mod eq;
+pub mod ffmpeg;
 pub mod library;
 pub mod logo;
 pub mod lyrics;
 pub mod m3u;
 pub mod model;
 pub mod names;
-pub mod net;
 pub mod paths;
 pub mod plugins;
 pub mod svgpath;

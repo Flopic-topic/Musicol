@@ -45,13 +45,13 @@ pub fn youtube_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
             .and_then(|value| value.parse::<f64>().ok())
             .unwrap_or(0.0);
         let video = parts.next().unwrap_or_default();
-        let title = crate::names::clean_text(title);
+        let title = musicol_core::names::clean_text(title);
         if title.is_empty() || video.is_empty() {
             continue;
         }
         // В названии ролика обычно «автор - песня», а в канале хвост « - Topic».
-        let parsed = crate::names::parse(&title);
-        let channel = crate::names::clean_artist(uploader.trim_end_matches(" - Topic").trim());
+        let parsed = musicol_core::names::parse(&title);
+        let channel = musicol_core::names::clean_artist(uploader.trim_end_matches(" - Topic").trim());
         let (mut artist, mut parsed_title) = if parsed.artist.trim().is_empty() {
             (channel.clone(), title.clone())
         } else {
@@ -95,8 +95,8 @@ pub fn soundcloud_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
     }
     // SoundCloud плохо ищет длинные латинские запросы: пробуем ещё кириллицей
     // и отдельно по исполнителю — у русских треков вывеска на русском.
-    let cyrillic = crate::names::to_cyrillic(&query.text());
-    let cyr_title = crate::names::to_cyrillic(&query.title);
+    let cyrillic = musicol_core::names::to_cyrillic(&query.text());
+    let cyr_title = musicol_core::names::to_cyrillic(&query.title);
     let mut attempts = Vec::new();
     // Лучший вариант — латинский автор и русское название: так треки и подписаны.
     if !cyr_title.trim().is_empty() && !query.artist.trim().is_empty() {
@@ -145,7 +145,7 @@ pub fn soundcloud_search(text: &str, limit: usize) -> Vec<TrackCandidate> {
     let Some(output) = output else {
         return Vec::new();
     };
-    crate::paths::log_action(&format!(
+    musicol_core::paths::log_action(&format!(
         "поиск SoundCloud «{text}»: код {}, строк {}, ошибок {}",
         output
             .status
@@ -174,15 +174,15 @@ pub fn soundcloud_search(text: &str, limit: usize) -> Vec<TrackCandidate> {
         if url.is_empty() || url.contains("api.soundcloud.com") {
             continue;
         }
-        let title = crate::names::clean_text(raw_title);
+        let title = musicol_core::names::clean_text(raw_title);
         if title.is_empty() {
             continue;
         }
-        let parsed = crate::names::parse(&title);
+        let parsed = musicol_core::names::parse(&title);
         let (artist, title) = if !parsed.artist.trim().is_empty() {
             (parsed.artist, parsed.title)
         } else {
-            (crate::names::clean_artist(uploader), title)
+            (musicol_core::names::clean_artist(uploader), title)
         };
         found.push(TrackCandidate {
             source: "SoundCloud".to_string(),
@@ -204,14 +204,14 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
     }
     let artist_query = Query::new(&query.artist, "");
     let found = metadata_options_for(&artist_query, sources, budget);
-    let wanted = crate::names::clean_text(&query.title).to_lowercase();
+    let wanted = musicol_core::names::clean_text(&query.title).to_lowercase();
     // Одна и та же песня бывает записана и латиницей, и кириллицей.
-    let wanted_cyr = crate::names::to_cyrillic(&wanted).to_lowercase();
-    let wanted_artist = crate::names::clean_text(&query.artist).to_lowercase();
+    let wanted_cyr = musicol_core::names::to_cyrillic(&wanted).to_lowercase();
+    let wanted_artist = musicol_core::names::clean_text(&query.artist).to_lowercase();
     let mut result: Vec<TrackCandidate> = Vec::new();
     for candidate in found {
-        let title = crate::names::clean_text(&candidate.title).to_lowercase();
-        let title_cyr = crate::names::to_cyrillic(&title).to_lowercase();
+        let title = musicol_core::names::clean_text(&candidate.title).to_lowercase();
+        let title_cyr = musicol_core::names::to_cyrillic(&title).to_lowercase();
         let same_song = !wanted.is_empty()
             && (title == wanted || (!wanted_cyr.is_empty() && title_cyr == wanted_cyr));
         if same_song {
@@ -224,7 +224,7 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
         // Одна и та же песня с разных площадок — одна строка: названия
         // отличаются только знаками препинания и пометками версии.
         if let Some(same) = result.iter_mut().find(|existing| {
-            crate::names::clean_text(&existing.title).to_lowercase() == title
+            musicol_core::names::clean_text(&existing.title).to_lowercase() == title
         }) {
             if !same.source.contains(&candidate.source) {
                 same.source = format!("{}, {}", same.source, candidate.source);
@@ -248,7 +248,7 @@ pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) ->
 
 /// Треки из Яндекс.Музыки: нужен OAuth-токен аккаунта.
 pub fn yandex_tracks(query: &Query, limit: usize) -> Vec<TrackCandidate> {
-    let Some(token) = crate::cookies::load_token("yandex") else {
+    let Some(token) = musicol_core::cookies::load_token("yandex") else {
         return Vec::new();
     };
     let text = format!("{} {}", query.artist, query.title);

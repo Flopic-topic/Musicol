@@ -66,7 +66,7 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             Ok((source, text)) => {
                 running -= 1;
                 if let Some(text) = text {
-                    let synced = crate::lyrics::LyricsDoc::parse(&text).is_synced();
+                    let synced = musicol_core::lyrics::LyricsDoc::parse(&text).is_synced();
                     found.push(LyricsCandidate {
                         source,
                         text,
@@ -78,7 +78,7 @@ pub fn lyrics_options_for(query: &Query) -> Vec<LyricsCandidate> {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
-    crate::paths::log_line(&format!(
+    musicol_core::paths::log_line(&format!(
         "поиск текста: вариантов {} за {} мс",
         found.len(),
         started.elapsed().as_millis()
@@ -184,8 +184,8 @@ pub fn lrclib_pick(items: &[Value], query: &Query, tolerance_s: f64) -> Option<S
 
 /// Совпадают ли названия с точностью до очистки.
 pub fn title_matches(found: &str, wanted: &str) -> bool {
-    let found = crate::names::clean_text(found).to_lowercase();
-    let wanted = crate::names::clean_text(wanted).to_lowercase();
+    let found = musicol_core::names::clean_text(found).to_lowercase();
+    let wanted = musicol_core::names::clean_text(wanted).to_lowercase();
     if found.is_empty() || wanted.is_empty() {
         return false;
     }
@@ -318,7 +318,7 @@ pub fn genius_lyrics(query: &Query) -> Option<String> {
         (format!("{short_artist} {}", query.title), false),
         (short_artist.clone(), true),
         (format!("{}", query.artist), true),
-        (crate::names::to_cyrillic(&query.text()), false),
+        (musicol_core::names::to_cyrillic(&query.text()), false),
     ] {
         let text = text.trim();
         if text.is_empty() {
@@ -351,7 +351,7 @@ pub fn genius_lyrics(query: &Query) -> Option<String> {
 /// Совпадает ли название с искомым: «Круче чем вы (feat…)» и «круче чем вы».
 pub fn same_song_title(found: &str, wanted: &str) -> bool {
     let cut = |value: &str| {
-        crate::names::clean_text(value)
+        musicol_core::names::clean_text(value)
             .to_lowercase()
             .split('(')
             .next()
@@ -384,10 +384,10 @@ pub fn genius_fetch(url: &str) -> Option<String> {
             url,
         ])
         .output()
-        .map_err(|error| crate::paths::log_line(&format!("genius: curl не запустился: {error}")))
+        .map_err(|error| musicol_core::paths::log_line(&format!("genius: curl не запустился: {error}")))
         .ok()?;
     if !output.status.success() {
-        crate::paths::log_line(&format!(
+        musicol_core::paths::log_line(&format!(
             "genius: curl {} {}",
             output.status,
             String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("")
@@ -395,7 +395,7 @@ pub fn genius_fetch(url: &str) -> Option<String> {
         return None;
     }
     let text = String::from_utf8_lossy(&output.stdout).to_string();
-    crate::paths::log_line(&format!("genius: ответ {} байт", text.len()));
+    musicol_core::paths::log_line(&format!("genius: ответ {} байт", text.len()));
     Some(text)
 }
 

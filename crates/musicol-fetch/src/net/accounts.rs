@@ -85,12 +85,12 @@ pub fn yandex_playlists_with(token: &str, artist: &str, title: &str, budget: Dur
         return Vec::new();
     };
     let playlists = yandex_playlists_json(&list);
-    let wanted_artist = crate::names::clean_text(artist).to_lowercase();
-    let wanted_title = crate::names::clean_text(title).to_lowercase();
+    let wanted_artist = musicol_core::names::clean_text(artist).to_lowercase();
+    let wanted_title = musicol_core::names::clean_text(title).to_lowercase();
     let mut found = Vec::new();
     for playlist in playlists.iter().take(60) {
         if started.elapsed() >= budget {
-            crate::paths::log_line("плейлисты аккаунта: срок вышел, часть не проверена");
+            musicol_core::paths::log_line("плейлисты аккаунта: срок вышел, часть не проверена");
             break;
         }
         let url = format!(
@@ -104,14 +104,14 @@ pub fn yandex_playlists_with(token: &str, artist: &str, title: &str, budget: Dur
             continue;
         };
         let contains = yandex_playlist_tracks_json(&json).into_iter().any(|(found_artist, found_title)| {
-            crate::names::clean_text(&found_artist).to_lowercase() == wanted_artist
-                && crate::names::clean_text(&found_title).to_lowercase() == wanted_title
+            musicol_core::names::clean_text(&found_artist).to_lowercase() == wanted_artist
+                && musicol_core::names::clean_text(&found_title).to_lowercase() == wanted_title
         });
         if contains {
             found.push(playlist.title.clone());
         }
     }
-    crate::paths::log_line(&format!(
+    musicol_core::paths::log_line(&format!(
         "плейлисты аккаунта: проверено {}, совпадений {}, {} мс",
         playlists.len().min(60),
         found.len(),

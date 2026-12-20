@@ -7,7 +7,7 @@ pub fn make_query(track: &Track) -> Query {
     let mut artist = track.artist.clone();
     let mut title = track.title.clone();
     if artist.trim().is_empty() || title.trim().is_empty() {
-        let parts = crate::names::parse(
+        let parts = musicol_core::names::parse(
             track
                 .path
                 .file_stem()
@@ -27,7 +27,7 @@ pub fn make_query(track: &Track) -> Query {
 
 /// Убирает из названия всё, что мешает поиску.
 pub fn tidy_title(value: &str) -> String {
-    crate::names::clean_text(value)
+    musicol_core::names::clean_text(value)
 }
 
 /// Совсем пустые или мусорные названия искать бессмысленно.
@@ -74,8 +74,8 @@ pub fn query_variants(query: &Query) -> Vec<String> {
     // Латиница в кириллицу: «dinastija» найдётся только как «династия».
     let latin = |value: &str| value.chars().any(|symbol| symbol.is_ascii_alphabetic());
     if latin(&query.title) || latin(&query.artist) {
-        let cyr_title = crate::names::to_cyrillic(&query.title);
-        let cyr_artist = crate::names::to_cyrillic(&query.artist);
+        let cyr_title = musicol_core::names::to_cyrillic(&query.title);
+        let cyr_artist = musicol_core::names::to_cyrillic(&query.artist);
         if !cyr_artist.is_empty() && !cyr_title.is_empty() {
             push(format!("{cyr_artist} {cyr_title}"));
         }

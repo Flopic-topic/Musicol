@@ -832,7 +832,7 @@ fn wav_bytes(samples: &[f32], rate: u32, channels: u16) -> Vec<u8> {
 
 /// Пишет простой 16-битный моно-WAV с синусоидой 440 Гц — для тестов.
 #[cfg(test)]
-pub(crate) fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::Result<()> {
+pub fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::Result<()> {
     let samples = (rate as f32 * seconds) as usize;
     let data: Vec<f32> = (0..samples)
         .map(|index| {
@@ -846,7 +846,6 @@ pub(crate) fn write_sine_wav(path: &Path, seconds: f32, rate: u32) -> std::io::R
     std::fs::write(path, wav_bytes(&data, rate, 1))
 }
 
-#[cfg(test)]
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

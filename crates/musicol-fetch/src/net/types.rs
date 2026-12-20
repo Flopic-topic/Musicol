@@ -14,7 +14,7 @@ pub struct Query {
 impl Query {
     pub fn new(artist: &str, title: &str) -> Self {
         Self {
-            artist: crate::names::clean_text(artist),
+            artist: musicol_core::names::clean_text(artist),
             title: tidy_title(title),
             duration_ms: 0,
         }

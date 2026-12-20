@@ -31,12 +31,12 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
     let started = Instant::now();
     let mut running = 0;
 
-    let yandex_token = crate::cookies::load_token("yandex");
+    let yandex_token = musicol_core::cookies::load_token("yandex");
     // Площадки любят другую азбуку: к вариантам добавляем латиницу и кириллицу.
     let mut variants = query_variants(query);
     for extra in [
-        crate::names::to_latin(&query.text()),
-        crate::names::to_cyrillic(&query.text()),
+        musicol_core::names::to_latin(&query.text()),
+        musicol_core::names::to_cyrillic(&query.text()),
     ] {
         if !extra.trim().is_empty() && !variants.contains(&extra) {
             variants.push(extra);
@@ -62,6 +62,7 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             spawn(&sender, "MusicBrainz", move || musicbrainz_covers(&variant, limit));
             running += 1;
         }
+        #[cfg(feature = "builtin-downloads")]
         if let Some(token) = yandex_token.clone() {
             let sender = sender.clone();
             let variant = variant.clone();
@@ -113,8 +114,8 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             .iter()
             .filter_map(|candidate| {
                 let haystack = format!("{} {}", candidate.title, candidate.artist).to_lowercase();
-                let title = crate::names::clean_text(&candidate.title).to_lowercase();
-                let wanted = crate::names::clean_text(&query.title).to_lowercase();
+                let title = musicol_core::names::clean_text(&candidate.title).to_lowercase();
+                let wanted = musicol_core::names::clean_text(&query.title).to_lowercase();
                 // Исполнитель с площадки должен совпасть, если он известен.
                 let artist_ok = query.artist.trim().is_empty()
                     || candidate.artist.trim().is_empty()
@@ -143,7 +144,7 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
         scored.sort_by(|left, right| right.0.cmp(&left.0));
         found = scored.into_iter().map(|(_, candidate)| candidate).collect();
     }
-    crate::paths::log_line(&format!(
+    musicol_core::paths::log_line(&format!(
         "поиск обложки: обложек {} за {} мс",
         found.len(),
         started.elapsed().as_millis()
@@ -236,6 +237,7 @@ pub fn deezer_covers(variant: &str, limit: usize) -> Vec<CoverCandidate> {
 }
 
 /// Обложки из Яндекс.Музыки: нужен токен аккаунта.
+#[cfg(feature = "builtin-downloads")]
 pub fn yandex_covers(variant: &str, token: &str, limit: usize) -> Vec<CoverCandidate> {
     let url = format!(
         "https://api.music.yandex.net/search?text={}&type=track&page=0",

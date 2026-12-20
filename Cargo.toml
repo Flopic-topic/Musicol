@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/musicol-core", "crates/musicol-tokens"]
+members = ["crates/musicol-core", "crates/musicol-fetch", "crates/musicol-tokens"]
 
 [package]
 name = "musicol"
@@ -30,12 +30,13 @@ tray-icon = "0.27.0"
 raw-window-handle = "0.6"
 base64 = "0.23.1"
 musicol-core = { path = "crates/musicol-core" }
+musicol-fetch = { path = "crates/musicol-fetch" }
 musicol-tokens = { path = "crates/musicol-tokens", optional = true }
 
 [features]
 default = ["builtin-downloads"]
 # Встроенный загрузчик через yt-dlp. Официальная сборка: --no-default-features.
-builtin-downloads = ["dep:musicol-tokens", "musicol-core/builtin-downloads"]
+builtin-downloads = ["dep:musicol-tokens", "musicol-core/builtin-downloads", "musicol-fetch/builtin-downloads"]
 
 [profile.release]
 opt-level = 2

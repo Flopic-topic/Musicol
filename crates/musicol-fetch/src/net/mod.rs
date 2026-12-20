@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::model::Track;
-use crate::theme::Settings;
+use musicol_core::model::Track;
+use musicol_core::theme::Settings;
 
 mod types;
 pub use types::*;
@@ -54,6 +54,35 @@ const BROWSER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Небольшой WAV с синусоидой: для проверок длительности и прогресса.
+    fn write_sine(path: &std::path::Path, seconds: f32) {
+        let rate = 44_100u32;
+        let samples = (rate as f32 * seconds) as usize;
+        let data_len = (samples * 2) as u32;
+        let mut buffer = Vec::with_capacity(44 + data_len as usize);
+        buffer.extend_from_slice(b"RIFF");
+        buffer.extend_from_slice(&(36 + data_len).to_le_bytes());
+        buffer.extend_from_slice(b"WAVEfmt ");
+        buffer.extend_from_slice(&16u32.to_le_bytes());
+        buffer.extend_from_slice(&1u16.to_le_bytes());
+        buffer.extend_from_slice(&1u16.to_le_bytes());
+        buffer.extend_from_slice(&rate.to_le_bytes());
+        buffer.extend_from_slice(&(rate * 2).to_le_bytes());
+        buffer.extend_from_slice(&2u16.to_le_bytes());
+        buffer.extend_from_slice(&16u16.to_le_bytes());
+        buffer.extend_from_slice(b"data");
+        buffer.extend_from_slice(&data_len.to_le_bytes());
+        for index in 0..samples {
+            let time = index as f32 / rate as f32;
+            let value = (time * 440.0 * std::f32::consts::TAU).sin() * 0.25 * i16::MAX as f32;
+            buffer.extend_from_slice(&(value as i16).to_le_bytes());
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(path, buffer).expect("wav");
+    }
 
     fn track(artist: &str, title: &str, file: &str) -> Track {
         Track {
@@ -121,7 +150,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_covers_for_user_tracks() {
-        let db = match crate::db::Db::open(&crate::paths::db_path()) {
+        let db = match musicol_core::db::Db::open(&musicol_core::paths::db_path()) {
             Ok(db) => db,
             Err(error) => {
                 println!("база не открылась: {error}");
@@ -197,7 +226,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_yandex_playlist() {
-        let Some(token) = crate::cookies::load_token("yandex") else {
+        let Some(token) = musicol_core::cookies::load_token("yandex") else {
             println!("нет входа в Яндекс — проверка пропущена");
             return;
         };
@@ -290,7 +319,7 @@ mod tests {
             synced: true,
         };
         assert!(candidate.synced);
-        let doc = crate::lyrics::LyricsDoc::parse(&candidate.text);
+        let doc = musicol_core::lyrics::LyricsDoc::parse(&candidate.text);
         assert!(doc.is_synced());
     }
 
@@ -395,7 +424,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_download_with_progress() {
-        let dir = crate::model::temp_sub("tests/download");
+        let dir = musicol_core::model::temp_sub("tests/download");
         std::fs::create_dir_all(&dir).unwrap();
         let path = download_audio("radiohead creep", &dir, 20, Platform::Youtube)
             .expect("скачивание прошло");
@@ -406,7 +435,7 @@ mod tests {
             download_progress()
         );
         assert_eq!(download_progress(), 100);
-        let meta = crate::library::read_meta(&path).expect("метаданные читаются");
+        let meta = musicol_core::library::read_meta(&path).expect("метаданные читаются");
         println!(
             "теги: «{}» / {}, обложка {}",
             meta.title, meta.artist, meta.has_art
@@ -417,18 +446,18 @@ mod tests {
     #[test]
     #[ignore]
     fn live_repair_file() {
-        let dir = crate::model::temp_sub("tests/repair");
+        let dir = musicol_core::model::temp_sub("tests/repair");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("creep.wav");
         let _ = std::fs::remove_file(&path);
-        crate::audio::tests::write_sine(&path, 1.0);
+        write_sine(&path, 1.0);
         let mut item = track("Radiohead", "Creep", "creep.wav");
         item.path = path.clone();
         let sources = Sources::from_settings(&Settings::default());
         let result = repair_file(&item, sources, Duration::from_secs(8));
         println!("дооформление: {result:?}");
         assert!(result.is_ok(), "должно что-то найтись");
-        let meta = crate::library::read_meta(&path).expect("метаданные");
+        let meta = musicol_core::library::read_meta(&path).expect("метаданные");
         println!("после: «{}» / {}, обложка {}", meta.title, meta.artist, meta.has_art);
         assert!(meta.has_art, "обложка должна записаться");
     }
@@ -442,13 +471,13 @@ mod tests {
         assert!(!info.title.trim().is_empty());
         assert!(info.thumbnail.is_some());
 
-        let dir = crate::model::temp_sub("tests/embed");
+        let dir = musicol_core::model::temp_sub("tests/embed");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("check.wav");
         let _ = std::fs::remove_file(&path);
-        crate::audio::tests::write_sine(&path, 1.0);
+        write_sine(&path, 1.0);
         embed_download_metadata(&path, "ytsearch1:envel кошка");
-        let track = crate::library::read_meta(&path).expect("метаданные читаются");
+        let track = musicol_core::library::read_meta(&path).expect("метаданные читаются");
         println!("после записи: «{}» / {}, обложка {}", track.title, track.artist, track.has_art);
         assert!(!track.title.trim().is_empty());
         assert!(track.has_art, "обложка должна записаться");
@@ -714,9 +743,9 @@ mod tests {
     #[test]
     #[ignore]
     fn live_downloads_short_audio() {
-        let dir = crate::model::temp_sub("tests/download");
+        let dir = musicol_core::model::temp_sub("tests/download");
         let path = download_audio("Radiohead Creep", &dir, 10, Platform::Youtube).expect("скачивание");
-        let duration = crate::audio::probe_ms(&path).expect("файл читается") / 1000;
+        let duration = musicol_core::audio::probe_ms(&path).expect("файл читается") / 1000;
         println!("скачано: {} ({duration} с)", path.display());
         assert!((200..=320).contains(&duration), "длительность {duration} с");
     }
@@ -738,15 +767,15 @@ mod yandex_live_tests {
     #[test]
     #[ignore]
     fn live_yandex_download_search() {
-        crate::theme::apply(&crate::theme::Settings::default());
-        match crate::cookies::load_token("yandex") {
+        musicol_core::theme::apply(&musicol_core::theme::Settings::default());
+        match musicol_core::cookies::load_token("yandex") {
             Some(token) => println!("токен длиной {}", token.len()),
             None => {
                 println!("токена нет");
                 return;
             }
         }
-        let token = crate::cookies::load_token("yandex").unwrap();
+        let token = musicol_core::cookies::load_token("yandex").unwrap();
         let url = format!(
             "https://api.music.yandex.net/search?text={}&type=track&page=0",
             escape("radiohead creep")

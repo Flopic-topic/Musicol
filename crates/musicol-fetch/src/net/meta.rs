@@ -20,8 +20,8 @@ pub fn artists_overlap(found: &str, wanted: &str) -> bool {
 }
 
 pub fn artist_matches(found: &str, wanted: &str) -> bool {
-    let found = crate::names::clean_text(found).to_lowercase();
-    let wanted = crate::names::clean_text(wanted).to_lowercase();
+    let found = musicol_core::names::clean_text(found).to_lowercase();
+    let wanted = musicol_core::names::clean_text(wanted).to_lowercase();
     if found.is_empty() || wanted.is_empty() {
         return false;
     }
@@ -56,7 +56,7 @@ pub fn metadata_options_for(
         spawn(&sender, "MusicBrainz", move || musicbrainz_tracks(&query, 10));
         running += 1;
     }
-    if crate::cookies::has_token("yandex") {
+    if musicol_core::cookies::has_token("yandex") {
         let query = query.clone();
         spawn(&sender, "Яндекс", move || yandex_tracks(&query, 10));
         running += 1;
@@ -95,7 +95,7 @@ pub fn metadata_options_for(
             &candidate.artist,
         )
     });
-    crate::paths::log_line(&format!(
+    musicol_core::paths::log_line(&format!(
         "поиск трека: вариантов {} за {} мс",
         found.len(),
         started.elapsed().as_millis()
@@ -269,7 +269,7 @@ pub fn repair_file(track: &Track, sources: Sources, budget: Duration) -> Result<
     if query.title.trim().is_empty() {
         return Err("у файла нет названия — искать нечего".to_string());
     }
-    let mut edit = crate::tags::TagEdit::default();
+    let mut edit = musicol_core::tags::TagEdit::default();
     let mut what = Vec::new();
 
     if let Some(candidate) = metadata_options_for(&query, sources, budget)
@@ -305,7 +305,7 @@ pub fn repair_file(track: &Track, sources: Sources, budget: Duration) -> Result<
     if what.is_empty() {
         return Err("ничего нового не нашлось".to_string());
     }
-    crate::tags::write_tags(&track.path, &edit).map(|_| what.join(", ")).map_err(|error| error)
+    musicol_core::tags::write_tags(&track.path, &edit).map(|_| what.join(", ")).map_err(|error| error)
 }
 
 /// Почему-то найденный трек так назван: убираем канал и служебные хвосты.
@@ -395,7 +395,7 @@ pub fn media_info(source: &str) -> Option<MediaInfo> {
 /// а на площадках они есть. Берём только уверенное совпадение по автору
 /// и длительности, иначе остаётся как было.
 pub fn fill_album(path: &std::path::Path, actual_s: f64) {
-    let Some(meta) = crate::library::read_meta(path) else {
+    let Some(meta) = musicol_core::library::read_meta(path) else {
         return;
     };
     if !meta.album.trim().is_empty() || meta.artist.trim().is_empty() {
@@ -417,17 +417,17 @@ pub fn fill_album(path: &std::path::Path, actual_s: f64) {
     let Some(candidate) = best else {
         return;
     };
-    let edit = crate::tags::TagEdit {
+    let edit = musicol_core::tags::TagEdit {
         album: Some(candidate.album.clone()),
         year: Some(candidate.year.clone()).filter(|value| value.len() == 4),
         ..Default::default()
     };
-    match crate::tags::write_tags(path, &edit) {
-        Ok(_) => crate::paths::log_line(&format!(
+    match musicol_core::tags::write_tags(path, &edit) {
+        Ok(_) => musicol_core::paths::log_line(&format!(
             "скачивание: альбом «{}» найден на площадке",
             candidate.album
         )),
-        Err(error) => crate::paths::log_line(&format!("скачивание: альбом не записался: {error}")),
+        Err(error) => musicol_core::paths::log_line(&format!("скачивание: альбом не записался: {error}")),
     }
 }
 
@@ -439,7 +439,7 @@ pub fn tag_external_file(path: &std::path::Path) -> Result<String, String> {
         .file_stem()
         .and_then(|value| value.to_str())
         .unwrap_or_default();
-    let parts = crate::names::parse(stem);
+    let parts = musicol_core::names::parse(stem);
     let title = if parts.title.trim().is_empty() {
         stem.trim().to_string()
     } else {
@@ -458,23 +458,23 @@ pub fn tag_external_file(path: &std::path::Path) -> Result<String, String> {
         let candidates = crate::net::cover_options(&query, sources, 3);
         crate::net::pick_cover(&candidates, Duration::from_secs(5)).map(|(_, bytes)| bytes)
     };
-    let edit = crate::tags::TagEdit {
+    let edit = musicol_core::tags::TagEdit {
         title: Some(title.clone()),
         artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
         cover,
         ..Default::default()
     };
-    crate::tags::write_tags(path, &edit).map_err(|error| error.to_string())?;
+    musicol_core::tags::write_tags(path, &edit).map_err(|error| error.to_string())?;
     Ok(format!("{artist} — {title}"))
 }
 
 /// Записывает в скачанный файл название, автора и обложку с площадки.
 pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     let Some(info) = media_info(source) else {
-        crate::paths::log_line("скачивание: сведения о ролике не получены");
+        musicol_core::paths::log_line("скачивание: сведения о ролике не получены");
         return;
     };
-    let parts = crate::names::parse(&info.title);
+    let parts = musicol_core::names::parse(&info.title);
     let title = if parts.title.trim().is_empty() {
         info.title.clone()
     } else {
@@ -490,17 +490,17 @@ pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
         .as_deref()
         .and_then(download_bytes)
         .filter(|bytes| bytes.len() > 1024);
-    let edit = crate::tags::TagEdit {
+    let edit = musicol_core::tags::TagEdit {
         title: Some(title.clone()),
         artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
         cover: cover.clone(),
         ..Default::default()
     };
-    match crate::tags::write_tags(path, &edit) {
-        Ok(report) => crate::paths::log_line(&format!(
+    match musicol_core::tags::write_tags(path, &edit) {
+        Ok(report) => musicol_core::paths::log_line(&format!(
             "скачивание: теги записаны («{artist} — {title}», обложка {})",
             if report.cover_saved { "есть" } else { "нет" }
         )),
-        Err(error) => crate::paths::log_line(&format!("скачивание: теги не записались: {error}")),
+        Err(error) => musicol_core::paths::log_line(&format!("скачивание: теги не записались: {error}")),
     }
 }

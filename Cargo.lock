@@ -2433,6 +2433,7 @@ dependencies = [
  "image",
  "lofty",
  "musicol-core",
+ "musicol-fetch",
  "musicol-tokens",
  "raw-window-handle",
  "regex",
@@ -2473,6 +2474,21 @@ dependencies = [
  "ureq",
  "walkdir",
  "zip",
+]
+
+[[package]]
+name = "musicol-fetch"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "flate2",
+ "image",
+ "musicol-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
 ]
 
 [[package]]

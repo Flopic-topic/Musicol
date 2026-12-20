@@ -40,7 +40,7 @@ pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
 
 /// Запасной путь через ffmpeg: перепаковывает поток и вписывает теги.
 fn write_tags_ffmpeg(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
-    if !crate::net::ffmpeg_ready() {
+    if !crate::ffmpeg::ready() {
         return Err("ffmpeg не установлен".to_string());
     }
     let stem = path
@@ -52,7 +52,7 @@ fn write_tags_ffmpeg(path: &Path, edit: &TagEdit) -> Result<WriteReport, String>
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_else(|| "mp3".to_string());
     let target = path.with_file_name(format!("{stem}.musicol-tmp.{extension}"));
-    let mut command = std::process::Command::new(crate::net::ffmpeg_program());
+    let mut command = std::process::Command::new(crate::ffmpeg::program());
     command.args(["-y", "-i"]).arg(path);
     let mut cover_path: Option<std::path::PathBuf> = None;
     if let Some(bytes) = &edit.cover {

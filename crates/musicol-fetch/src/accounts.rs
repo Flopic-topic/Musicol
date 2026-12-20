@@ -60,7 +60,7 @@ pub fn validate(engine: &str, cookie: &str) -> Result<(), String> {
         "yandex" => crate::net::yandex_validate(cookie.trim()),
         _ => {
             // Spotify работает по Client ID и Secret из настроек — вход на сайте не нужен.
-            let settings = crate::theme::settings();
+            let settings = musicol_core::theme::settings();
             let keys = crate::net::SpotifyKeys {
                 id: settings.spotify_id.clone(),
                 secret: settings.spotify_secret.clone(),
@@ -119,7 +119,7 @@ pub fn save_session(profile: &Path, engine: &str, cookie: &str) -> Result<(), St
         "engine": engine,
         "cookie": session_cookie_name(engine),
         "value": cookie.trim(),
-        "saved_at": crate::model::now_secs(),
+        "saved_at": musicol_core::model::now_secs(),
     });
     let text = serde_json::to_string_pretty(&payload).map_err(|error| error.to_string())?;
     std::fs::write(session_path(profile), text).map_err(|error| error.to_string())
@@ -144,7 +144,7 @@ mod tests {
 
     #[test]
     fn session_round_trip() {
-        let dir = crate::model::temp_sub("tests/accounts");
+        let dir = musicol_core::model::temp_sub("tests/accounts");
         let _ = std::fs::create_dir_all(&dir);
         save_session(&dir, "soundcloud", "abc").unwrap();
         assert_eq!(session(&dir, "soundcloud"), Some("abc".to_string()));

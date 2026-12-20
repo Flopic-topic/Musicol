@@ -8,9 +8,9 @@
 
 ```
 Cargo.toml (workspace)
-├── crates/musicol-tokens   — токены и вход через браузер        ← готово
-├── crates/musicol-core     — модель, база, звук, теги, сеть, тема ← готово
-├── crates/musicol-fetch    — yt-dlp, площадки, Яндекс, обложки с площадок ← осталось
+├── crates/musicol-tokens   — токены и вход через браузер          готово
+├── crates/musicol-core     — модель, база, звук, теги, тема        готово
+├── crates/musicol-fetch    — обложки, тексты, площадки, скачивание готово
 └── src/                    — окно: app, ui, mini, icons, keys, system
 ```
 
@@ -45,7 +45,21 @@ DPAPI-хранилище, чтение cookie из Chromium и Firefox, запу
 11 в токенах), обе сборки собираются, в официальной по-прежнему ноль строк
 `yt-dlp`, `ffmpeg-static`, `CryptProtectData`.
 
-## Что осталось: `crates/musicol-fetch`
+## `crates/musicol-fetch` — сделано 20.12.2026
+
+Перенесены целиком: `net/download.rs`, `net/meta.rs`, `net/similar.rs`, `net/accounts.rs`,
+`net/covers.rs`, `net/lyrics.rs`, `net/http.rs`, `net/types.rs`, `net/query.rs`, плюс
+`accounts.rs` (4423 строки). Ядро сети больше не содержит.
+
+Что пришлось разделить: `ffmpeg.rs` остался в ядре — путь к ffmpeg нужен тегам при
+переводе в mp3, и это не скачивание. `tags.rs` теперь спрашивает `crate::ffmpeg::…`
+вместо `crate::net::…`.
+
+Флаг `builtin-downloads` работает на уровне пакета: без него в сборку не попадают
+`net/download.rs`, обложки и поиск Яндекса, а вместо них стоят заглушки
+`net/download_off.rs`. Проверено строками в бинарнике.
+
+## Как это делалось (исходный план, оставлен для истории)
 
 Загрузчик пока живёт в `musicol-core::net` под флагом `builtin-downloads`. Чтобы
 вынести его в отдельный пакет, нужен один шаг — перенести сетевой слой целиком:
