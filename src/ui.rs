@@ -248,6 +248,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     eq_target_window(app, ui, &palette);
     delete_window(app, ui, &palette);
     search_window(app, ui, &palette);
+    queue_save_window(app, ui, &palette);
     similar_window(app, ui, &palette);
     playlist_matches_window(app, ui, &palette);
     download_window(app, ui, &palette);
@@ -728,6 +729,20 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     | View::PlaylistDetail(_)
             );
             ui.add_space(px(10.0));
+            if app.view == View::Queue {
+                if pill_button(ui, "Перемешать", app.queue.shuffle, palette)
+                    .on_hover_text("перемешать все треки в очереди один раз")
+                    .clicked()
+                {
+                    app.shuffle_queue_once();
+                }
+                if pill_button(ui, "В плейлист", false, palette)
+                    .on_hover_text("сохранить очередь отдельным плейлистом")
+                    .clicked()
+                {
+                    app.queue_save_name = Some(default_queue_name());
+                }
+            }
             if pill_button(ui, "Дубликаты", app.show_duplicates, palette).clicked() {
                 app.show_duplicates = true;
             }
@@ -797,6 +812,8 @@ enum TrackAction {
     Delete,
     AddTo(i64),
     Detach(i64),
+    MoveUp,
+    MoveDown,
 }
 
 fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
@@ -821,6 +838,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut play: Option<i64> = None;
     let mut pending: Option<(i64, TrackAction)> = None;
     let playing_id = app.playing;
+    let allow_move = matches!(app.view, View::Queue | View::PlaylistDetail(_));
     let sources = app.track_sources.clone();
     let art = &mut app.art;
     egui::ScrollArea::vertical()
@@ -854,6 +872,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     &playlists,
                     current_playlist,
                     source,
+                    allow_move,
                     palette,
                 ) {
                     Some(TrackAction::Play) => play = Some(track.id),
@@ -872,10 +891,25 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::Play => app.play_track(track_id, &ids),
             TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
             TrackAction::Delete => app.ask_delete(track_id),
+            TrackAction::MoveUp | TrackAction::MoveDown => {
+                let delta = if matches!(action, TrackAction::MoveUp) { -1 } else { 1 };
+                match app.view {
+                    View::Queue => app.move_in_queue(track_id, delta),
+                    View::PlaylistDetail(playlist) => app.move_in_playlist(playlist, track_id, delta),
+                    _ => {}
+                }
+            }
         }
     } else if let Some(track_id) = play {
         app.play_track(track_id, &ids);
     }
+}
+
+/// Имя нового плейлиста из очереди: дата и время, чтобы не думать.
+fn default_queue_name() -> String {
+    let now = crate::app::now_text();
+    let date = now.get(0..16).unwrap_or("Очередь").to_string();
+    format!("Очередь {date}")
 }
 
 /// Одна строка списка.
@@ -889,6 +923,7 @@ fn track_row(
     playlists: &[(i64, String, usize)],
     current_playlist: Option<i64>,
     source: Option<&str>,
+    allow_move: bool,
     palette: &Palette,
 ) -> Option<TrackAction> {
     let width = ui.available_width();
@@ -1063,6 +1098,50 @@ fn track_row(
 
     if action.is_some() {
         return action;
+    }
+    if allow_move {
+        // Стрелки перемещения — в правом краю строки.
+        let side = px(20.0);
+        let up_rect = Rect::from_center_size(
+            Pos2::new(rect.right() - side * 1.4, rect.center().y - row_height * 0.18),
+            Vec2::splat(side),
+        );
+        let down_rect = Rect::from_center_size(
+            Pos2::new(rect.right() - side * 1.4, rect.center().y + row_height * 0.18),
+            Vec2::splat(side),
+        );
+        let up = ui.interact(
+            up_rect,
+            egui::Id::new(("move-up", track.id)),
+            Sense::click(),
+        );
+        let down = ui.interact(
+            down_rect,
+            egui::Id::new(("move-down", track.id)),
+            Sense::click(),
+        );
+        for (hit, glyph, rect) in [
+            (up.clone(), Glyph::ArrowUp, up_rect),
+            (down.clone(), Glyph::ArrowDown, down_rect),
+        ] {
+            draw_glyph(
+                ui.painter(),
+                rect.center(),
+                px(11.0),
+                glyph,
+                if hit.hovered() {
+                    palette.text
+                } else {
+                    palette.muted
+                },
+            );
+        }
+        if up.clicked() {
+            return Some(TrackAction::MoveUp);
+        }
+        if down.clicked() {
+            return Some(TrackAction::MoveDown);
+        }
     }
     if response.clicked() {
         return Some(TrackAction::Play);
@@ -2617,21 +2696,34 @@ fn section_system(
                             .cloned()
                             .unwrap_or_default()
                     });
-                let mut text = value;
                 ui.horizontal(|ui| {
                     ui.add_space(px(16.0));
                     ui.add_sized([px(170.0), px(20.0)], egui::Label::new(label));
+                    let waiting = app.hotkey_capture.as_deref() == Some(action);
+                    let text = if waiting {
+                        "нажмите сочетание…".to_string()
+                    } else if value.trim().is_empty() {
+                        "не задано".to_string()
+                    } else {
+                        value.clone()
+                    };
                     if ui
-                        .add(egui::TextEdit::singleline(&mut text).desired_width(px(160.0)))
-                        .lost_focus()
+                        .add_sized(
+                            [px(190.0), px(22.0)],
+                            egui::Button::new(text).fill(if waiting {
+                                palette.accent.gamma_multiply(0.25)
+                            } else {
+                                palette.card
+                            }),
+                        )
+                        .on_hover_text("нажмите и затем наберите сочетание клавиш")
+                        .clicked()
                     {
-                        new_binding = Some((action.to_string(), text.clone()));
+                        app.hotkey_capture = Some(action.to_string());
                     }
                 });
             }
-            if let Some((action, text)) = new_binding {
-                app.set_hotkey(&action, &text);
-            }
+            let _ = &mut new_binding;
         }
         // Подстраница «Аккаунты»: вход через браузер и токен вручную.
         2 => {
@@ -3637,6 +3729,53 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     if confirm || cancel || !open {
         app.pending_delete = None;
+    }
+}
+
+/// Маленькое окно: имя плейлиста, куда сохраняется очередь.
+fn queue_save_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let Some(mut name) = app.queue_save_name.clone() else {
+        return;
+    };
+    let mut open = true;
+    let mut save = false;
+    egui::Window::new("Сохранить очередь")
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .default_width(px(320.0))
+        .show(ui.ctx(), |ui| {
+            ui.label(
+                egui::RichText::new("Название плейлиста")
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY),
+            );
+            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                save = true;
+            }
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                if ui.button("Сохранить").clicked() {
+                    save = true;
+                }
+                if ui.button("Отмена").clicked() {
+                    app.queue_save_name = None;
+                }
+            });
+        });
+    if save {
+        app.save_queue_as_playlist(&name);
+        app.queue_save_name = None;
+        return;
+    }
+    if app.queue_save_name.is_some() {
+        app.queue_save_name = Some(name);
+    }
+    if !open {
+        app.queue_save_name = None;
     }
 }
 

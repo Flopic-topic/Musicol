@@ -485,6 +485,26 @@ impl Db {
         );
     }
 
+    /// Сдвигает трек в плейлисте на одну позицию вверх или вниз.
+    pub fn move_playlist_item(&self, playlist_id: i64, track_id: i64, delta: i64) {
+        let items = self.playlist_tracks(playlist_id);
+        let Some(index) = items.iter().position(|item| *item == track_id) else {
+            return;
+        };
+        let target = index as i64 + delta;
+        if target < 0 || target as usize >= items.len() {
+            return;
+        }
+        let mut order = items;
+        order.swap(index, target as usize);
+        for (position, item) in order.iter().enumerate() {
+            let _ = self.conn.execute(
+                "UPDATE playlist_items SET pos = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                params![position as i64 + 1, playlist_id, item],
+            );
+        }
+    }
+
     pub fn remove_from_playlist(&self, playlist_id: i64, track_id: i64) {
         let position: Option<i64> = self
             .conn

@@ -812,6 +812,10 @@ pub struct App {
     pub centered_track: Option<i64>,
     /// Когда нажали «удалить всё» — для подтверждения через пять секунд.
     pub wipe_armed_at: Option<Instant>,
+    /// Ввод имени при сохранении очереди в плейлист.
+    pub queue_save_name: Option<String>,
+    /// Какое действие ждёт нажатия клавиш для нового сочетания.
+    pub hotkey_capture: Option<String>,
     pub duration_ms: u64,
     pub engine: Option<Engine>,
     pub art: ArtCache,
@@ -999,6 +1003,8 @@ impl App {
             smooth_ms: 0.0,
             centered_track: None,
             wipe_armed_at: None,
+            queue_save_name: None,
+            hotkey_capture: None,
             duration_ms: 0,
             engine: None,
             art: ArtCache::new(art_dir()),
@@ -1860,6 +1866,107 @@ impl App {
         } else if self.search_active >= self.search_tabs.len() {
             self.search_active = self.search_tabs.len() - 1;
         }
+    }
+
+    /// Один раз перемешивает очередь: текущий трек остаётся на месте,
+    /// остальные идут в случайном порядке.
+    pub fn shuffle_queue_once(&mut self) {
+        if self.queue.items.len() < 2 {
+            self.status = "в очереди нечего перемешивать".to_string();
+            return;
+        }
+        // Текущий трек ставим первым, остальные перемешиваем.
+        let current = self
+            .queue
+            .cursor
+            .filter(|index| *index < self.queue.items.len());
+        let mut items = self.queue.items.clone();
+        let mut head: Option<crate::model::QueueItem> = None;
+        if let Some(index) = current {
+            head = Some(items.remove(index));
+        }
+        let mut seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15);
+        for index in (1..items.len()).rev() {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let target = (seed >> 33) as usize % (index + 1);
+            items.swap(index, target);
+        }
+        if let Some(head) = head {
+            items.insert(0, head);
+            self.queue.cursor = Some(0);
+        } else {
+            self.queue.cursor = self.queue.cursor.filter(|index| *index < items.len());
+        }
+        self.queue.items = items;
+        self.status = "очередь перемешана".to_string();
+        self.mark_dirty();
+    }
+
+    /// Двигает трек в очереди на одну позицию.
+    pub fn move_in_queue(&mut self, track_id: i64, delta: i64) {
+        let Some(index) = self
+            .queue
+            .items
+            .iter()
+            .position(|item| item.track_id == track_id)
+        else {
+            return;
+        };
+        let target = index as i64 + delta;
+        if target < 0 || target as usize >= self.queue.items.len() {
+            return;
+        }
+        let target = target as usize;
+        self.queue.items.swap(index, target);
+        // Курсор едет за играющим треком, иначе перескочит на другой.
+        match self.queue.cursor {
+            Some(cursor) if cursor == index => self.queue.cursor = Some(target),
+            Some(cursor) if cursor == target => self.queue.cursor = Some(index),
+            _ => {}
+        }
+        self.mark_dirty();
+    }
+
+    /// Двигает трек внутри плейлиста на одну позицию.
+    pub fn move_in_playlist(&mut self, playlist_id: i64, track_id: i64, delta: i64) {
+        if let Some(db) = self.db.as_ref() {
+            db.move_playlist_item(playlist_id, track_id, delta);
+        }
+    }
+
+    /// Сохраняет очередь отдельным плейлистом.
+    pub fn save_queue_as_playlist(&mut self, name: &str) {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            self.playlist_rename = None;
+            return;
+        }
+        if self.queue.items.is_empty() {
+            self.status = "очередь пуста".to_string();
+            return;
+        }
+        let count = self.queue.items.len();
+        self.create_playlist(&name);
+        if let Some(db) = self.db.as_ref() {
+            if let Some(id) = db
+                .playlists()
+                .into_iter()
+                .rev()
+                .find(|playlist| playlist.name == name)
+                .map(|playlist| playlist.id)
+            {
+                for item in self.queue.items.clone() {
+                    db.add_to_playlist(id, item.track_id);
+                }
+            }
+        }
+        self.reload();
+        self.status = format!("очередь сохранена в плейлист «{name}» ({count} треков)");
     }
 
     /// Прячет окно в трей по кнопке — то же, что крестик при включённой настройке.
@@ -4084,7 +4191,8 @@ impl App {
         }
     }
 
-    /// Удаляет приложение вместе с данными: настройки, база, кэш, автозапуск
+    
+/// Удаляет приложение вместе с данными: настройки, база, кэш, автозапуск
     /// и сам exe. Вызывается только после подтверждения.
     pub fn wipe_everything(&mut self) {
         log_line("удаление приложения: стираю данные");
@@ -4161,6 +4269,14 @@ impl eframe::App for App {
         self.update_system();
         self.poll_scan();
         self.poll_engine();
+        // Редактор сочетаний: следующее нажатие становится биндом.
+        if let Some(action) = self.hotkey_capture.clone() {
+            if let Some(chord) = captured_chord(ctx) {
+                self.set_hotkey(&action, &chord);
+                self.hotkey_capture = None;
+                self.status = format!("{}: {chord}", crate::keys::action_label(&action));
+            }
+        }
         // Ctrl+F — к полю поиска, как в браузере.
         if ctx.input(|input| input.modifiers.command && input.key_pressed(egui::Key::F)) {
             self.focus_search = true;
@@ -4523,5 +4639,55 @@ mod tests {
     }
 }
 
-
-
+/// Сочетание, которое человек только что нажал: «ctrl+shift+k».
+fn captured_chord(ctx: &egui::Context) -> Option<String> {
+    let mut pressed: Option<String> = None;
+    ctx.input(|input| {
+        for event in &input.events {
+            let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            // Модификаторы сами по себе не считаем.
+            if matches!(
+                key,
+                egui::Key::ControlLeft
+                    | egui::Key::ControlRight
+                    | egui::Key::ShiftLeft
+                    | egui::Key::ShiftRight
+                    | egui::Key::AltLeft
+                    | egui::Key::AltRight
+            ) {
+                continue;
+            }
+            let mut parts: Vec<String> = Vec::new();
+            if modifiers.ctrl || modifiers.command {
+                parts.push("ctrl".to_string());
+            }
+            if modifiers.alt {
+                parts.push("alt".to_string());
+            }
+            if modifiers.shift {
+                parts.push("shift".to_string());
+            }
+            let name = match key {
+                egui::Key::ArrowUp => "up".to_string(),
+                egui::Key::ArrowDown => "down".to_string(),
+                egui::Key::ArrowLeft => "left".to_string(),
+                egui::Key::ArrowRight => "right".to_string(),
+                egui::Key::Space => "space".to_string(),
+                egui::Key::Enter => "return".to_string(),
+                egui::Key::Escape => "escape".to_string(),
+                other => format!("{other:?}").to_lowercase(),
+            };
+            parts.push(name);
+            pressed = Some(parts.join("+"));
+        }
+    });
+    pressed
+}
