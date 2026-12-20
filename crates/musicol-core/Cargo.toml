@@ -24,6 +24,7 @@ base64 = "0.23.1"
 toml = "0.8"
 zip = "2"
 musicol-tokens = { path = "../musicol-tokens", optional = true }
+wasapi = "0.28.0"
 
 [features]
 default = []

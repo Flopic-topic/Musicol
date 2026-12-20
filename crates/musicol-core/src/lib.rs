@@ -21,6 +21,7 @@ pub mod cookies;
 pub mod db;
 pub mod decor;
 pub mod eq;
+pub mod exclusive;
 pub mod ffmpeg;
 pub mod gain;
 pub mod library;

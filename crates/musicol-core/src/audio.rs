@@ -551,11 +551,54 @@ pub struct Engine {
     receiver: Receiver<AudioEvent>,
     /// Следующий трек, уже стоящий в очереди плеера: стык между треками исчезает.
     pending: Option<(i64, Arc<AtomicU64>)>,
+    /// Эксклюзивный выход: когда он открыт, звук идёт мимо общего микшера.
+    exclusive: Option<crate::exclusive::Exclusive>,
 }
 
 impl Engine {
     /// Открывает устройство вывода. `None` — звуковой карты нет или она занята.
     pub fn start(buffer_ms: u32, device: Option<&str>) -> Option<Self> {
+        Self::start_with(buffer_ms, device, false)
+    }
+
+    /// Открывает звук. `exclusive` — попробовать WASAPI exclusive; при неудаче
+    /// приложение продолжит играть через общий микшер.
+    pub fn start_with(buffer_ms: u32, device: Option<&str>, exclusive: bool) -> Option<Self> {
+        if exclusive {
+            match crate::exclusive::Exclusive::open(device) {
+                Ok(stream) => {
+                    crate::paths::log_line(&format!("аудиовыход: {}", stream.format().title()));
+                    let format = stream.format().clone();
+                    // Общий выход тоже нужен: предпросмотр и мэшап живут в нём.
+                    let sink = open_sink(buffer_ms, device)?;
+                    let player = Player::connect_new(sink.mixer());
+                    let overlay = Player::connect_new(sink.mixer());
+                    overlay.set_volume(0.0);
+                    let (sender, receiver) = channel();
+                    return Some(Self {
+                        pending: None,
+                        sink,
+                        player,
+                        overlay,
+                        rate: format.rate,
+                        channels: format.channels,
+                        volume: 1.0,
+                        muted: false,
+                        current: None,
+                        start_ms: 0,
+                        frames: Arc::new(AtomicU64::new(0)),
+                        sender,
+                        receiver,
+                        exclusive: Some(stream),
+                    });
+                }
+                Err(error) => {
+                    crate::paths::log_line(&format!(
+                        "аудиовыход: exclusive не открылся ({error}), играю через общий микшер"
+                    ));
+                }
+            }
+        }
         let sink = open_sink(buffer_ms, device)?;
         let player = Player::connect_new(sink.mixer());
         let overlay = Player::connect_new(sink.mixer());
@@ -580,6 +623,7 @@ impl Engine {
             frames: Arc::new(AtomicU64::new(0)),
             sender,
             receiver,
+            exclusive: None,
         })
     }
 
@@ -597,7 +641,15 @@ impl Engine {
     }
 
     pub fn has_source(&self) -> bool {
+        if let Some(stream) = self.exclusive.as_ref() {
+            return !stream.is_finished();
+        }
         !self.player.empty()
+    }
+
+    /// Работает ли эксклюзивный выход.
+    pub fn is_exclusive(&self) -> bool {
+        self.exclusive.is_some()
     }
 
     pub fn current(&self) -> Option<i64> {
@@ -607,11 +659,17 @@ impl Engine {
     pub fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.5);
         self.player.set_volume(self.effective_volume());
+        if let Some(stream) = self.exclusive.as_ref() {
+            stream.set_volume(self.effective_volume());
+        }
     }
 
     pub fn set_muted(&mut self, muted: bool) {
         self.muted = muted;
         self.player.set_volume(self.effective_volume());
+        if let Some(stream) = self.exclusive.as_ref() {
+            stream.set_volume(self.effective_volume());
+        }
     }
 
     pub fn effective_volume(&self) -> f32 {
@@ -623,10 +681,16 @@ impl Engine {
     }
 
     pub fn pause(&self) {
+        if let Some(stream) = self.exclusive.as_ref() {
+            stream.set_paused(true);
+        }
         self.player.pause();
     }
 
     pub fn resume(&self) {
+        if let Some(stream) = self.exclusive.as_ref() {
+            stream.set_paused(false);
+        }
         self.player.play();
     }
 
@@ -660,9 +724,16 @@ impl Engine {
         };
         self.overlay.clear();
         self.player.clear();
-        self.player.append(source);
-        self.player.set_volume(self.effective_volume());
-        self.player.play();
+        let level = self.effective_volume();
+        if let Some(stream) = self.exclusive.as_mut() {
+            stream.set_source(Box::new(source));
+            stream.set_volume(level);
+            stream.set_paused(false);
+        } else {
+            self.player.append(source);
+            self.player.set_volume(self.effective_volume());
+            self.player.play();
+        }
         self.current = Some(item.track_id);
         true
     }
@@ -672,6 +743,10 @@ impl Engine {
     /// Ставит следующий трек в очередь плеера заранее: он пойдёт сразу за текущим,
     /// без щели между источниками. Позиция переключится по событию `Advanced`.
     pub fn preload(&mut self, item: &QueueItem, config: &PlaybackConfig) -> bool {
+        if self.exclusive.is_some() {
+            // В эксклюзивном режиме микшера нет: второй источник сюда не поставить.
+            return false;
+        }
         if self.pending.is_some() || self.current == Some(item.track_id) {
             return false;
         }
@@ -796,6 +871,9 @@ impl Engine {
 
     pub fn stop(&mut self) {
         self.pending = None;
+        if let Some(stream) = self.exclusive.as_mut() {
+            stream.clear_source();
+        }
         self.overlay.clear();
         self.player.clear();
         self.frames = Arc::new(AtomicU64::new(0));

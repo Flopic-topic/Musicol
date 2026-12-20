@@ -2338,6 +2338,18 @@ fn section_player(
             app.restart_audio();
             *changed = true;
         }
+        let mut exclusive = settings.wasapi_exclusive;
+        if ui
+            .checkbox(&mut exclusive, "Эксклюзивный режим (WASAPI)")
+            .on_hover_text(
+                "звук идёт прямо в устройство, мимо микшера Windows. Кроссфейд и мэшап в этом режиме не работают; при ошибке плеер вернётся к обычному выходу",
+            )
+            .changed()
+        {
+            settings.wasapi_exclusive = exclusive;
+            app.restart_audio();
+            *changed = true;
+        }
         *changed |= ui
             .checkbox(&mut settings.gapless, "Без паузы между треками")
             .on_hover_text("следующий трек встаёт в очередь плеера заранее")

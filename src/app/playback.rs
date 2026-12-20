@@ -286,7 +286,11 @@ impl App {
             } else {
                 Some(device.as_str())
             };
-            self.engine = Engine::start(self.config.settings.audio_buffer_ms.max(10), chosen);
+            self.engine = Engine::start_with(
+                self.config.settings.audio_buffer_ms.max(10),
+                chosen,
+                self.config.settings.wasapi_exclusive,
+            );
             if let Some(engine) = self.engine.as_mut() {
                 engine.set_volume(self.volume);
                 engine.set_muted(self.muted);
