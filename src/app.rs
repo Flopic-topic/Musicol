@@ -1373,6 +1373,61 @@ impl App {
     }
 
     /// Сохраняет плейлист в файл .m3u.
+    /// Открывает `.cue`: очередь наполняется кусками одного файла-образа.
+    pub fn open_cue_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("CUE", &["cue"])
+            .pick_file()
+        else {
+            return;
+        };
+        match self.queue_cue(&path) {
+            Some(count) => {
+                self.status = format!("из .cue добавлено треков: {count}");
+                self.view = View::Queue;
+                self.start_current(0);
+            }
+            None => {
+                self.status =
+                    "не вышло: в .cue не нашёлся файл с музыкой, или его нет в библиотеке"
+                        .to_string();
+            }
+        }
+    }
+
+    /// Разбирает `.cue` и заполняет очередь кусками файла.
+    pub fn queue_cue(&mut self, path: &std::path::Path) -> Option<usize> {
+        let sheet = crate::cue::parse_file(path)?;
+        let track = self
+            .tracks
+            .iter()
+            .find(|track| crate::m3u::same_path(&track.path, &sheet.audio))?
+            .clone();
+        let file_ms = track.duration_ms;
+        let mut items = Vec::new();
+        for (index, entry) in sheet.tracks.iter().enumerate() {
+            let mut item = QueueItem::from_track(&track);
+            item.title = entry.title.clone();
+            if !entry.performer.trim().is_empty() {
+                item.artist = entry.performer.clone();
+            }
+            item.start_ms = entry.start_ms;
+            let length = sheet.length_ms(index, file_ms);
+            item.end_ms = Some(entry.start_ms + length);
+            item.duration_ms = length;
+            items.push(item);
+        }
+        let count = items.len();
+        self.queue.fill(items, Some(0));
+        log_line(&format!(
+            "cue: {} — {} треков из {}",
+            sheet.album,
+            count,
+            sheet.audio.display()
+        ));
+        Some(count)
+    }
+
     /// Ставит в очередь треки без ReplayGain: у скачанного его обычно нет.
     pub fn start_gain_scan(&mut self) {
         if !self.gain_queue.is_empty() {
@@ -2697,6 +2752,8 @@ mod tests {
 
     fn item(id: i64) -> QueueItem {
         QueueItem {
+            start_ms: 0,
+            end_ms: None,
             track_id: id,
             title: format!("Трек {id}"),
             artist: "Кто-то".into(),

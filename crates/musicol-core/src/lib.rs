@@ -12,6 +12,7 @@ pub use musicol_tokens::login as browser_login;
 #[path = "browser_login_off.rs"]
 pub mod browser_login;
 pub mod columns;
+pub mod cue;
 #[cfg(feature = "builtin-downloads")]
 pub use musicol_tokens::tokens as cookies;
 #[cfg(not(feature = "builtin-downloads"))]

@@ -639,14 +639,17 @@ impl Engine {
         self.pending = None;
         self.frames = Arc::new(AtomicU64::new(0));
         self.start_ms = start_ms;
-        let source = TrackSource::open(
+        // Позиция показывается от начала куска, а декодируем с его середины файла.
+        let decode_from = item.start_ms + start_ms;
+        let source = TrackSource::open_limited(
             item,
-            start_ms,
+            decode_from,
             config,
             self.rate,
             self.channels as usize,
             self.frames.clone(),
             self.sender.clone(),
+            item.segment_len().map(|length| length.saturating_sub(start_ms)),
         );
         let Some(source) = source else {
             let _ = self.sender.send(AudioEvent::Failed {
@@ -916,6 +919,8 @@ pub(crate) mod tests {
             rg_track_peak: None,
             rg_album_gain: None,
             rg_album_peak: None,
+            start_ms: 0,
+            end_ms: None,
         }
     }
 

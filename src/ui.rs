@@ -1484,6 +1484,13 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button(crate::i18n::t("playlists.export")).clicked() {
             app.export_library_file();
         }
+        if ui
+            .button("Открыть .cue")
+            .on_hover_text("альбом одним файлом: треки из разметки пойдут в очередь")
+            .clicked()
+        {
+            app.open_cue_file();
+        }
     });
     ui.add_space(px(6.0));
     // Умные плейлисты: считаются по правилу, хранить их не нужно.

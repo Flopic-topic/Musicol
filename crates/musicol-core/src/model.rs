@@ -213,6 +213,10 @@ pub struct QueueItem {
     pub rg_track_peak: Option<f32>,
     pub rg_album_gain: Option<f32>,
     pub rg_album_peak: Option<f32>,
+    /// Начало куска внутри файла: так играются треки из `.cue`.
+    pub start_ms: u64,
+    /// Конец куска внутри файла; `None` — до конца файла.
+    pub end_ms: Option<u64>,
 }
 
 impl QueueItem {
@@ -227,7 +231,14 @@ impl QueueItem {
             rg_track_peak: track.rg_track_peak,
             rg_album_gain: track.rg_album_gain,
             rg_album_peak: track.rg_album_peak,
+            start_ms: 0,
+            end_ms: None,
         }
+    }
+
+    /// Куда играть: сколько миллисекунд от начала куска до его конца.
+    pub fn segment_len(&self) -> Option<u64> {
+        self.end_ms.map(|end| end.saturating_sub(self.start_ms))
     }
 }
 
