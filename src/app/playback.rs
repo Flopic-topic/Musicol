@@ -305,12 +305,14 @@ impl App {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
-        if engine.play(&item, start_ms, &config) {
+        // Источник открывается в фоне: окно не ждёт диск, звук пойдёт по событию Opened.
+        if engine.request_play(&item, start_ms, &config) {
             self.playing = Some(item.track_id);
             self.karaoke_line = None;
             self.ensure_lyrics(item.track_id);
             self.duration_ms = item.duration_ms;
             self.position_ms = start_ms;
+            self.status = format!("открываю «{}»", item.title);
             if let Some(db) = self.db.as_ref() {
                 db.mark_played(item.track_id);
             }
@@ -585,6 +587,8 @@ impl App {
                         ended = true;
                     }
                 }
+                // Движок обработал готовый источник сам, приложению делать нечего.
+                AudioEvent::Opened { .. } => {}
                 AudioEvent::Failed { track_id, message } => {
                     log_line(&format!("звук: трек {track_id} не играет: {message}"));
                     failure = Some(message);
@@ -609,6 +613,9 @@ impl App {
             }
         }
         if has_source {
+            if self.status.starts_with("открываю") {
+                self.status.clear();
+            }
             self.preload_next_if_needed();
             self.position_ms = position.min(self.duration_ms.max(1));
             // Ползунок рисуем плавно: догоняем настоящую позицию, но при

@@ -96,13 +96,24 @@ impl Default for PlaybackConfig {
     }
 }
 
+/// Готовый источник в событии: у `TrackSource` нет `Debug`, он и не нужен.
+pub struct OpenedSource(pub Box<TrackSource>);
+
+impl std::fmt::Debug for OpenedSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenedSource")
+    }
+}
+
 /// События движка для интерфейса.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug)]
 pub enum AudioEvent {
     Ended { track_id: i64 },
     Failed { track_id: i64, message: String },
     /// Очередь перешла на заранее загруженный трек: играть заново не нужно.
     Advanced { track_id: i64 },
+    /// Источник открыт в фоновом потоке: можно ставить в плеер.
+    Opened { track_id: i64, source: OpenedSource },
 }
 
 /// Что известно о файле после попытки его открыть плеером.
@@ -577,6 +588,8 @@ pub struct Engine {
     pending: Option<(i64, Arc<AtomicU64>)>,
     /// Эксклюзивный выход: когда он открыт, звук идёт мимо общего микшера.
     exclusive: Option<crate::exclusive::Exclusive>,
+    /// Какой трек сейчас открывается в фоне: до готовности источник не в плеере.
+    opening: Option<i64>,
 }
 
 impl Engine {
@@ -601,6 +614,7 @@ impl Engine {
                     let (sender, receiver) = channel();
                     return Some(Self {
                         pending: None,
+                        opening: None,
                         sink,
                         player,
                         overlay,
@@ -635,6 +649,7 @@ impl Engine {
         ));
         Some(Self {
             pending: None,
+            opening: None,
             sink,
             player,
             overlay,
@@ -764,6 +779,60 @@ impl Engine {
 
     /// Мягко меняет трек: новый входит со своей огибающей, старый гаснет и
     /// останавливается. Оба звучат одновременно, поэтому стык не слышно.
+    /// Открывает трек в фоновом потоке: `File::open` и перемотка на сетевой папке
+    /// не должны подвешивать окно. Готовый источник придёт событием `Opened`.
+    pub fn request_play(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig) -> bool {
+        self.pending = None;
+        self.frames = Arc::new(AtomicU64::new(0));
+        self.start_ms = start_ms;
+        let frames = self.frames.clone();
+        let sender = self.sender.clone();
+        let item = item.clone();
+        let config = config.clone();
+        let rate = self.rate;
+        let channels = self.channels as usize;
+        let decode_from = item.start_ms + start_ms;
+        let limit = item.segment_len().map(|length| length.saturating_sub(start_ms));
+        // Текущим трек считается сразу: готовый источник должен узнать себя.
+        self.current = Some(item.track_id);
+        self.opening = Some(item.track_id);
+        std::thread::Builder::new()
+            .name("musicol-open".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                match TrackSource::open_limited(
+                    &item,
+                    decode_from,
+                    &config,
+                    rate,
+                    channels,
+                    frames,
+                    sender.clone(),
+                    limit,
+                ) {
+                    Some(source) => {
+                        let _ = sender.send(AudioEvent::Opened {
+                            track_id: item.track_id,
+                            source: OpenedSource(Box::new(source)),
+                        });
+                    }
+                    None => {
+                        let _ = sender.send(AudioEvent::Failed {
+                            track_id: item.track_id,
+                            message: format!("не открылся: {}", item.path.display()),
+                        });
+                    }
+                }
+            })
+            .ok();
+        true
+    }
+
+    /// Ждёт ли движок источник, который открывается в фоне.
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
     /// Ставит следующий трек в очередь плеера заранее: он пойдёт сразу за текущим,
     /// без щели между источниками. Позиция переключится по событию `Advanced`.
     pub fn preload(&mut self, item: &QueueItem, config: &PlaybackConfig) -> bool {
@@ -925,6 +994,24 @@ impl Engine {
                         continue;
                     }
                     events.push(AudioEvent::Ended { track_id });
+                }
+                AudioEvent::Opened { track_id, source } => {
+                    self.opening = None;
+                    if self.current == Some(track_id) || self.current.is_none() {
+                        self.overlay.clear();
+                        self.player.clear();
+                        let level = self.effective_volume();
+                        if let Some(stream) = self.exclusive.as_mut() {
+                            stream.set_source(source.0);
+                            stream.set_volume(level);
+                            stream.set_paused(false);
+                        } else {
+                            self.player.append(*source.0);
+                            self.player.set_volume(self.effective_volume());
+                            self.player.play();
+                        }
+                        self.current = Some(track_id);
+                    }
                 }
                 other => events.push(other),
             }
@@ -1222,6 +1309,28 @@ pub(crate) mod tests {
             Some(meta) => println!("мета: «{}» / {}", meta.title, meta.artist),
             None => println!("мета не прочиталась"),
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_request_play_opens_in_background() {
+        let path = tone("async.wav", 1.0);
+        let item = test_item(&path);
+        let config = PlaybackConfig::default();
+        let mut engine = Engine::start(80, None).expect("устройство вывода");
+        assert!(engine.request_play(&item, 0, &config), "открытие началось");
+        assert!(engine.is_opening(), "движок должен ждать источник");
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(5) {
+            let _ = engine.poll();
+            if !engine.is_opening() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!engine.is_opening(), "источник должен открыться в фоне");
+        assert!(!engine.is_opening(), "ожидание снято");
+        assert!(engine.has_source(), "источник в плеере");
     }
 
     #[test]
