@@ -806,6 +806,12 @@ pub struct App {
     pub queue: Queue,
     pub playing: Option<i64>,
     pub position_ms: u64,
+    /// Позиция для плавной отрисовки ползунка: догоняет настоящую.
+    pub smooth_ms: f32,
+    /// К какому треку список уже прокручен.
+    pub centered_track: Option<i64>,
+    /// Когда нажали «удалить всё» — для подтверждения через пять секунд.
+    pub wipe_armed_at: Option<Instant>,
     pub duration_ms: u64,
     pub engine: Option<Engine>,
     pub art: ArtCache,
@@ -990,6 +996,9 @@ impl App {
             queue: Queue::default(),
             playing: None,
             position_ms: 0,
+            smooth_ms: 0.0,
+            centered_track: None,
+            wipe_armed_at: None,
             duration_ms: 0,
             engine: None,
             art: ArtCache::new(art_dir()),
@@ -2113,7 +2122,9 @@ impl App {
         let mut edit = crate::tags::TagEdit {
             artist: Some(candidate.artist.clone()).filter(|value| !value.trim().is_empty()),
             title: Some(candidate.title.clone()).filter(|value| !value.trim().is_empty()),
-            album: Some(candidate.album.clone()).filter(|value| !value.trim().is_empty()),
+            // Альбом пишем всегда: если у выбранного варианта его нет,
+            // старый чужой альбом из файла убирается.
+            album: Some(candidate.album.clone()),
             year: Some(candidate.year.clone()).filter(|value| value.len() == 4),
             ..Default::default()
         };
@@ -4055,6 +4066,14 @@ impl App {
         }
         if has_source {
             self.position_ms = position.min(self.duration_ms.max(1));
+            // Ползунок рисуем плавно: догоняем настоящую позицию, но при
+            // перемотке (рывок больше секунды) прыгаем сразу.
+            let target = self.position_ms as f32;
+            if (target - self.smooth_ms).abs() > 1000.0 || !self.is_playing() {
+                self.smooth_ms = target;
+            } else {
+                self.smooth_ms += (target - self.smooth_ms) * 0.35;
+            }
             self.maybe_crossfade();
         }
         if let Some(message) = failure {
@@ -4063,6 +4082,34 @@ impl App {
         if ended {
             self.next_track();
         }
+    }
+
+    /// Удаляет приложение вместе с данными: настройки, база, кэш, автозапуск
+    /// и сам exe. Вызывается только после подтверждения.
+    pub fn wipe_everything(&mut self) {
+        log_line("удаление приложения: стираю данные");
+        let data = data_dir();
+        let cache = std::env::var_os("LOCALAPPDATA")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Musicol");
+        let exe = std::env::current_exe().ok();
+        let _ = crate::system::set_autostart(false);
+        self.db = None;
+        self.engine = None;
+        let _ = std::fs::remove_dir_all(&data);
+        let _ = std::fs::remove_dir_all(&cache);
+        if let Some(exe) = exe {
+            // Файл занят запущенным процессом: удаляем его после выхода.
+            let command = format!(
+                "ping -n 3 127.0.0.1 >nul & del /f /q \"{}\"",
+                exe.display()
+            );
+            let _ = std::process::Command::new("cmd")
+                .args(["/c", &command])
+                .spawn();
+        }
+        self.shutdown();
     }
 
     pub fn save_now(&mut self) {

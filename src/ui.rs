@@ -835,6 +835,15 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 let cover = if settings.show_covers { art.get(&key) } else { None };
                 let playing = playing_id == Some(track.id);
                 let source = sources.get(&track.path).map(|value| value.as_str());
+                // Новый трек зазвучал — подводим строку в центр списка.
+                if playing_id == Some(track.id) && app.centered_track != Some(track.id) {
+                    let row_rect = Rect::from_min_size(
+                        ui.cursor().min,
+                        Vec2::new(ui.available_width(), row_height),
+                    );
+                    ui.scroll_to_rect(row_rect, Some(Align::Center));
+                    app.centered_track = Some(track.id);
+                }
                 match track_row(
                     ui,
                     track,
@@ -1533,7 +1542,12 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let tab_visible = |tab: usize| (0..SETTINGS_PAGES[tab].len()).any(|page| matches(tab, page));
 
     let area = ui.available_rect_before_wrap();
-    let nav_width = px(210.0);
+    // В узком окне отдаём больше места содержимому.
+    let nav_width = if area.width() < px(760.0) {
+        px(150.0)
+    } else {
+        px(210.0)
+    };
     let nav_rect = Rect::from_min_size(
         area.min + Vec2::new(px(14.0), px(12.0)),
         Vec2::new(nav_width, area.height() - px(24.0)),
@@ -2729,7 +2743,8 @@ fn section_system(
         }
         // Подстраница «Общие»: окно, трей, автозапуск и где лежат данные.
         _ => {
-            ui.horizontal(|ui| {
+            // Кнопки переносятся по строкам: в узком окне они не обрезаются.
+            ui.horizontal_wrapped(|ui| {
                 ui.add_space(px(16.0));
                 if ui
                     .button("Открыть журнал действий")
@@ -2738,6 +2753,32 @@ fn section_system(
                 {
                     let log = crate::app::data_dir().join("actions.log");
                     let _ = std::process::Command::new("notepad").arg(&log).spawn();
+                }
+                if ui
+                    .button("Удалить приложение и все данные")
+                    .on_hover_text("настройки, база, кэш, автозапуск и сам файл Musicol.exe")
+                    .clicked()
+                    && app.wipe_armed_at.is_none()
+                {
+                    app.wipe_armed_at = Some(std::time::Instant::now());
+                }
+                if let Some(armed) = app.wipe_armed_at {
+                    let ready = armed.elapsed() >= std::time::Duration::from_secs(5);
+                    let label = if ready {
+                        "Точно удалить всё".to_string()
+                    } else {
+                        format!(
+                            "Подождите {} с…",
+                            5u64.saturating_sub(armed.elapsed().as_secs())
+                        )
+                    };
+                    if ui.add_enabled(ready, egui::Button::new(label)).clicked() {
+                        app.wipe_everything();
+                    }
+                    if !ready {
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(200));
+                    }
                 }
                 if ui
                     .button("Добавить папку с музыкой")
@@ -4583,12 +4624,18 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
 
         // Значки: слева направо — трей, мини-плеер, текст, эквалайзер.
+        // В узком окне оставляем только самые нужные, иначе наезжают.
         let mut actions: Vec<(Glyph, bool, &str)> = vec![
             (Glyph::ChevronDownLine, false, "Свернуть в трей"),
             (Glyph::Mini, false, "Мини-плеер"),
             (Glyph::Mic, app.karaoke, "Текст песни на весь экран"),
             (Glyph::Equalizer, app.show_eq, "Эквалайзер"),
         ];
+        if full < px(560.0) {
+            actions.clear();
+        } else if full < px(760.0) {
+            actions.drain(0..2);
+        }
         actions.reverse();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(px(12.0));
@@ -4708,8 +4755,9 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         );
         let right = px(268.0);
         let width = (full - px(36.0) - right).max(px(120.0));
+        let shown = app.smooth_ms.max(0.0) / 1000.0;
         let fraction = if duration > 0.0 {
-            (position / duration).clamp(0.0, 1.0)
+            (shown / duration).clamp(0.0, 1.0)
         } else {
             0.0
         };

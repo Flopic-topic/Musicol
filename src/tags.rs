@@ -127,7 +127,11 @@ fn write_tags_lofty(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> 
         tag.set_artist(value.clone());
     }
     if let Some(value) = &edit.album {
-        tag.set_album(value.clone());
+        if value.trim().is_empty() {
+            tag.remove_key(ItemKey::AlbumTitle);
+        } else {
+            tag.set_album(value.clone());
+        }
     }
     if let Some(value) = &edit.genre {
         tag.set_genre(value.clone());
