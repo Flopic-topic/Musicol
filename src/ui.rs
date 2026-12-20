@@ -3245,7 +3245,11 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 ui.label(crate::i18n::t("settings.language"));
-                for (code, name) in [("ru", crate::i18n::say("Русский")), ("en", "English")] {
+                for (code, name) in [
+                    ("ru", crate::i18n::say("Русский")),
+                    ("en", "English"),
+                    ("zh", "中文"),
+                ] {
                     let active = settings.lang == code;
                     if ui
                         .add(egui::Button::new(name).selected(active))

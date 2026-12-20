@@ -1207,8 +1207,15 @@ pub(crate) mod tests {
         let frames = Arc::new(AtomicU64::new(0));
         let (tx, _rx) = channel();
         // Движок не нужен: проверяем формулу на счётчике кадров.
-        let mut source = TrackSource::open(&item, 0, &config, 44_100, 1, frames.clone(), tx)
-            .expect("источник");
+        // Параллельные тесты пишут во временную папку: если файл занят, пробуем ещё раз.
+        let mut source = match TrackSource::open(&item, 0, &config, 44_100, 1, frames.clone(), tx.clone()) {
+            Some(source) => source,
+            None => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                TrackSource::open(&item, 0, &config, 44_100, 1, frames.clone(), tx)
+                    .expect("источник")
+            }
+        };
         for _ in 0..4_410 {
             source.next();
         }
