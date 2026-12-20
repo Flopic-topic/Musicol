@@ -3092,6 +3092,15 @@ fn section_system(
                     app.config.settings.listenbrainz_token = settings.listenbrainz_token.clone();
                     app.mark_dirty();
                 }
+                if ui
+                    .button(crate::i18n::say("Подхватить из браузера"))
+                    .on_hover_text(crate::i18n::say(
+                        "откроет listenbrainz.org/settings и заберёт токен из поля #auth-token",
+                    ))
+                    .clicked()
+                {
+                    app.connect_listenbrainz();
+                }
             });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));

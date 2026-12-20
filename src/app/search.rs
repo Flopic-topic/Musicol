@@ -107,6 +107,55 @@ impl App {
     }
 
     /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
+    /// Подхватывает токен ListenBrainz из открытой страницы настроек.
+    pub fn connect_listenbrainz(&mut self) {
+        let Some(browser) = crate::browser_login::preferred() else {
+            self.status = crate::i18n::say("не нашёл ни одного браузера").to_string();
+            return;
+        };
+        if !browser.chromium() {
+            self.status = crate::i18n::say(
+                "нужен Chrome, Edge, Brave или Opera: Firefox не отдаёт страницу",
+            )
+            .to_string();
+            return;
+        }
+        self.status = crate::i18n::say("ListenBrainz: открываю настройки в браузере…").to_string();
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-listenbrainz-login".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                let result = (|| -> Result<String, String> {
+                    let mut child = crate::browser_login::open_with_debug(
+                        &browser,
+                        "https://listenbrainz.org/settings/",
+                        "listenbrainz",
+                    )?;
+                    for _ in 0..60 {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        if let Some(token) = crate::cookies::listenbrainz_token_from_page(
+                            crate::browser_login::DEBUG_PORT,
+                        ) {
+                            let checked = crate::listenbrainz::validate(&token);
+                            let _ = child.kill();
+                            match checked {
+                                Ok(name) => {
+                                    crate::cookies::save_token("listenbrainz", &token)?;
+                                    return Ok(name);
+                                }
+                                Err(error) => return Err(error),
+                            }
+                        }
+                    }
+                    let _ = child.kill();
+                    Err("токен не появился на странице за 2 минуты".to_string())
+                })();
+                let _ = sender.send(NetEvent::Connected("listenbrainz".to_string(), result));
+            })
+            .ok();
+    }
+
     pub fn connect_yandex(&mut self) {
         let sender = self.net_sender.clone();
         self.status = crate::i18n::say("открываю браузер для входа в Яндекс.Музыку…").to_string();
@@ -1029,6 +1078,14 @@ impl App {
                         self.close_login_window();
                         self.status = format!("{engine}: токен получен из {browser}");
                         log_line(&format!("вход: {engine} подключён через {browser}"));
+                        if engine == "listenbrainz" {
+                            // Токен уже в защищённом хранилище: чистим открытый в настройках.
+                            self.config.settings.listenbrainz_token.clear();
+                            self.config.settings.listenbrainz_enabled = true;
+                            self.mark_dirty();
+                            self.status =
+                                format!("ListenBrainz: скробблинг включён ({browser})");
+                        }
                     }
                     Err(error) => {
                         self.status = format!("{engine}: {error}");

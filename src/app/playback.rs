@@ -458,11 +458,17 @@ impl App {
 
     /// Плавная смена трека за несколько секунд до конца, если она включена.
     fn listenbrainz_token(&self) -> Option<String> {
-        let token = self.config.settings.listenbrainz_token.trim().to_string();
-        if !self.config.settings.listenbrainz_enabled || token.is_empty() {
+        if !self.config.settings.listenbrainz_enabled {
             return None;
         }
-        Some(token)
+        // Сначала защищённое хранилище (авто-подхват), затем ручной ввод в настройках.
+        if let Some(token) = crate::cookies::load_token("listenbrainz") {
+            if !token.trim().is_empty() {
+                return Some(token);
+            }
+        }
+        let token = self.config.settings.listenbrainz_token.trim().to_string();
+        (!token.is_empty()).then_some(token)
     }
 
     fn listenbrainz_playing(&self, item: &QueueItem) {

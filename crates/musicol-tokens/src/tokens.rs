@@ -129,6 +129,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn uuid_is_found_in_page_text() {
+        assert_eq!(
+            find_uuid("токен: cdce28bd-1336-4c89-b33a-610069b70c5c — сохраните").as_deref(),
+            Some("cdce28bd-1336-4c89-b33a-610069b70c5c")
+        );
+        assert_eq!(find_uuid("нет токена"), None);
+        assert_eq!(find_uuid("cdce28bd-1336-4c89-b33a"), None);
+    }
+
+
+    #[test]
     fn token_is_not_stored_in_clear() {
         let engine = format!("test-{}", crate::now_secs());
         save_token(&engine, "secret-token-123").expect("токен сохраняется");
@@ -375,6 +386,66 @@ mod firefox_tests {
 
 /// Cookie через отладочный порт: браузер сам отдаёт расшифрованные значения,
 /// поэтому не важен ни app-bound ключ, ни версия шифрования.
+/// Токен ListenBrainz из открытой страницы настроек.
+///
+/// На странице есть поле `input#auth-token` — в нём токен открытым текстом
+/// (кнопка «показать» только меняет тип поля). Читаем через отладочный порт.
+pub fn listenbrainz_token_from_page(port: u16) -> Option<String> {
+    use serde_json::Value;
+
+    let list = crate::fetch_json(&format!("http://127.0.0.1:{port}/json"))?;
+    let page = list
+        .as_array()?
+        .iter()
+        .find(|item| item.get("type").and_then(Value::as_str) == Some("page"))?;
+    let url = page.get("webSocketDebuggerUrl")?.as_str()?;
+
+    let (mut socket, _) = tungstenite::connect(url).ok()?;
+    // Сначала поле токена, если его нет — текст страницы (запасной путь).
+    let script = "(document.querySelector('#auth-token')||{}).value || document.body.innerText";
+    let request = format!(
+        r#"{{"id":1,"method":"Runtime.evaluate","params":{{"expression":"{}","returnByValue":true}}}}"#,
+        script.replace('"', "'")
+    );
+    socket
+        .send(tungstenite::Message::Text(request.into()))
+        .ok()?;
+    for _ in 0..8 {
+        let message = socket.read().ok()?;
+        let text = message.to_text().ok()?;
+        let json: Value = serde_json::from_str(text).ok()?;
+        let Some(result) = json.get("result").and_then(|value| value.get("result")) else {
+            continue;
+        };
+        let page_text = result.get("value")?.as_str()?;
+        if let Some(token) = find_uuid(page_text) {
+            return Some(token);
+        }
+    }
+    None
+}
+
+/// Первый UUID в тексте: так выглядит токен ListenBrainz.
+pub fn find_uuid(text: &str) -> Option<String> {
+    let symbols: Vec<char> = text.chars().collect();
+    if symbols.len() < 36 {
+        return None;
+    }
+    let mut index = 0;
+    while index + 36 <= symbols.len() {
+        let chunk: Vec<char> = symbols[index..index + 36].to_vec();
+        let dashed = chunk[8] == '-' && chunk[13] == '-' && chunk[18] == '-' && chunk[23] == '-';
+        let hex = chunk.iter().enumerate().all(|(position, symbol)| {
+            [8, 13, 18, 23].contains(&position) || symbol.is_ascii_hexdigit()
+        });
+        if dashed && hex {
+            return Some(chunk.into_iter().collect());
+        }
+        index += 1;
+    }
+    None
+}
+
 pub fn read_cookie_via_devtools(port: u16, host_suffix: &str, name: &str) -> Option<String> {
     use serde_json::Value;
 
