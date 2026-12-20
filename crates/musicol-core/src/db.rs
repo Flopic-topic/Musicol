@@ -345,6 +345,14 @@ impl Db {
         removed
     }
 
+    /// Сохраняет измеренный ReplayGain: усиление в дБ и пик.
+    pub fn set_gain(&self, id: i64, gain_db: f32, peak: f32) {
+        let _ = self.conn.execute(
+            "UPDATE tracks SET rg_track_gain = ?1, rg_track_peak = ?2 WHERE id = ?3",
+            params![gain_db, peak, id],
+        );
+    }
+
     pub fn set_favorite(&self, id: i64, favorite: bool) {
         let _ = self.conn.execute(
             "UPDATE tracks SET favorite = ?1 WHERE id = ?2",

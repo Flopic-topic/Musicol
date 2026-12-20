@@ -86,7 +86,7 @@ pub struct ProbeInfo {
     pub channels: u32,
 }
 
-fn open_decoder(path: &Path) -> Option<Decoder<BufReader<File>>> {
+pub(crate) fn open_decoder(path: &Path) -> Option<Decoder<BufReader<File>>> {
     let file = File::open(path).ok()?;
     Decoder::try_from(file).ok()
 }

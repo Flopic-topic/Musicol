@@ -3,7 +3,7 @@
 // Ядро вынесено в отдельный пакет: пути crate::model, crate::net и остальные
 // остаются рабочими, потому что имена приходят из musicol_core.
 pub use musicol_core::{
-    art, audio, browser_login, columns, cookies, db, decor, eq, library, logo, lyrics, m3u, model,
+    art, audio, browser_login, columns, cookies, db, decor, eq, gain, library, logo, lyrics, m3u, model,
     names, plugins, svgpath, sync, tags, theme,
 };
 pub use musicol_fetch::{accounts, net};

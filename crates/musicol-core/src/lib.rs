@@ -21,6 +21,7 @@ pub mod db;
 pub mod decor;
 pub mod eq;
 pub mod ffmpeg;
+pub mod gain;
 pub mod library;
 pub mod logo;
 pub mod lyrics;

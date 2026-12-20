@@ -877,6 +877,10 @@ pub struct App {
     pub download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
+    /// Очередь подсчёта ReplayGain: что осталось измерить и сколько уже готово.
+    pub gain_queue: Vec<Track>,
+    pub gain_total: usize,
+    pub gain_done: usize,
     /// Установленные расширения и состояние последней проверки.
     pub plugins: Vec<crate::plugins::Installed>,
     pub plugin_status: String,
@@ -1049,6 +1053,9 @@ impl App {
             download_queue: std::collections::VecDeque::new(),
             show_similar: false,
             similar: Vec::new(),
+            gain_queue: Vec::new(),
+            gain_total: 0,
+            gain_done: 0,
             plugins: crate::plugins::installed(),
             plugin_status: String::new(),
             plugin_busy: false,
@@ -1345,6 +1352,77 @@ impl App {
     }
 
     /// Сохраняет плейлист в файл .m3u.
+    /// Ставит в очередь треки без ReplayGain: у скачанного его обычно нет.
+    pub fn start_gain_scan(&mut self) {
+        if !self.gain_queue.is_empty() {
+            self.gain_queue.clear();
+            self.gain_total = 0;
+            self.gain_done = 0;
+            self.status = "подсчёт громкости остановлен".to_string();
+            return;
+        }
+        let pending: Vec<Track> = self
+            .tracks
+            .iter()
+            .filter(|track| track.rg_track_gain.is_none())
+            .cloned()
+            .collect();
+        if pending.is_empty() {
+            self.status = "у всех треков ReplayGain уже есть".to_string();
+            return;
+        }
+        self.gain_total = pending.len();
+        self.gain_done = 0;
+        self.gain_queue = pending;
+        self.status = format!("считаю громкость: {} треков", self.gain_total);
+        log_line(&format!("ReplayGain: в очередь {} треков", self.gain_total));
+    }
+
+    /// Обрабатывает несколько треков за кадр: тяжёлую работу не выносим в поток,
+    /// потому что база и список живут в приложении.
+    pub(crate) fn poll_gain(&mut self) {
+        if self.gain_queue.is_empty() {
+            return;
+        }
+        let started = std::time::Instant::now();
+        while let Some(track) = self.gain_queue.first().cloned() {
+            if started.elapsed() > std::time::Duration::from_millis(60) {
+                break;
+            }
+            self.gain_queue.remove(0);
+            match crate::gain::measure(&track.path) {
+                Ok(measured) => {
+                    let gain = measured.safe_gain_db();
+                    if let Some(db) = self.db.as_ref() {
+                        db.set_gain(track.id, gain, measured.peak);
+                    }
+                    if let Some(current) = self.track_index.get_mut(&track.id) {
+                        current.rg_track_gain = Some(gain);
+                        current.rg_track_peak = Some(measured.peak);
+                    }
+                    if let Some(current) = self.tracks.iter_mut().find(|item| item.id == track.id) {
+                        current.rg_track_gain = Some(gain);
+                        current.rg_track_peak = Some(measured.peak);
+                    }
+                }
+                Err(error) => log_line(&format!("ReplayGain: {} — {error}", track.path.display())),
+            }
+            self.gain_done += 1;
+        }
+        if self.gain_queue.is_empty() {
+            self.status = format!("громкость посчитана: {} треков", self.gain_done);
+            log_line(&format!("ReplayGain: готово, {}", self.gain_done));
+            self.gain_total = 0;
+            self.gain_done = 0;
+            self.refresh_lists();
+        } else {
+            self.status = format!(
+                "считаю громкость: {} из {}",
+                self.gain_done, self.gain_total
+            );
+        }
+    }
+
     /// Экспорт всей библиотеки в один `.m3u` — способ забрать порядок и состав из приложения.
     pub fn export_library_file(&mut self) {
         if self.tracks.is_empty() {
@@ -2464,6 +2542,7 @@ impl eframe::App for App {
         }
         self.update_system();
         self.poll_plugins();
+        self.poll_gain();
         self.poll_scan();
         self.poll_engine();
         // Редактор сочетаний: следующее нажатие становится биндом.

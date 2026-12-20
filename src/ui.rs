@@ -2307,6 +2307,22 @@ fn section_player(
             app.config.rg = rg;
             app.mark_dirty();
         }
+        let busy = !app.gain_queue.is_empty();
+        let label = if busy { "Остановить подсчёт" } else { "Посчитать громкость" };
+        if ui
+            .button(label)
+            .on_hover_text("измерить треки без ReplayGain: усиление и пик пишутся в базу")
+            .clicked()
+        {
+            app.start_gain_scan();
+        }
+        if busy {
+            ui.label(
+                egui::RichText::new(format!("{} / {}", app.gain_done, app.gain_total))
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+        }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
