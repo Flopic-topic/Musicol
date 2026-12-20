@@ -24,7 +24,8 @@ pub use musicol_core::paths::{
 
 
 /// Версия для журнала и настроек: в заголовке окна её не показываем.
-pub const VERSION: &str = "0.1-1.2R";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const AUTHOR: &str = "Flopic_topic";
 /// Имя в заголовке окна и в трее — просто Musicol.
 pub const TITLE: &str = "Musicol";
 
