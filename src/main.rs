@@ -9,6 +9,7 @@ pub use musicol_core::{
 pub use musicol_fetch::{accounts, net};
 
 mod app;
+mod i18n;
 mod icons;
 mod keys;
 mod mini;

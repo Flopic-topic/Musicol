@@ -21,6 +21,9 @@ pub struct Settings {
     pub spotify_secret: String,
     /// Id расширения, через которое скачиваем; пусто — встроенный загрузчик.
     pub plugin_download: String,
+    /// Язык интерфейса: `ru` или `en`.
+    pub lang: String,
+    /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
     pub transport_height: f32,
@@ -144,6 +147,7 @@ impl Default for Settings {
             spotify_id: String::new(),
             spotify_secret: String::new(),
             plugin_download: String::new(),
+            lang: "ru".to_string(),
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,

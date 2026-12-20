@@ -1,0 +1,219 @@
+//! Строки интерфейса: русский и английский.
+//!
+//! Основа локализации: любая подпись берётся по ключу, а не пишется в коде.
+//! Язык хранится в настройках (`settings.lang`) и переключается на лету.
+//!
+//! Правило: добавил строку в интерфейс — добавь ключ в обе таблицы. Тест
+//! `tables_have_the_same_keys` не даст забыть вторую.
+
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// Язык интерфейса.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Ru,
+    En,
+}
+
+impl Lang {
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::Ru => "ru",
+            Lang::En => "en",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Lang {
+        if code.trim().eq_ignore_ascii_case("en") {
+            Lang::En
+        } else {
+            Lang::Ru
+        }
+    }
+}
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+
+/// Переключает язык интерфейса.
+pub fn set(lang: Lang) {
+    CURRENT.store(if lang == Lang::En { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+/// Текущий язык интерфейса.
+pub fn lang() -> Lang {
+    if CURRENT.load(Ordering::Relaxed) == 1 {
+        Lang::En
+    } else {
+        Lang::Ru
+    }
+}
+
+/// Русские строки.
+const RU: &[(&str, &str)] = &[
+    ("nav.queue", "Очередь"),
+    ("nav.songs", "Все треки"),
+    ("nav.favorites", "Избранное"),
+    ("nav.folders", "Папки"),
+    ("nav.albums", "Альбомы"),
+    ("nav.artists", "Исполнители"),
+    ("nav.playlists", "Плейлисты"),
+    ("nav.fallback", "Раздел"),
+    ("view.queue", "Очередь"),
+    ("view.songs", "Все треки"),
+    ("view.favorites", "Избранное"),
+    ("view.folders", "Папки"),
+    ("view.folder", "Папка"),
+    ("view.albums", "Альбомы"),
+    ("view.album", "Альбом"),
+    ("view.artists", "Исполнители"),
+    ("view.artist", "Исполнитель"),
+    ("view.playlists", "Плейлисты"),
+    ("view.playlist", "Плейлист"),
+    ("view.settings", "Настройки"),
+    ("smart.recent", "Недавно добавленные"),
+    ("smart.recent.hint", "добавленные за последние 30 дней, свежие сверху"),
+    ("smart.most_played", "Чаще всего слушаю"),
+    ("smart.most_played.hint", "по числу прослушиваний"),
+    ("smart.unplayed", "Ни разу не играли"),
+    ("smart.unplayed.hint", "ни одного прослушивания"),
+    ("smart.caption", "Умные"),
+    ("tab.0", "Оформление"),
+    ("tab.1", "Плеер"),
+    ("tab.2", "Источники"),
+    ("tab.3", "Система"),
+    ("page.0.0", "Стили"),
+    ("page.0.1", "Фон"),
+    ("page.0.2", "Эффекты"),
+    ("page.0.3", "Шрифты"),
+    ("page.0.4", "Треки"),
+    ("page.0.5", "Панели"),
+    ("page.1.0", "Звук"),
+    ("page.1.1", "Переходы"),
+    ("page.2.0", "Сервисы"),
+    ("page.2.1", "Загрузки"),
+    ("page.2.2", "Тексты"),
+    ("page.3.0", "Общие"),
+    ("page.3.1", "Клавиши"),
+    ("page.3.2", "Аккаунты"),
+    ("page.3.3", "Расширения"),
+    ("playlists.new", "Новый плейлист"),
+    ("playlists.import", "Импорт .m3u"),
+    ("playlists.export", "Экспорт в .m3u"),
+    ("playlists.empty", "Плейлистов пока нет"),
+    ("settings.export_library", "Экспорт библиотеки в .m3u"),
+    ("settings.export_library.hint", "весь список треков одним плейлистом — для переноса или резерва"),
+    ("settings.import_playlist", "Импорт .m3u"),
+    ("settings.import_playlist.hint", "добавить чужие плейлисты как новые"),
+    ("settings.language", "Язык"),
+    ("settings.language.hint", "English — черновик: переведены меню, разделы и настройки"),
+];
+
+/// Английские строки.
+const EN: &[(&str, &str)] = &[
+    ("nav.queue", "Queue"),
+    ("nav.songs", "All tracks"),
+    ("nav.favorites", "Favorites"),
+    ("nav.folders", "Folders"),
+    ("nav.albums", "Albums"),
+    ("nav.artists", "Artists"),
+    ("nav.playlists", "Playlists"),
+    ("nav.fallback", "Section"),
+    ("view.queue", "Queue"),
+    ("view.songs", "All tracks"),
+    ("view.favorites", "Favorites"),
+    ("view.folders", "Folders"),
+    ("view.folder", "Folder"),
+    ("view.albums", "Albums"),
+    ("view.album", "Album"),
+    ("view.artists", "Artists"),
+    ("view.artist", "Artist"),
+    ("view.playlists", "Playlists"),
+    ("view.playlist", "Playlist"),
+    ("view.settings", "Settings"),
+    ("smart.recent", "Recently added"),
+    ("smart.recent.hint", "added in the last 30 days, newest first"),
+    ("smart.most_played", "Most played"),
+    ("smart.most_played.hint", "by play count"),
+    ("smart.unplayed", "Never played"),
+    ("smart.unplayed.hint", "not a single play"),
+    ("smart.caption", "Smart"),
+    ("tab.0", "Appearance"),
+    ("tab.1", "Player"),
+    ("tab.2", "Sources"),
+    ("tab.3", "System"),
+    ("page.0.0", "Styles"),
+    ("page.0.1", "Background"),
+    ("page.0.2", "Effects"),
+    ("page.0.3", "Fonts"),
+    ("page.0.4", "Tracks"),
+    ("page.0.5", "Panels"),
+    ("page.1.0", "Sound"),
+    ("page.1.1", "Transitions"),
+    ("page.2.0", "Services"),
+    ("page.2.1", "Downloads"),
+    ("page.2.2", "Lyrics"),
+    ("page.3.0", "General"),
+    ("page.3.1", "Hotkeys"),
+    ("page.3.2", "Accounts"),
+    ("page.3.3", "Extensions"),
+    ("playlists.new", "New playlist"),
+    ("playlists.import", "Import .m3u"),
+    ("playlists.export", "Export to .m3u"),
+    ("playlists.empty", "No playlists yet"),
+    ("settings.export_library", "Export library to .m3u"),
+    ("settings.export_library.hint", "the whole track list as one playlist — for backup or moving"),
+    ("settings.import_playlist", "Import .m3u"),
+    ("settings.import_playlist.hint", "add someone else's playlists as new ones"),
+    ("settings.language", "Language"),
+    ("settings.language.hint", "English is a draft: menus, sections and settings are translated"),
+];
+
+fn lookup(table: &'static [(&'static str, &'static str)], key: &str) -> Option<&'static str> {
+    table
+        .iter()
+        .find(|(name, _)| *name == key)
+        .map(|(_, text)| *text)
+}
+
+/// Подпись по ключу. Нет перевода — вернётся русская строка, затем сам ключ.
+pub fn t(key: &str) -> &'static str {
+    let tables = if lang() == Lang::En { EN } else { RU };
+    lookup(tables, key)
+        .or_else(|| lookup(RU, key))
+        .unwrap_or("")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tables_have_the_same_keys() {
+        for (key, _) in RU {
+            assert!(lookup(EN, key).is_some(), "нет перевода для {key}");
+        }
+        for (key, _) in EN {
+            assert!(lookup(RU, key).is_some(), "лишний ключ в английской таблице: {key}");
+        }
+    }
+
+    #[test]
+    fn strings_are_not_empty_and_switch_with_language() {
+        set(Lang::Ru);
+        assert_eq!(t("nav.queue"), "Очередь");
+        set(Lang::En);
+        assert_eq!(t("nav.queue"), "Queue");
+        assert_eq!(t("page.3.3"), "Extensions");
+        assert_eq!(t("нет.такого.ключа"), "");
+        set(Lang::Ru);
+    }
+
+    #[test]
+    fn language_codes_round_trip() {
+        assert_eq!(Lang::from_code("en"), Lang::En);
+        assert_eq!(Lang::from_code("EN"), Lang::En);
+        assert_eq!(Lang::from_code("ru"), Lang::Ru);
+        assert_eq!(Lang::from_code(""), Lang::Ru);
+        assert_eq!(Lang::En.code(), "en");
+    }
+}

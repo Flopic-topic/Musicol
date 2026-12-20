@@ -115,17 +115,17 @@ impl SmartList {
 
     pub fn title(self) -> &'static str {
         match self {
-            SmartList::Recent => "Недавно добавленные",
-            SmartList::MostPlayed => "Чаще всего слушаю",
-            SmartList::Unplayed => "Ни разу не играли",
+            SmartList::Recent => crate::i18n::t("smart.recent"),
+            SmartList::MostPlayed => crate::i18n::t("smart.most_played"),
+            SmartList::Unplayed => crate::i18n::t("smart.unplayed"),
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            SmartList::Recent => "добавленные за последние 30 дней, свежие сверху",
-            SmartList::MostPlayed => "по числу прослушиваний",
-            SmartList::Unplayed => "ни одного прослушивания",
+            SmartList::Recent => crate::i18n::t("smart.recent.hint"),
+            SmartList::MostPlayed => crate::i18n::t("smart.most_played.hint"),
+            SmartList::Unplayed => crate::i18n::t("smart.unplayed.hint"),
         }
     }
 }
@@ -189,19 +189,19 @@ pub enum View {
 impl View {
     pub fn title(&self) -> String {
         match self {
-            Self::Queue => "Очередь".into(),
-            Self::Songs => "Все треки".into(),
-            Self::Favorites => "Избранное".into(),
-            Self::Folders => "Папки".into(),
-            Self::FolderDetail(_) => "Папка".into(),
-            Self::Albums => "Альбомы".into(),
+            Self::Queue => crate::i18n::t("view.queue").into(),
+            Self::Songs => crate::i18n::t("view.songs").into(),
+            Self::Favorites => crate::i18n::t("view.favorites").into(),
+            Self::Folders => crate::i18n::t("view.folders").into(),
+            Self::FolderDetail(_) => crate::i18n::t("view.folder").into(),
+            Self::Albums => crate::i18n::t("view.albums").into(),
             Self::AlbumDetail(key) => album_title(key),
-            Self::Artists => "Исполнители".into(),
+            Self::Artists => crate::i18n::t("view.artists").into(),
             Self::ArtistDetail(name) => name.clone(),
-            Self::Playlists => "Плейлисты".into(),
+            Self::Playlists => crate::i18n::t("view.playlists").into(),
             Self::Smart(rule) => rule.title().into(),
-            Self::PlaylistDetail(_) => "Плейлист".into(),
-            Self::Settings => "Настройки".into(),
+            Self::PlaylistDetail(_) => crate::i18n::t("view.playlist").into(),
+            Self::Settings => crate::i18n::t("view.settings").into(),
         }
     }
 }
@@ -924,6 +924,7 @@ mod search;
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut config = load_config();
+        crate::i18n::set(crate::i18n::Lang::from_code(&config.settings.lang));
         // Старые настройки помнят слишком низкую панель — поднимаем до рабочей.
         config.settings.transport_height = config.settings.transport_height.clamp(120.0, 170.0);
         theme::apply(&config.settings);

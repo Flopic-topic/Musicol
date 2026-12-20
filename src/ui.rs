@@ -556,11 +556,15 @@ const NAV_SECTIONS: [(&str, &str); 7] = [
 ];
 
 pub fn nav_label(key: &str) -> &'static str {
+    let translated = crate::i18n::t(&format!("nav.{key}"));
+    if !translated.is_empty() {
+        return translated;
+    }
     NAV_SECTIONS
         .iter()
         .find(|(id, _)| *id == key)
         .map(|(_, label)| *label)
-        .unwrap_or("Раздел")
+        .unwrap_or(crate::i18n::t("nav.fallback"))
 }
 
 /// Порядок разделов: сначала из настроек, потом недостающие, без скрытых.
@@ -1471,13 +1475,13 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        if ui.button("Новый плейлист").clicked() {
-            app.create_playlist("Новый плейлист");
+        if ui.button(crate::i18n::t("playlists.new")).clicked() {
+            app.create_playlist(crate::i18n::t("playlists.new"));
         }
-        if ui.button("Импорт .m3u").clicked() {
+        if ui.button(crate::i18n::t("playlists.import")).clicked() {
             app.import_playlist_file();
         }
-        if ui.button("Экспорт в .m3u").clicked() {
+        if ui.button(crate::i18n::t("playlists.export")).clicked() {
             app.export_library_file();
         }
     });
@@ -1486,7 +1490,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
-            egui::RichText::new("Умные")
+            egui::RichText::new(crate::i18n::t("smart.caption"))
                 .size(px(11.0))
                 .color(palette.muted),
         );
@@ -1508,7 +1512,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.horizontal(|ui| {
             ui.add_space(px(16.0));
             ui.label(
-                egui::RichText::new("Плейлистов пока нет")
+                egui::RichText::new(crate::i18n::t("playlists.empty"))
                     .size(px(12.0))
                     .color(palette.muted),
             );
@@ -1706,6 +1710,29 @@ fn settings_target(tab: usize, page: usize, search: &str) -> (usize, usize) {
     (tab, page)
 }
 
+/// Название вкладки настроек: по ключу, если перевод есть.
+fn tab_title(index: usize) -> String {
+    let translated = crate::i18n::t(&format!("tab.{index}"));
+    if !translated.is_empty() {
+        return translated.to_string();
+    }
+    SETTINGS_TABS.get(index).copied().unwrap_or("").to_string()
+}
+
+/// Название подстраницы настроек: по ключу, если перевод есть.
+fn page_title(tab: usize, page: usize) -> String {
+    let translated = crate::i18n::t(&format!("page.{tab}.{page}"));
+    if !translated.is_empty() {
+        return translated.to_string();
+    }
+    SETTINGS_PAGES
+        .get(tab)
+        .and_then(|pages| pages.get(page))
+        .copied()
+        .unwrap_or("")
+        .to_string()
+}
+
 fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut settings = theme::settings();
     let mut changed = false;
@@ -1798,19 +1825,20 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(body_rect));
     body.horizontal(|ui| {
         ui.label(
-            egui::RichText::new(SETTINGS_TABS[app.settings_tab])
+            egui::RichText::new(tab_title(app.settings_tab))
                 .size(px(22.0))
                 .strong()
                 .color(palette.text),
         );
         ui.add_space(px(14.0));
         let pages = SETTINGS_PAGES[app.settings_tab];
-        for (index, name) in pages.iter().enumerate() {
+        for (index, _name) in pages.iter().enumerate() {
+            let name = page_title(app.settings_tab, index);
             if !matches(app.settings_tab, index) {
                 continue;
             }
             let selected = app.settings_page == index;
-            if pill_button(ui, name, selected, palette).clicked() {
+            if pill_button(ui, &name, selected, palette).clicked() {
                 app.settings_page = index;
             }
         }
@@ -3018,6 +3046,23 @@ fn section_system(
                         .size(px(11.0))
                         .color(palette.muted),
                 );
+            });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(crate::i18n::t("settings.language"));
+                for (code, name) in [("ru", "Русский"), ("en", "English")] {
+                    let active = settings.lang == code;
+                    if ui
+                        .add(egui::Button::new(name).selected(active))
+                        .on_hover_text(crate::i18n::t("settings.language.hint"))
+                        .clicked()
+                    {
+                        settings.lang = code.to_string();
+                        crate::i18n::set(crate::i18n::Lang::from_code(code));
+                        *changed = true;
+                    }
+                }
             });
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
