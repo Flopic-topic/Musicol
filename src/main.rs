@@ -133,6 +133,19 @@ fn main() -> eframe::Result {
     app::apply_priority_once();
 
     // Паники пишем в тот же лог, чтобы причину можно было найти постфактум.
+    // У GUI-приложения нет консоли, а библиотеки (rodio, cpal) печатают в stderr:
+    // закрытый поток превращает такую печать в панику. Гасим вывод заранее.
+    #[cfg(all(windows, not(debug_assertions)))]
+    unsafe {
+        use std::ffi::c_void;
+        extern "system" {
+            fn SetStdHandle(kind: u32, handle: *mut c_void) -> i32;
+        }
+        const STD_OUTPUT: u32 = 0xFFFF_FFF5;
+        const STD_ERROR: u32 = 0xFFFF_FFF4;
+        let _ = SetStdHandle(STD_OUTPUT, std::ptr::null_mut());
+        let _ = SetStdHandle(STD_ERROR, std::ptr::null_mut());
+    }
     std::panic::set_hook(Box::new(|info| {
         let location = info
             .location()

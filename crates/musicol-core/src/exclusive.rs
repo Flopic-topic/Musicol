@@ -168,7 +168,7 @@ fn worker(
 ) {
     let _ = wasapi::initialize_mta();
     let opened = open_device(device_name.as_deref());
-    let (render, event, format) = match opened {
+    let (render, event, format, buffer_frames) = match opened {
         Ok(parts) => parts,
         Err(error) => {
             let _ = ready.send(Err(error));
@@ -179,8 +179,8 @@ fn worker(
 
     let bytes_per_sample = (format.bits as usize).div_ceil(8);
     let block = bytes_per_sample * format.channels as usize;
-    // Буфер на 10 мс: в эксклюзивном режиме он и есть задержка вывода.
-    let per_call = ((format.rate as usize * format.channels as usize) / 100).max(64);
+    // WASAPI требует писать не больше буфера устройства: берём его размер в кадрах.
+    let buffer_frames = buffer_frames.max(64);
 
     let mut source: Option<Source> = None;
     while !stop.load(Ordering::Relaxed) {
@@ -196,7 +196,7 @@ fn worker(
         if event.wait_for_event(500).is_err() {
             continue;
         }
-        let mut data = vec![0u8; per_call * block];
+        let mut data = vec![0u8; buffer_frames * block];
         let level = f32::from_bits(volume.load(Ordering::Relaxed));
         let silent = paused.load(Ordering::Relaxed);
         let mut produced = 0usize;
@@ -238,7 +238,7 @@ fn worker(
     }
 }
 
-type Opened = (AudioRenderClient, wasapi::Handle, Format);
+type Opened = (AudioRenderClient, wasapi::Handle, Format, usize);
 
 fn open_device(name: Option<&str>) -> Result<Opened, String> {
     let enumerator = DeviceEnumerator::new().map_err(|error| format!("{error:?}"))?;
@@ -313,6 +313,7 @@ fn open_format(
     let render = client
         .get_audiorenderclient()
         .map_err(|error| format!("клиент вывода: {error:?}"))?;
+    let buffer_frames = client.get_buffer_size().unwrap_or(0) as usize;
     client
         .start_stream()
         .map_err(|error| format!("старт потока: {error:?}"))?;
@@ -325,6 +326,7 @@ fn open_format(
             bits,
             period_hns: period,
         },
+        buffer_frames,
     ))
 }
 

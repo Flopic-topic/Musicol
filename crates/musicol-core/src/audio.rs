@@ -921,30 +921,39 @@ fn open_sink(buffer_ms: u32, device: Option<&str>) -> Option<MixerDeviceSink> {
         if let Some(found) = find_device(name) {
             if let Ok(builder) = DeviceSinkBuilder::from_device(found) {
                 if frames >= 64 {
-                    if let Ok(sink) = builder
+                    if let Ok(mut sink) = builder
                         .with_buffer_size(rodio::cpal::BufferSize::Fixed(frames))
                         .open_sink_or_fallback()
                     {
+                        sink.log_on_drop(false);
                         return Some(sink);
                     }
                     if let Ok(fallback) = DeviceSinkBuilder::from_device(find_device(name)?) {
-                        if let Ok(sink) = fallback.open_sink_or_fallback() {
+                        if let Ok(mut sink) = fallback.open_sink_or_fallback() {
+                            sink.log_on_drop(false);
                             return Some(sink);
                         }
                     }
-                } else if let Ok(sink) = builder.open_sink_or_fallback() {
+                } else if let Ok(mut sink) = builder.open_sink_or_fallback() {
+                    sink.log_on_drop(false);
                     return Some(sink);
                 }
             }
         }
     }
-    let default = DeviceSinkBuilder::open_default_sink().ok();
+    let default = DeviceSinkBuilder::open_default_sink().ok().map(|mut sink| {
+        // rodio пишет в stderr при удалении источника звука, а у GUI-приложения
+        // stderr может быть закрыт — печать тогда паникует и роняет плеер.
+        sink.log_on_drop(false);
+        sink
+    });
     if frames >= 64 {
         if let Ok(builder) = DeviceSinkBuilder::from_default_device() {
-            if let Ok(sink) = builder
+            if let Ok(mut sink) = builder
                 .with_buffer_size(rodio::cpal::BufferSize::Fixed(frames))
                 .open_sink_or_fallback()
             {
+                sink.log_on_drop(false);
                 return Some(sink);
             }
         }
