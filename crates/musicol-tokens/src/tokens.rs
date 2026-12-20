@@ -1,8 +1,4 @@
-//! Хранение токенов входа: шифрование через DPAPI Windows.
-//!
-//! Токены не лежат в открытом виде: `CryptProtectData` привязывает шифр
-//! к учётной записи пользователя, и файл бесполезен на другой машине.
-
+//! Хранение токенов входа: шифрование через DPAPI Windows и чтение cookie из браузеров.
 use std::path::{Path, PathBuf};
 
 /// Шифрует строку для текущего пользователя.
@@ -18,7 +14,7 @@ pub fn unprotect(data: &[u8]) -> Option<String> {
 
 /// Куда пишется зашифрованный токен движка.
 pub fn token_path(engine: &str) -> PathBuf {
-    crate::app::data_dir()
+    crate::data_dir()
         .join("web")
         .join(format!("{engine}.token"))
 }
@@ -134,7 +130,7 @@ mod tests {
 
     #[test]
     fn token_is_not_stored_in_clear() {
-        let engine = format!("test-{}", crate::model::now_secs());
+        let engine = format!("test-{}", crate::now_secs());
         save_token(&engine, "secret-token-123").expect("токен сохраняется");
         assert!(has_token(&engine));
 
@@ -164,7 +160,7 @@ mod tests {
 /// Профиль Chromium-браузера, в котором Musicol открывал вход.
 pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBuf> {
     // Сначала свой профиль, в котором Musicol открывал вход: cookie там же.
-    let own = crate::app::data_dir()
+    let own = crate::data_dir()
         .join("web")
         .join(format!("{engine}-{}", browser.to_lowercase()));
     if cookies_db(&own).is_some() {
@@ -175,7 +171,7 @@ pub fn chromium_profile(browser: &str, engine: &str) -> Option<std::path::PathBu
         "chrome" => local.join(r"Google\Chrome\User Data"),
         "edge" => local.join(r"Microsoft\Edge\User Data"),
         "brave" => local.join(r"BraveSoftware\Brave-Browser\User Data"),
-        _ => crate::app::data_dir().join("web").join(format!("{engine}-{browser}")),
+        _ => crate::data_dir().join("web").join(format!("{engine}-{browser}")),
     };
     Some(base)
 }
@@ -236,13 +232,13 @@ pub fn read_chromium_cookie(
     let key = match chromium_key(profile) {
         Some(key) => key,
         None => {
-            crate::app::log_line("cookie: ключ из Local State не расшифровался");
+            crate::log_line("cookie: ключ из Local State не расшифровался");
             return None;
         }
     };
-    crate::app::log_line(&format!("cookie: ключ AES {} байт", key.len()));
+    crate::log_line(&format!("cookie: ключ AES {} байт", key.len()));
     let source = cookies_db(profile)?;
-    let copy = crate::model::temp_sub("cookies").join("Cookies");
+    let copy = crate::temp_sub("cookies").join("Cookies");
     std::fs::create_dir_all(copy.parent()?) .ok()?;
     std::fs::copy(&source, &copy).ok()?;
 
@@ -268,7 +264,7 @@ pub fn read_chromium_cookie(
         match decrypt_cookie(&encrypted, &key) {
             Some(value) => return Some(value),
             None => {
-                crate::app::log_line(&format!(
+                crate::log_line(&format!(
                     "cookie: {cookie_name} не расшифровалась ({} байт, префикс {:?})",
                     encrypted.len(),
                     String::from_utf8_lossy(&encrypted[..3.min(encrypted.len())])
@@ -276,7 +272,7 @@ pub fn read_chromium_cookie(
             }
         }
     }
-    crate::app::log_line(&format!(
+    crate::log_line(&format!(
         "cookie: для {host_suffix} найдено {} cookie: {:?}",
         seen.len(),
         seen.iter().take(12).collect::<Vec<_>>()
@@ -329,7 +325,7 @@ pub fn read_engine_cookie(browser: &str, engine: &str) -> Result<String, String>
 
 /// Профиль Firefox: свой (если Musicol его создавал) или первый обычный.
 pub fn firefox_profile(engine: &str) -> Option<std::path::PathBuf> {
-    let own = crate::app::data_dir().join("web").join(format!("{engine}-firefox"));
+    let own = crate::data_dir().join("web").join(format!("{engine}-firefox"));
     if own.join("cookies.sqlite").is_file() {
         return Some(own);
     }
@@ -347,7 +343,7 @@ pub fn firefox_profile(engine: &str) -> Option<std::path::PathBuf> {
 /// Cookie Firefox лежат открытым текстом — хватает копии базы.
 pub fn read_firefox_cookie(engine: &str, host_suffix: &str, name: &str) -> Option<String> {
     let profile = firefox_profile(engine)?;
-    let copy = crate::model::temp_sub("cookies").join("cookies-firefox.sqlite");
+    let copy = crate::temp_sub("cookies").join("cookies-firefox.sqlite");
     std::fs::create_dir_all(copy.parent()?).ok()?;
     std::fs::copy(profile.join("cookies.sqlite"), &copy).ok()?;
 
@@ -382,7 +378,7 @@ mod firefox_tests {
 pub fn read_cookie_via_devtools(port: u16, host_suffix: &str, name: &str) -> Option<String> {
     use serde_json::Value;
 
-    let list = crate::net::fetch_json(&format!("http://127.0.0.1:{port}/json"))?;
+    let list = crate::fetch_json(&format!("http://127.0.0.1:{port}/json"))?;
     let page = list
         .as_array()?
         .iter()
@@ -424,7 +420,7 @@ pub fn read_cookie_via_devtools(port: u16, host_suffix: &str, name: &str) -> Opt
 pub fn read_engine_cookie_any(browser: &str, engine: &str, port: u16) -> Result<String, String> {
     let (host, name) = engine_host_and_cookie(engine)?;
     if let Some(value) = read_cookie_via_devtools(port, host, name) {
-        crate::app::log_line(&format!("cookie: {name} прочитан через отладку браузера"));
+        crate::log_line(&format!("cookie: {name} прочитан через отладку браузера"));
         return Ok(value);
     }
     read_engine_cookie(browser, engine)
@@ -443,7 +439,7 @@ fn engine_host_and_cookie(engine: &str) -> Result<(&'static str, &'static str), 
 pub fn close_browser_via_devtools(port: u16) -> bool {
     use serde_json::Value;
 
-    let Some(version) = crate::net::fetch_json(&format!("http://127.0.0.1:{port}/json/version")) else {
+    let Some(version) = crate::fetch_json(&format!("http://127.0.0.1:{port}/json/version")) else {
         return false;
     };
     let Some(url) = version.get("webSocketDebuggerUrl").and_then(Value::as_str) else {

@@ -1,3 +1,6 @@
+[workspace]
+members = ["crates/musicol-tokens"]
+
 [package]
 name = "musicol"
 version = "0.1.2"
@@ -25,14 +28,13 @@ zip = "2"
 souvlaki = "0.9.3"
 tray-icon = "0.27.0"
 raw-window-handle = "0.6"
-aes-gcm = "0.11.1"
 base64 = "0.23.1"
-tungstenite = "0.30.0"
+musicol-tokens = { path = "crates/musicol-tokens", optional = true }
 
 [features]
 default = ["builtin-downloads"]
 # Встроенный загрузчик через yt-dlp. Официальная сборка: --no-default-features.
-builtin-downloads = []
+builtin-downloads = ["dep:musicol-tokens"]
 
 [profile.release]
 opt-level = 2

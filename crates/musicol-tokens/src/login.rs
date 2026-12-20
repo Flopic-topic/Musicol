@@ -1,9 +1,4 @@
-//! Вход в аккаунты через установленный браузер.
-//!
-//! Chrome и Edge умеют открываться как отдельное приложение (`--app`) со своим
-//! профилем — тогда вход не смешивается с личным. Firefox такого режима не
-//! имеет, поэтому открывается обычным окном со своим профилем.
-
+//! Запуск браузера для входа в аккаунт и чтение токена через отладочный порт.
 use std::path::{Path, PathBuf};
 
 /// Какой браузер и где он лежит.
@@ -21,7 +16,7 @@ impl Browser {
 
     /// Свой профиль Musicol: вход не смешивается с личным.
     pub fn profile_dir(&self, engine: &str) -> PathBuf {
-        crate::app::data_dir()
+        crate::data_dir()
             .join("web")
             .join(format!("{engine}-{}", self.name.to_lowercase()))
     }
@@ -124,7 +119,7 @@ pub fn open_with(browser: &Browser, url: &str, engine: &str) -> Result<PathBuf, 
     command
         .spawn()
         .map_err(|error| format!("{} не запустился: {error}", browser.name))?;
-    crate::app::log_line(&format!(
+    crate::log_line(&format!(
         "вход: {} → {url}, профиль {}",
         browser.name,
         profile.display()
@@ -164,7 +159,7 @@ pub fn open_with_debug(
     let child = command
         .spawn()
         .map_err(|error| format!("{} не запустился: {error}", browser.name))?;
-    crate::app::log_line(&format!(
+    crate::log_line(&format!(
         "вход: {} с отладкой на {DEBUG_PORT}, профиль {}",
         browser.name,
         profile.display()
@@ -186,7 +181,7 @@ pub fn token_from_url(url: &str) -> Option<String> {
 pub fn capture_token(port: u16, timeout: std::time::Duration) -> Option<String> {
     let started = std::time::Instant::now();
     while started.elapsed() < timeout {
-        if let Some(json) = crate::net::fetch_json(&format!("http://127.0.0.1:{port}/json")) {
+        if let Some(json) = crate::fetch_json(&format!("http://127.0.0.1:{port}/json")) {
             if let Some(items) = json.as_array() {
                 for item in items {
                     if let Some(url) = item.get("url").and_then(|value| value.as_str()) {

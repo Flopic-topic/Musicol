@@ -1,8 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod accounts;
-mod browser_login;
-mod cookies;
+#[cfg(feature = "builtin-downloads")]
+pub use musicol_tokens::login as browser_login;
+#[cfg(not(feature = "builtin-downloads"))]
+#[path = "browser_login_off.rs"]
+pub mod browser_login;
+#[cfg(feature = "builtin-downloads")]
+pub use musicol_tokens::tokens as cookies;
+#[cfg(not(feature = "builtin-downloads"))]
+#[path = "cookies_off.rs"]
+pub mod cookies;
 mod decor;
 mod app;
 mod columns;
