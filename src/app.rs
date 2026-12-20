@@ -4315,7 +4315,8 @@ impl eframe::App for App {
         );
         // Сеть и файлы работают в фоне: пока что-то идёт, кадры чаще,
         // в полном покое — раз в секунду, чтобы не жечь процессор зря.
-        let busy = self.downloading
+        let busy = self.is_playing()
+            || self.downloading
             || self.download_searching
             || self.playlist_loading
             || self.repairing
@@ -4330,7 +4331,8 @@ impl eframe::App for App {
             }
         } else if limit == 0 {
             if busy {
-                150
+                // Пока играет — 30 кадров, чтобы ползунок двигался ровно.
+                33
             } else {
                 1000
             }

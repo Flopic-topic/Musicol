@@ -930,7 +930,9 @@ fn track_row(
     palette: &Palette,
 ) -> Option<TrackAction> {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click());
+    // click_and_drag: строку можно зажать и тащить вверх-вниз.
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, row_height), Sense::click_and_drag());
     let card = rect.shrink2(Vec2::new(px(6.0), px(3.0)));
     let hover = ui.ctx().animate_bool_with_time(
         egui::Id::new(("row-hover", track.id)),
@@ -1148,17 +1150,20 @@ fn track_row(
         // Можно зажать строку и тащить: вверх — выше, вниз — ниже.
         if response.dragged() {
             if let Some(pointer) = ui.ctx().pointer_interact_pos() {
-                if pointer.y < rect.center().y - row_height * 0.25 {
+                if pointer.y < rect.center().y - row_height * 0.45 {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     return Some(TrackAction::MoveUp);
                 }
-                if pointer.y > rect.center().y + row_height * 0.25 {
+                if pointer.y > rect.center().y + row_height * 0.45 {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     return Some(TrackAction::MoveDown);
                 }
             }
-        } else if response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        } else if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+            // Рука — только у правого края, где живут стрелки.
+            if pointer.x > rect.right() - px(44.0) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
         }
     }
     if response.clicked() {
