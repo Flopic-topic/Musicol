@@ -120,7 +120,10 @@ impl App {
             .to_string();
             return;
         }
-        self.status = crate::i18n::say("ListenBrainz: открываю настройки в браузере…").to_string();
+        self.status = crate::i18n::say(
+            "ListenBrainz: войдите в открывшемся окне — токен подхватится сам",
+        )
+        .to_string();
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-listenbrainz-login".into())
@@ -132,7 +135,7 @@ impl App {
                         "https://listenbrainz.org/settings/",
                         "listenbrainz",
                     )?;
-                    for _ in 0..60 {
+                    for _ in 0..150 {
                         std::thread::sleep(std::time::Duration::from_secs(2));
                         if let Some(token) = crate::cookies::listenbrainz_token_from_page(
                             crate::browser_login::DEBUG_PORT,
@@ -149,7 +152,7 @@ impl App {
                         }
                     }
                     let _ = child.kill();
-                    Err("токен не появился на странице за 2 минуты".to_string())
+                    Err("токен не появился на странице за 5 минут".to_string())
                 })();
                 let _ = sender.send(NetEvent::Connected("listenbrainz".to_string(), result));
             })
