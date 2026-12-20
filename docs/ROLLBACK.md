@@ -1,4 +1,4 @@
-# Откат и восстановление конфига — v0.1-1.2R
+# Откат и восстановление конфига
 
 Короткая памятка: что делать, если настройки пропали, съехала громкость или новая
 сборка ведёт себя хуже прежней. Все действия — без запущенного плеера.
@@ -13,7 +13,9 @@
 | Библиотека | `%APPDATA%\Musicol\library.db` |
 | Лог | `%APPDATA%\Musicol\musicol.log` |
 | Паника | `%APPDATA%\Musicol\crash.log` |
-| Сборка плеера | `C:\Users\Ivan\Desktop\Musicol\Musicol-v0.1-1.2R-Windows10.exe` (файл с этим именем всегда содержит свежую сборку) |
+| Сборка плеера | `C:\Users\Ivan\Desktop\Musicol\release\Musicol.exe` (полная) и `Musicol-official.exe` (без загрузчика и входа) |
+| Исходники | `C:\Users\Ivan\Desktop\Musicol\src` (git) |
+| Плагины | `%APPDATA%\Musicol\plugins\` |
 
 ## Вернуть настройки после сброса
 
@@ -47,24 +49,24 @@ Copy-Item "$env:APPDATA\Musicol\config.backup1.json" "$env:APPDATA\Musicol\confi
 Если новая версия хуже, а старая собиралась из этого же дерева:
 
 ```bash
-export PATH="/c/Users/Ivan/Desktop/musicol/tools/mingw64/bin:$PATH"
-cd /c/Users/Ivan/Desktop/musicol/musicol-rs
-git log --oneline -5          # найти коммит, на котором было хорошо
+export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
+cd /c/Users/Ivan/Desktop/Musicol/src
+git log --oneline -10         # найти коммит, на котором было хорошо
 git stash list                # незакоммиченное, если есть
 git switch -c rollback <sha>  # отдельная ветка, чтобы не терять текущую работу
-cargo test && cargo build --release
+cargo test --workspace && cargo build --release
 ```
 
 ```powershell
-Get-Process musicol -ErrorAction SilentlyContinue | Stop-Process -Force
-Copy-Item "C:\Users\Ivan\Desktop\musicol\musicol-rs\target\x86_64-pc-windows-gnu\release\musicol.exe" `
-  "C:\Users\Ivan\Desktop\musicol\Musicol.exe" -Force
-Copy-Item "C:\Users\Ivan\Desktop\musicol\Musicol.exe" `
-  "C:\Users\Ivan\Desktop\musicol\Musicol-v0.1-7.2-Windows10.exe" -Force
+# сначала закрыть окно штатно (крестик или «Выход»), не убивать процесс:
+# убитая копия оставляет призрачный значок в трее
+Copy-Item "C:\Users\Ivan\Desktop\Musicol\src\target\x86_64-pc-windows-gnu\release\musicol.exe" `
+  "C:\Users\Ivan\Desktop\Musicol\release\Musicol.exe" -Force
 ```
 
 Копировать exe можно только при закрытом плеере: иначе `Device or resource busy`.
-Копировать нужно **после** сборки, иначе тестируется старый бинарник.
+Копировать нужно **после** сборки, иначе тестируется старый бинарник. Официальная сборка
+(`--no-default-features`) кладётся рядом как `release\Musicol-official.exe`.
 
 ## Если пропал звук
 
