@@ -555,8 +555,8 @@ pub struct Engine {
 
 impl Engine {
     /// Открывает устройство вывода. `None` — звуковой карты нет или она занята.
-    pub fn start(buffer_ms: u32) -> Option<Self> {
-        let sink = open_sink(buffer_ms)?;
+    pub fn start(buffer_ms: u32, device: Option<&str>) -> Option<Self> {
+        let sink = open_sink(buffer_ms, device)?;
         let player = Player::connect_new(sink.mixer());
         let overlay = Player::connect_new(sink.mixer());
         overlay.set_volume(0.0);
@@ -836,9 +836,31 @@ impl Engine {
     }
 }
 
-fn open_sink(buffer_ms: u32) -> Option<MixerDeviceSink> {
-    let default = DeviceSinkBuilder::open_default_sink().ok();
+fn open_sink(buffer_ms: u32, device: Option<&str>) -> Option<MixerDeviceSink> {
     let frames = (buffer_ms.max(10) as u64 * 48 / 1000) as u32;
+    // Выбранное устройство: если его нет на месте — падаем на системное.
+    if let Some(name) = device.filter(|value| !value.trim().is_empty()) {
+        if let Some(found) = find_device(name) {
+            if let Ok(builder) = DeviceSinkBuilder::from_device(found) {
+                if frames >= 64 {
+                    if let Ok(sink) = builder
+                        .with_buffer_size(rodio::cpal::BufferSize::Fixed(frames))
+                        .open_sink_or_fallback()
+                    {
+                        return Some(sink);
+                    }
+                    if let Ok(fallback) = DeviceSinkBuilder::from_device(find_device(name)?) {
+                        if let Ok(sink) = fallback.open_sink_or_fallback() {
+                            return Some(sink);
+                        }
+                    }
+                } else if let Ok(sink) = builder.open_sink_or_fallback() {
+                    return Some(sink);
+                }
+            }
+        }
+    }
+    let default = DeviceSinkBuilder::open_default_sink().ok();
     if frames >= 64 {
         if let Ok(builder) = DeviceSinkBuilder::from_default_device() {
             if let Ok(sink) = builder
@@ -850,6 +872,30 @@ fn open_sink(buffer_ms: u32) -> Option<MixerDeviceSink> {
         }
     }
     default
+}
+
+/// Имена всех устройств вывода, которые видит система.
+pub fn output_devices() -> Vec<String> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let host = rodio::cpal::default_host();
+    let Ok(devices) = host.output_devices() else {
+        return Vec::new();
+    };
+    devices.map(|device| device.to_string()).collect()
+}
+
+/// Имя системного устройства вывода.
+pub fn default_output_name() -> Option<String> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let host = rodio::cpal::default_host();
+    host.default_output_device().map(|device| device.to_string())
+}
+
+fn find_device(name: &str) -> Option<rodio::cpal::Device> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+    let host = rodio::cpal::default_host();
+    let devices = host.output_devices().ok()?;
+    devices.into_iter().find(|device| device.to_string() == name)
 }
 
 fn write_wav_i16(path: &Path, samples: &[f32], rate: u32, channels: u16) -> Result<(), String> {
@@ -1065,7 +1111,7 @@ pub(crate) mod tests {
         // не должен ни зависать, ни уезжать по позиции.
         let path = tone("storm.wav", 3.0);
         let item = test_item(&path);
-        let mut engine = Engine::start(80).expect("устройство вывода");
+        let mut engine = Engine::start(80, None).expect("устройство вывода");
         let started = std::time::Instant::now();
         for step in 0..30 {
             let speed = 1.0 + (step % 3) as f32 * 0.25;
@@ -1089,7 +1135,7 @@ pub(crate) mod tests {
     fn live_crossfade_switches_track() {
         let first = tone("cross_a.wav", 2.0);
         let second = tone("cross_b.wav", 2.0);
-        let mut engine = Engine::start(120).expect("устройство вывода");
+        let mut engine = Engine::start(120, None).expect("устройство вывода");
         let mut item_a = test_item(&first);
         item_a.track_id = 1;
         let mut item_b = test_item(&second);
@@ -1174,7 +1220,7 @@ pub(crate) mod tests {
     fn live_engine_tempo_matches_clock() {
         let path = tone("live-tempo.wav", 6.0);
         let item = test_item(&path);
-        let mut engine = Engine::start(DEFAULT_BUFFER_MS).expect("звуковое устройство");
+        let mut engine = Engine::start(DEFAULT_BUFFER_MS, None).expect("звуковое устройство");
         assert!(engine.play(&item, 0, &PlaybackConfig::default()));
         std::thread::sleep(Duration::from_millis(1500));
         let position = engine.position_ms();
@@ -1190,7 +1236,7 @@ pub(crate) mod tests {
     fn live_engine_resumes_from_middle() {
         let path = tone("live-middle.wav", 8.0);
         let item = test_item(&path);
-        let mut engine = Engine::start(DEFAULT_BUFFER_MS).expect("звуковое устройство");
+        let mut engine = Engine::start(DEFAULT_BUFFER_MS, None).expect("звуковое устройство");
         assert!(engine.play(&item, 3_000, &PlaybackConfig::default()));
         std::thread::sleep(Duration::from_millis(600));
         let position = engine.position_ms();

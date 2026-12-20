@@ -280,7 +280,13 @@ impl App {
             return;
         };
         if self.engine.is_none() {
-            self.engine = Engine::start(self.config.settings.audio_buffer_ms.max(10));
+            let device = self.config.settings.output_device.clone();
+            let chosen = if device.trim().is_empty() {
+                None
+            } else {
+                Some(device.as_str())
+            };
+            self.engine = Engine::start(self.config.settings.audio_buffer_ms.max(10), chosen);
             if let Some(engine) = self.engine.as_mut() {
                 engine.set_volume(self.volume);
                 engine.set_muted(self.muted);
@@ -434,6 +440,19 @@ impl App {
     }
 
     /// Плавная смена трека за несколько секунд до конца, если она включена.
+    /// Перезапускает звук после смены устройства: трек продолжается с того же места.
+    pub fn restart_audio(&mut self) {
+        let position = self.position_ms;
+        let was_playing = self.playing.is_some();
+        if let Some(engine) = self.engine.as_mut() {
+            engine.stop();
+        }
+        self.engine = None;
+        if was_playing {
+            self.start_current(position);
+        }
+    }
+
     /// Заранее ставит следующий трек в очередь плеера, чтобы стык не был слышен.
     fn preload_next_if_needed(&mut self) {
         if !self.config.settings.gapless

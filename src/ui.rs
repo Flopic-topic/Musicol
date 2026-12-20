@@ -2314,6 +2314,30 @@ fn section_player(
             app.config.rg = rg;
             app.mark_dirty();
         }
+        let mut chosen_device = settings.output_device.clone();
+        let devices = crate::audio::output_devices();
+        let shown = if chosen_device.is_empty() {
+            "по умолчанию".to_string()
+        } else {
+            chosen_device.clone()
+        };
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            ui.label("Устройство вывода");
+            egui::ComboBox::from_id_salt("output-device")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut chosen_device, String::new(), "по умолчанию");
+                    for name in &devices {
+                        ui.selectable_value(&mut chosen_device, name.clone(), name.clone());
+                    }
+                });
+        });
+        if chosen_device != settings.output_device {
+            settings.output_device = chosen_device;
+            app.restart_audio();
+            *changed = true;
+        }
         *changed |= ui
             .checkbox(&mut settings.gapless, "Без паузы между треками")
             .on_hover_text("следующий трек встаёт в очередь плеера заранее")

@@ -25,6 +25,8 @@ pub struct Settings {
     pub lang: String,
     /// Ставить следующий трек в очередь заранее: без щели между треками.
     pub gapless: bool,
+    /// Устройство вывода звука; пусто — системное по умолчанию.
+    pub output_device: String,
     /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -151,6 +153,7 @@ impl Default for Settings {
             plugin_download: String::new(),
             lang: "ru".to_string(),
             gapless: true,
+            output_device: String::new(),
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,
