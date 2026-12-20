@@ -136,4 +136,4 @@ Musicol дописывает сам (`net::tag_external_file`). Подробно
 `PRODUCT.md` — что и зачем; `PITFALLS.md` — разобранные баги и запреты;
 `CORE.md` — как шёл перенос на пакеты; `PLUGINS.md` — протокол расширений;
 `TESTING.md` — тесты; `ROLLBACK.md` — откат и восстановление настроек;
-`AGENT_LESSONS.md` — ошибки процесса.
+`ROADMAP.md` — что делать дальше для пользователей; `AGENT_LESSONS.md` — ошибки процесса.
