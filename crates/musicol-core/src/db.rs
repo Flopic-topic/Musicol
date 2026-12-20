@@ -353,6 +353,37 @@ impl Db {
         );
     }
 
+    /// Снимок базы в папку копий. `VACUUM INTO` вместо копирования файла:
+    /// при WAL обычная копия без `-wal` получается битой.
+    pub fn backup_to(&self, dir: &Path, date: &str) -> Option<std::path::PathBuf> {
+        std::fs::create_dir_all(dir).ok()?;
+        let target = dir.join(format!("library-{date}.db"));
+        if target.is_file() {
+            return None;
+        }
+        let text = target.to_string_lossy().replace('\'', "''");
+        self.conn
+            .execute_batch(&format!("VACUUM INTO '{text}'"))
+            .ok()?;
+        crate::paths::log_line(&format!("копия базы: {}", target.display()));
+        Some(target)
+    }
+
+    /// Копия не чаще раза в сутки. `enabled` — настройка пользователя.
+    pub fn daily_backup(&self, enabled: bool) -> Option<std::path::PathBuf> {
+        if !enabled {
+            return None;
+        }
+        let date = crate::paths::today_local();
+        let dir = crate::paths::backup_dir();
+        let made = self.backup_to(&dir, &date);
+        let removed = rotate_backups(&dir, 7);
+        if removed > 0 {
+            crate::paths::log_line(&format!("копии базы: удалено старых {removed}"));
+        }
+        made
+    }
+
     pub fn set_favorite(&self, id: i64, favorite: bool) {
         let _ = self.conn.execute(
             "UPDATE tracks SET favorite = ?1 WHERE id = ?2",
@@ -558,6 +589,67 @@ impl Db {
     }
 }
 
+
+/// Копии в папке, свежие первыми: имя содержит дату, поэтому сортируется как строка.
+pub fn list_backups(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(String, std::path::PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path.file_name()?.to_str()?.to_string();
+            if !name.starts_with("library-") || !name.ends_with(".db") {
+                return None;
+            }
+            let date = name
+                .trim_start_matches("library-")
+                .trim_end_matches(".db")
+                .to_string();
+            Some((date, path))
+        })
+        .collect();
+    found.sort_by(|left, right| right.0.cmp(&left.0));
+    found
+}
+
+/// Оставляет `keep` самых свежих копий. Возвращает, сколько удалил.
+pub fn rotate_backups(dir: &Path, keep: usize) -> usize {
+    let list = list_backups(dir);
+    let mut removed = 0;
+    for (_, path) in list.into_iter().skip(keep) {
+        if std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Ставит копию на место базы. Текущая сохраняется как `library.old.db`,
+/// а служебные файлы WAL убираются — иначе они «перекроют» восстановленную базу.
+pub fn restore_backup(backup: &Path) -> Result<(), String> {
+    restore_backup_to(backup, &crate::paths::db_path())
+}
+
+/// То же, но с явным путём базы: так проверяется тестами.
+pub fn restore_backup_to(backup: &Path, db: &Path) -> Result<(), String> {
+    if !backup.is_file() {
+        return Err(format!("копия не найдена: {}", backup.display()));
+    }
+    let old = db.with_file_name("library.old.db");
+    let _ = std::fs::remove_file(&old);
+    if db.is_file() {
+        std::fs::rename(&db, &old).map_err(|error| format!("текущая база не отложена: {error}"))?;
+    }
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", db.display()));
+    }
+    std::fs::copy(backup, &db).map_err(|error| format!("копия не легла на место: {error}"))?;
+    crate::paths::log_line(&format!("база восстановлена из {}", backup.display()));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -690,5 +782,77 @@ mod tests {
         }
         let db = Db::open(&path).expect("база открывается");
         assert_eq!(db.tracks()[0].bitrate, Some(320));
+    }
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join("musicol-backup-tests")
+            .join(format!("{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("папка");
+        dir
+    }
+
+    #[test]
+    fn backup_name_has_date_and_snapshot_is_valid() {
+        let dir = temp_dir("name");
+        let base = dir.join("library.db");
+        let db = Db::open(&base).expect("база");
+        let copy = db.backup_to(&dir, "2026-12-21").expect("копия");
+        assert!(copy.file_name().unwrap().to_str().unwrap() == "library-2026-12-21.db");
+        assert!(copy.is_file());
+        // Копия открывается как база и содержит схему.
+        let reopened = Db::open(&copy).expect("копия открывается");
+        let _ = reopened.tracks();
+    }
+
+    #[test]
+    fn eight_backups_leave_seven() {
+        let dir = temp_dir("rotate");
+        let base = dir.join("library.db");
+        let db = Db::open(&base).expect("база");
+        for day in 1..=8 {
+            db.backup_to(&dir, &format!("2026-12-{:02}", day));
+        }
+        let removed = rotate_backups(&dir, 7);
+        assert_eq!(removed, 1);
+        let left = list_backups(&dir);
+        assert_eq!(left.len(), 7);
+        assert_eq!(left.first().map(|(date, _)| date.as_str()), Some("2026-12-08"));
+        assert!(!left.iter().any(|(date, _)| date == "2026-12-01"));
+    }
+
+    #[test]
+    fn same_day_backup_is_not_repeated() {
+        let dir = temp_dir("once");
+        let base = dir.join("library.db");
+        let db = Db::open(&base).expect("база");
+        assert!(db.backup_to(&dir, "2026-12-21").is_some());
+        assert!(db.backup_to(&dir, "2026-12-21").is_none(), "второй раз за день не нужно");
+        assert_eq!(list_backups(&dir).len(), 1);
+    }
+
+    #[test]
+    fn restore_returns_the_old_state() {
+        let dir = temp_dir("restore");
+        let base = dir.join("library.db");
+        let db = Db::open(&base).expect("база");
+        db.create_playlist("Первая");
+        let copy = db.backup_to(&dir, "2026-12-21").expect("копия");
+        db.create_playlist("Вторая");
+        assert_eq!(db.playlists().len(), 2);
+        drop(db);
+
+        restore_backup_to(&copy, &base).expect("восстановление");
+        assert!(dir.join("library.old.db").is_file(), "текущая база отложена");
+
+        let restored = Db::open(&base).expect("база после восстановления");
+        let names: Vec<String> = restored.playlists().into_iter().map(|item| item.name).collect();
+        assert_eq!(names, vec!["Первая".to_string()]);
     }
 }

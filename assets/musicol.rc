@@ -17,7 +17,7 @@ FILETYPE 0x1
       VALUE "LegalCopyright", "MIT License, Flopic_topic"
       VALUE "OriginalFilename", "Musicol.exe"
       VALUE "ProductName", "Musicol"
-      VALUE "ProductVersion", "0.2.0"
+      VALUE "ProductVersion", "0.1-0.2R"
     }
   }
   BLOCK "VarFileInfo"

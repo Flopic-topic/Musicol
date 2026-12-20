@@ -4,7 +4,7 @@
 // остаются рабочими, потому что имена приходят из musicol_core.
 pub use musicol_core::{
     art, audio, browser_login, columns, cookies, cue, db, decor, eq, gain, library, logo, lyrics, m3u, model,
-    names, plugins, svgpath, sync, tags, theme,
+    names, paths, plugins, svgpath, sync, tags, theme,
 };
 pub use musicol_fetch::{accounts, net};
 

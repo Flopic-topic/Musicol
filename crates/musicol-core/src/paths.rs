@@ -25,6 +25,51 @@ pub fn art_dir() -> PathBuf {
     data_dir().join("art")
 }
 
+/// Сегодняшняя дата по местному времени: `2026-12-21`.
+/// Нужна для имён файлов — UTC здесь давал бы вчерашний день вечером.
+pub fn today_local() -> String {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        extern "system" {
+            fn GetLocalTime(time: *mut SystemTime);
+        }
+        let mut time = SystemTime {
+            year: 0,
+            month: 0,
+            day_of_week: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            milliseconds: 0,
+        };
+        unsafe { GetLocalTime(&mut time) };
+        return format!("{:04}-{:02}-{:02}", time.year, time.month, time.day);
+    }
+    #[cfg(not(windows))]
+    {
+        now_text().get(..10).unwrap_or("0000-00-00").to_string()
+    }
+}
+
+/// Папка с резервными копиями базы.
+pub fn backup_dir() -> PathBuf {
+    let dir = data_dir().join("backup");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn log_path() -> PathBuf {
     data_dir().join("musicol.log")
 }

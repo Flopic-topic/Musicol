@@ -3118,6 +3118,59 @@ fn section_system(
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
+                let mut daily = app.config.backup_daily;
+                if ui
+                    .checkbox(&mut daily, "Копировать базу раз в день")
+                    .on_hover_text("снимок library.db в папке backup рядом с данными, хранятся 7 последних")
+                    .changed()
+                {
+                    app.config.backup_daily = daily;
+                    app.mark_dirty();
+                }
+                if ui.button("Открыть папку копий").clicked() {
+                    let dir = crate::paths::backup_dir();
+                    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                }
+            });
+            let backups = crate::db::list_backups(&crate::paths::backup_dir());
+            if !backups.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new("Восстановить из копии:")
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
+                    for (date, path) in backups.iter().take(5) {
+                        if ui.button(date).clicked() {
+                            app.restore_armed = Some(path.clone());
+                        }
+                    }
+                });
+            }
+            if let Some(path) = app.restore_armed.clone() {
+                let name = path
+                    .file_name()
+                    .map(|value| value.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new(format!("Заменить базу копией {name}? Текущая уйдёт в library.old.db"))
+                            .size(px(11.0))
+                            .color(Color32::from_rgb(255, 170, 90)),
+                    );
+                    if ui.button("Да, восстановить").clicked() {
+                        app.restore_backup_at(path.clone());
+                    }
+                    if ui.button("Отмена").clicked() {
+                        app.restore_armed = None;
+                    }
+                });
+            }
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
                 ui.label(crate::i18n::t("settings.language"));
                 for (code, name) in [("ru", "Русский"), ("en", "English")] {
                     let active = settings.lang == code;

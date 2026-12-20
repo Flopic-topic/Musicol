@@ -24,7 +24,10 @@ pub use musicol_core::paths::{
 
 
 /// Версия для журнала и настроек: в заголовке окна её не показываем.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Номер в привычной схеме проекта: line-сборка-ревизия.
+pub const VERSION: &str = "0.1-0.2R";
+/// Тот же номер в виде semver — его требует Cargo.
+pub const VERSION_SEMVER: &str = env!("CARGO_PKG_VERSION");
 pub const AUTHOR: &str = "Flopic_topic";
 /// Имя в заголовке окна и в трее — просто Musicol.
 pub const TITLE: &str = "Musicol";
@@ -41,6 +44,8 @@ pub struct Config {
     pub playback_speed: f32,
     pub mashup_volume: f32,
     pub mode: String,
+    /// Делать резервную копию базы раз в сутки.
+    pub backup_daily: bool,
     /// Очередь прошлой сессии — идентификаторы треков в порядке проигрывания.
     pub queue: Vec<i64>,
     pub queue_cursor: Option<usize>,
@@ -70,6 +75,7 @@ impl Default for Config {
             playback_speed: 1.0,
             mashup_volume: 0.45,
             mode: "Normal".to_string(),
+            backup_daily: true,
             queue: Vec::new(),
             queue_cursor: None,
             shuffle_mode: "Off".to_string(),
@@ -899,6 +905,8 @@ pub struct App {
     pub download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
+    /// Какая копия базы выбрана для восстановления (нужно подтверждение).
+    pub restore_armed: Option<PathBuf>,
     /// Очередь подсчёта ReplayGain: что осталось измерить и сколько уже готово.
     pub gain_queue: Vec<Track>,
     pub gain_total: usize,
@@ -974,7 +982,13 @@ impl App {
         let (net_sender, net_receiver) = std::sync::mpsc::channel();
         let (thumbs_tx, thumbs_rx) = std::sync::mpsc::channel();
         let (db, db_error) = match Db::open(&db_path()) {
-            Ok(db) => (Some(db), None),
+            Ok(db) => {
+                // Копия не чаще раза в сутки: в имени дата, старые чистятся.
+                if db.daily_backup(config.backup_daily).is_some() {
+                    log_line("база: сделана ежедневная копия");
+                }
+                (Some(db), None)
+            }
             Err(error) => {
                 log_line(&format!("база не открылась: {error}"));
                 (None, Some(error.to_string()))
@@ -1075,6 +1089,7 @@ impl App {
             download_queue: std::collections::VecDeque::new(),
             show_similar: false,
             similar: Vec::new(),
+            restore_armed: None,
             gain_queue: Vec::new(),
             gain_total: 0,
             gain_done: 0,
@@ -2541,6 +2556,45 @@ impl App {
                 self.reload();
             }
         }
+    }
+
+    /// Ставит выбранную копию на место базы и перезапускает приложение.
+    pub fn restore_backup_at(&mut self, path: PathBuf) {
+        self.db = None;
+        if let Some(engine) = self.engine.as_mut() {
+            engine.stop();
+        }
+        self.engine = None;
+        match crate::db::restore_backup(&path) {
+            Ok(()) => {
+                self.save_now();
+                log_line(&format!("база восстановлена из {}", path.display()));
+                self.restart_app();
+            }
+            Err(error) => {
+                self.status = format!("копия не восстановилась: {error}");
+                log_line(&format!("восстановление не удалось: {error}"));
+            }
+        }
+    }
+
+    /// Перезапуск приложения: отпускаем замок и запускаем новую копию.
+    pub fn restart_app(&mut self) {
+        if let Ok(exe) = std::env::current_exe() {
+            let exe = Self::plain_path(&exe);
+            crate::single::release();
+            let mut command = std::process::Command::new(&exe);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                command.creation_flags(DETACHED_PROCESS);
+            }
+            let _ = command.spawn();
+            log_line("перезапуск приложения");
+        }
+        self.shutdown();
+        std::process::exit(0);
     }
 
 /// Удаляет приложение вместе с данными: настройки, база, кэш, автозапуск
