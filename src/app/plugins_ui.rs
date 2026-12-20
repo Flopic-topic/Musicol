@@ -26,9 +26,9 @@ impl App {
     /// Установка из выбранной папки или `.zip`.
     pub fn install_plugin_dialog(&mut self) {
         let picked = rfd::FileDialog::new()
-            .set_title("Папка расширения или архив .zip")
+            .set_title(crate::i18n::say("Папка расширения или архив .zip"))
             .pick_file()
-            .or_else(|| rfd::FileDialog::new().set_title("Папка расширения").pick_folder());
+            .or_else(|| rfd::FileDialog::new().set_title(crate::i18n::say("Папка расширения")).pick_folder());
         if let Some(path) = picked {
             self.install_plugin_path(path);
         }
@@ -44,7 +44,7 @@ impl App {
                 let result = crate::plugins::install_from_path(&path)
                     .map(|plugin| plugin.title())
                     .map_err(|error| error);
-                let _ = sender.send(("установка".to_string(), result));
+                let _ = sender.send((crate::i18n::say("установка").to_string(), result));
             })
             .ok();
         self.plugin_job = Some(receiver);
@@ -64,7 +64,7 @@ impl App {
                 let result = crate::plugins::probe(&plugin)
                     .map(|capabilities| {
                         if capabilities.is_empty() {
-                            "ответило, но возможностей не назвало".to_string()
+                            crate::i18n::say("ответило, но возможностей не назвало").to_string()
                         } else {
                             format!("работает: {}", capabilities.join(", "))
                         }
@@ -97,7 +97,7 @@ impl App {
     pub fn use_plugin_for_downloads(&mut self, id: &str) {
         self.config.settings.plugin_download = id.to_string();
         self.mark_dirty();
-        self.plugin_status = "скачивание пойдёт через это расширение".to_string();
+        self.plugin_status = crate::i18n::say("скачивание пойдёт через это расширение").to_string();
     }
 
     pub fn open_plugins_dir(&self) {

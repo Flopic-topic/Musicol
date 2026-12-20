@@ -6,7 +6,7 @@ impl App {
     /// Открывает окно входа в браузере и запоминает процесс, чтобы уметь его закрыть.
     pub fn open_login_window(&mut self, engine: &str) {
         let Some(browser) = crate::browser_login::preferred() else {
-            self.status = "не нашёл ни одного браузера".to_string();
+            self.status = crate::i18n::say("не нашёл ни одного браузера").to_string();
             return;
         };
         let url = if engine == "yandex" {
@@ -48,7 +48,7 @@ impl App {
                         }
                         std::thread::sleep(Duration::from_secs(2));
                     }
-                    Err("токен не появился за 5 минут".to_string())
+                    Err(crate::i18n::say("токен не появился за 5 минут").to_string())
                 })();
                 let _ = sender.send(NetEvent::Connected(engine_name, result));
             })
@@ -109,13 +109,13 @@ impl App {
     /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
     pub fn connect_yandex(&mut self) {
         let sender = self.net_sender.clone();
-        self.status = "открываю браузер для входа в Яндекс.Музыку…".to_string();
+        self.status = crate::i18n::say("открываю браузер для входа в Яндекс.Музыку…").to_string();
         std::thread::Builder::new()
             .name("musicol-yandex-login".into())
             .spawn(move || {
                 let result = (|| -> Result<String, String> {
                     let browser = crate::browser_login::preferred()
-                        .ok_or_else(|| "не нашёл ни одного браузера".to_string())?;
+                        .ok_or_else(|| crate::i18n::say("не нашёл ни одного браузера").to_string())?;
                     if !browser.chromium() {
                         // Firefox не отдаёт адрес вкладки сторонним программам:
                         // открываем вход и просим вставить адрес из строки браузера.
@@ -139,7 +139,7 @@ impl App {
                         Duration::from_secs(180),
                     )
                     .ok_or_else(|| {
-                        "токен не появился в адресной строке за 3 минуты".to_string()
+                        crate::i18n::say("токен не появился в адресной строке за 3 минуты").to_string()
                     })?;
                     let _ = child.kill();
                     crate::cookies::save_token("yandex", &token)?;
@@ -194,7 +194,7 @@ impl App {
         };
         let query = crate::net::make_query(&track);
         if crate::net::looks_like_noise(&query.title) && query.artist.is_empty() {
-            self.status = "у трека нет названия — искать нечего".to_string();
+            self.status = crate::i18n::say("у трека нет названия — искать нечего").to_string();
             return;
         }
         self.meta_error = None;
@@ -300,7 +300,7 @@ impl App {
                     };
                     list.into_iter()
                         .map(|option| TrackCandidate {
-                            source: "Яндекс".to_string(),
+                            source: crate::i18n::say("Яндекс").to_string(),
                             artist: option.uploader,
                             title: option.title,
                             album: String::new(),
@@ -396,7 +396,7 @@ impl App {
         };
         let sender = self.net_sender.clone();
         let id = track.id;
-        self.status = "ставлю обложку…".to_string();
+        self.status = crate::i18n::say("ставлю обложку…").to_string();
         std::thread::Builder::new()
             .name("musicol-cover-apply".into())
             .spawn(move || {
@@ -463,7 +463,7 @@ impl App {
         }
         let needs = self.tracks_needing_repair(60);
         if needs.is_empty() {
-            self.status = "всем трекам уже есть что показать".to_string();
+            self.status = crate::i18n::say("всем трекам уже есть что показать").to_string();
             return;
         }
         self.repairing = true;
@@ -502,18 +502,18 @@ impl App {
     pub fn stop_repair(&mut self) {
         if let Some(cancel) = self.repair_cancel.as_ref() {
             cancel.store(true, std::sync::atomic::Ordering::SeqCst);
-            self.status = "дооформление остановится после текущего трека".to_string();
+            self.status = crate::i18n::say("дооформление остановится после текущего трека").to_string();
         }
     }
 
     /// Ищет, в каких плейлистах аккаунта лежит играющий трек.
     pub fn find_in_playlists(&mut self) {
         let Some(track) = self.current_track().cloned() else {
-            self.status = "включите трек — плейлисты ищутся по нему".to_string();
+            self.status = crate::i18n::say("включите трек — плейлисты ищутся по нему").to_string();
             return;
         };
         let Some(token) = crate::cookies::load_token("yandex") else {
-            self.status = "для поиска по плейлистам войдите в Яндекс.Музыку".to_string();
+            self.status = crate::i18n::say("для поиска по плейлистам войдите в Яндекс.Музыку").to_string();
             return;
         };
         let query = crate::net::make_query(&track);
@@ -542,12 +542,12 @@ impl App {
     /// и в аккаунте Яндекс.Музыки.
     pub fn search_similar(&mut self) {
         let Some(track) = self.current_track().cloned() else {
-            self.status = "включите трек — похожие ищутся по нему".to_string();
+            self.status = crate::i18n::say("включите трек — похожие ищутся по нему").to_string();
             return;
         };
         let query = crate::net::make_query(&track);
         if query.artist.trim().is_empty() {
-            self.status = "у трека нет исполнителя — похожие не ищутся".to_string();
+            self.status = crate::i18n::say("у трека нет исполнителя — похожие не ищутся").to_string();
             return;
         }
         let id = track.id;
@@ -571,7 +571,7 @@ impl App {
     pub fn search_download_options(&mut self) {
         let query = self.download_target.trim().to_string();
         if query.is_empty() {
-            self.download_status = "вставьте ссылку или название".to_string();
+            self.download_status = crate::i18n::say("вставьте ссылку или название").to_string();
             return;
         }
         if self.download_searching || self.downloading {
@@ -579,7 +579,7 @@ impl App {
         }
         self.download_searching = true;
         self.download_options.clear();
-        self.download_status = "ищу варианты…".to_string();
+        self.download_status = crate::i18n::say("ищу варианты…").to_string();
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-download-search".into())
@@ -604,7 +604,7 @@ impl App {
     pub fn load_playlist(&mut self) {
         let url = self.playlist_url.trim().to_string();
         if url.is_empty() {
-            self.playlist_status = "вставьте ссылку на плейлист".to_string();
+            self.playlist_status = crate::i18n::say("вставьте ссылку на плейлист").to_string();
             return;
         }
         if self.playlist_loading {
@@ -613,7 +613,7 @@ impl App {
         self.playlist_loading = true;
         self.playlist_options.clear();
         self.playlist_selected.clear();
-        self.playlist_status = "читаю плейлист…".to_string();
+        self.playlist_status = crate::i18n::say("читаю плейлист…").to_string();
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-playlist".into())
@@ -642,7 +642,7 @@ impl App {
             })
             .collect();
         if picked.is_empty() {
-            self.playlist_status = "отметьте треки, которые нужны".to_string();
+            self.playlist_status = crate::i18n::say("отметьте треки, которые нужны").to_string();
             return;
         }
         // Если что-то уже качается — просто дописываем в конец очереди.
@@ -679,7 +679,7 @@ impl App {
             Some(url) => self.begin_download(url),
             None => {
                 self.downloading = false;
-                self.download_status = "очередь закончилась".to_string();
+                self.download_status = crate::i18n::say("очередь закончилась").to_string();
                 self.scan_library();
             }
         }
@@ -735,7 +735,7 @@ impl App {
     pub fn start_download(&mut self) {
         let target = self.download_target.trim().to_string();
         if target.is_empty() {
-            self.download_status = "вставьте ссылку или название".to_string();
+            self.download_status = crate::i18n::say("вставьте ссылку или название").to_string();
             return;
         }
         // Кнопка «Скачать» всегда ставит в очередь: если сейчас ничего не
@@ -1014,7 +1014,7 @@ impl App {
                                 }
                             }
                         }
-                        self.status = "теги обновлены — перечитываю библиотеку".to_string();
+                        self.status = crate::i18n::say("теги обновлены — перечитываю библиотеку").to_string();
                         self.show_search = false;
                         self.scan_library();
                     }
@@ -1068,16 +1068,16 @@ impl App {
                     self.download_options = report.options;
                     let mut notes: Vec<&str> = Vec::new();
                     if report.soundcloud_failed {
-                        notes.push("SoundCloud не ответил — проверьте сеть");
+                        notes.push(crate::i18n::say("SoundCloud не ответил — проверьте сеть"));
                     }
                     if report.yandex_missing {
-                        notes.push("Яндекс.Музыка: войдите в аккаунт");
+                        notes.push(crate::i18n::say("Яндекс.Музыка: войдите в аккаунт"));
                     } else if report.yandex_failed {
-                        notes.push("Яндекс.Музыка не ответила");
+                        notes.push(crate::i18n::say("Яндекс.Музыка не ответила"));
                     }
                     self.download_note = notes.join(", ");
                     self.download_status = if self.download_options.is_empty() {
-                        "ничего не нашлось".to_string()
+                        crate::i18n::say("ничего не нашлось").to_string()
                     } else {
                         format!("нашлось вариантов: {}", self.download_options.len())
                     };
@@ -1165,7 +1165,7 @@ impl App {
                     self.playlist_selected = vec![false; options.len()];
                     self.playlist_options = options;
                     self.playlist_status = if self.playlist_options.is_empty() {
-                        "в плейлисте ничего не нашлось".to_string()
+                        crate::i18n::say("в плейлисте ничего не нашлось").to_string()
                     } else {
                         format!("треков в плейлисте: {}", self.playlist_options.len())
                     };
@@ -1182,7 +1182,7 @@ impl App {
                                 }
                                 let _ = path;
                             }
-                            self.status = "обложка поставлена".to_string();
+                            self.status = crate::i18n::say("обложка поставлена").to_string();
                         }
                         Err(error) => {
                             self.status = format!("обложка не поставлена: {error}");

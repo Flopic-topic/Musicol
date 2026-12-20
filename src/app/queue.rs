@@ -32,7 +32,7 @@ impl App {
     /// остальные идут в случайном порядке.
     pub fn shuffle_queue_once(&mut self) {
         if self.queue.items.len() < 2 {
-            self.status = "в очереди нечего перемешивать".to_string();
+            self.status = crate::i18n::say("в очереди нечего перемешивать").to_string();
             return;
         }
         // Текущий трек ставим первым, остальные перемешиваем.
@@ -63,7 +63,7 @@ impl App {
             self.queue.cursor = self.queue.cursor.filter(|index| *index < items.len());
         }
         self.queue.items = items;
-        self.status = "очередь перемешана".to_string();
+        self.status = crate::i18n::say("очередь перемешана").to_string();
         self.mark_dirty();
     }
 
@@ -140,7 +140,7 @@ impl App {
     /// Дописывает все треки очереди в конец плейлиста.
     pub fn add_queue_to_playlist(&mut self, playlist_id: i64) {
         if self.queue.items.is_empty() {
-            self.status = "очередь пуста".to_string();
+            self.status = crate::i18n::say("очередь пуста").to_string();
             return;
         }
         let count = self.queue.items.len();
@@ -161,7 +161,7 @@ impl App {
             return;
         }
         if self.queue.items.is_empty() {
-            self.status = "очередь пуста".to_string();
+            self.status = crate::i18n::say("очередь пуста").to_string();
             return;
         }
         let count = self.queue.items.len();

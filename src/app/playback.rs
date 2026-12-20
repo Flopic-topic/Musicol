@@ -197,7 +197,7 @@ impl App {
                     .retain(|preset| preset.track_id != id);
                 self.config.settings.track_eq.push(crate::eq::TrackEq {
                     track_id: id,
-                    name: "Трек".to_string(),
+                    name: crate::i18n::say("Трек").to_string(),
                     bands,
                 });
                 self.config.settings.track_speed.retain(|(track, _)| *track != id);
@@ -220,7 +220,7 @@ impl App {
         self.mark_dirty();
         // Если этот трек сейчас играет — слышим настройки сразу.
         self.restart_throttled();
-        self.status = "эквалайзер и скорость сохранены".to_string();
+        self.status = crate::i18n::say("эквалайзер и скорость сохранены").to_string();
     }
 
     /// Убирает сохранённые за треком или плейлистом настройки.
@@ -247,7 +247,7 @@ impl App {
         self.playlist_pin = self.resolve_playlist_pin(self.playing.unwrap_or(0));
         self.mark_dirty();
         self.restart_throttled();
-        self.status = "настройки сняты".to_string();
+        self.status = crate::i18n::say("настройки сняты").to_string();
     }
 
     /// Снимает закрепление скорости и эквалайзера с плейлиста.
@@ -295,7 +295,7 @@ impl App {
                 engine.set_volume(self.volume);
                 engine.set_muted(self.muted);
             } else {
-                self.engine_error = Some("звуковое устройство недоступно".to_string());
+                self.engine_error = Some(crate::i18n::say("звуковое устройство недоступно").to_string());
                 log_line("аудио: устройство не открылось");
             }
         }
@@ -482,8 +482,8 @@ impl App {
             log_line(&format!("аудио: устройство не открылось, попытка {attempt}"));
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
-        self.engine_error = Some("звуковое устройство недоступно".to_string());
-        self.status = "звук не открылся — проверьте устройство вывода".to_string();
+        self.engine_error = Some(crate::i18n::say("звуковое устройство недоступно").to_string());
+        self.status = crate::i18n::say("звук не открылся — проверьте устройство вывода").to_string();
     }
 
     /// Заранее ставит следующий трек в очередь плеера, чтобы стык не был слышен.
@@ -613,7 +613,7 @@ impl App {
             }
         }
         if has_source {
-            if self.status.starts_with("открываю") {
+            if self.status.starts_with(crate::i18n::say("открываю")) {
                 self.status.clear();
             }
             self.preload_next_if_needed();

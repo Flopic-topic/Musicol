@@ -85,7 +85,7 @@ impl Glyph {
 
 /// Остановки градиента: свои цвета или оттенок обложки, если он выбран.
 fn gradient_stops_for(app: &mut App, settings: &theme::Settings) -> Vec<(Color32, f32)> {
-    if settings.gradient_source == "Под обложку" {
+    if settings.gradient_source == crate::i18n::say("Под обложку") {
         if let Some(color) = app.cover_gradient_color() {
             let bg = theme::palette().bg;
             return vec![
@@ -158,7 +158,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                     area,
                     &stops,
                     settings.gradient_angle,
-                    settings.gradient_kind == "Радиальный",
+                    settings.gradient_kind == crate::i18n::say("Радиальный"),
                     settings.gradient_strength,
                 );
             }
@@ -303,7 +303,7 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .color(palette.muted),
             );
             ui.horizontal(|ui| {
-                if icon_tip(ui, Glyph::Prev, px(14.0), false, palette, "Предыдущий трек")
+                if icon_tip(ui, Glyph::Prev, px(14.0), false, palette, crate::i18n::say("Предыдущий трек"))
                     .clicked()
                 {
                     app.prev_track();
@@ -316,13 +316,13 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     px(18.0),
                     playing,
                     palette,
-                    if playing { "Пауза (пробел)" } else { "Играть (пробел)" },
+                    if playing { crate::i18n::say("Пауза (пробел)") } else { crate::i18n::say("Играть (пробел)") },
                 )
                 .clicked()
                 {
                     app.toggle_pause();
                 }
-                if icon_tip(ui, Glyph::Next, px(14.0), false, palette, "Следующий трек")
+                if icon_tip(ui, Glyph::Next, px(14.0), false, palette, crate::i18n::say("Следующий трек"))
                     .clicked()
                 {
                     app.next_track();
@@ -332,7 +332,7 @@ fn mini_player(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             ui.add_space(px(8.0));
-            if icon_tip(ui, Glyph::Expand, px(14.0), false, palette, "Развернуть плеер")
+            if icon_tip(ui, Glyph::Expand, px(14.0), false, palette, crate::i18n::say("Развернуть плеер"))
                 .clicked()
             {
                 app.config.mode = "Normal".to_string();
@@ -497,7 +497,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 px(19.0),
                 app.view == View::Settings,
                 palette,
-                "Настройки",
+                crate::i18n::say("Настройки"),
             )
             .clicked()
             {
@@ -507,7 +507,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     View::Settings
                 };
             }
-            if icon_tip(ui, Glyph::Refresh, px(19.0), false, palette, "Обновить библиотеку")
+            if icon_tip(ui, Glyph::Refresh, px(19.0), false, palette, crate::i18n::say("Обновить библиотеку"))
                 .clicked()
             {
                 app.scan_library();
@@ -524,7 +524,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 px(19.0),
                 app.show_download,
                 palette,
-                "Скачать трек или чужой плейлист",
+                crate::i18n::say("Скачать трек или чужой плейлист"),
             )
             .clicked()
             {
@@ -532,9 +532,9 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             let busy = app
                 .scan_percent()
-                .map(|percent| ("сканирование", percent))
-                .or_else(|| app.download_percent().map(|percent| ("скачивание", percent)))
-                .or_else(|| app.repair_percent().map(|percent| ("дооформление", percent)));
+                .map(|percent| (crate::i18n::say("сканирование"), percent))
+                .or_else(|| app.download_percent().map(|percent| (crate::i18n::say("скачивание"), percent)))
+                .or_else(|| app.repair_percent().map(|percent| (crate::i18n::say("дооформление"), percent)));
             if let Some((what, percent)) = busy {
                 // Только спиннер: подпись с процентами наезжала на поиск.
                 ui.add(egui::Spinner::new().size(px(13.0)))
@@ -791,9 +791,9 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     };
                     if mini_button(ui, arrow, true, palette)
                         .on_hover_text(if descending {
-                            "по убыванию — нажмите для возрастания"
+                            crate::i18n::say("по убыванию — нажмите для возрастания")
                         } else {
-                            "по возрастанию — нажмите для убывания"
+                            crate::i18n::say("по возрастанию — нажмите для убывания")
                         })
                         .clicked()
                     {
@@ -935,7 +935,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 /// Имя нового плейлиста из очереди: дата и время, чтобы не думать.
 fn default_queue_name() -> String {
     let now = crate::app::now_text();
-    let date = now.get(0..16).unwrap_or("Очередь").to_string();
+    let date = now.get(0..16).unwrap_or(crate::i18n::say("Очередь")).to_string();
     format!("Очередь {date}")
 }
 
@@ -1080,22 +1080,22 @@ fn track_row(
 
     let mut action = None;
     response.context_menu(|ui| {
-        if ui.button("Играть").clicked() {
+        if ui.button(crate::i18n::say("Играть")).clicked() {
             action = Some(TrackAction::Play);
             ui.close();
         }
         let favorite = if track.favorite {
-            "Убрать из избранного"
+            crate::i18n::say("Убрать из избранного")
         } else {
-            "В избранное"
+            crate::i18n::say("В избранное")
         };
         if ui.button(favorite).clicked() {
             action = Some(TrackAction::Favorite);
             ui.close();
         }
-        ui.menu_button("Добавить в плейлист", |ui| {
+        ui.menu_button(crate::i18n::say("Добавить в плейлист"), |ui| {
             if playlists.is_empty() {
-                ui.label("Плейлистов пока нет");
+                ui.label(crate::i18n::say("Плейлистов пока нет"));
                 return;
             }
             for (id, name, _) in playlists {
@@ -1105,20 +1105,20 @@ fn track_row(
                 }
             }
         });
-        if ui.button("Эквалайзер и скорость…").clicked() {
+        if ui.button(crate::i18n::say("Эквалайзер и скорость…")).clicked() {
             action = Some(TrackAction::Eq);
             ui.close();
         }
-        if ui.button("Удалить с устройства…").clicked() {
+        if ui.button(crate::i18n::say("Удалить с устройства…")).clicked() {
             action = Some(TrackAction::Delete);
             ui.close();
         }
-        if ui.button("Показать файл в папке").clicked() {
+        if ui.button(crate::i18n::say("Показать файл в папке")).clicked() {
             action = Some(TrackAction::ShowInFolder);
             ui.close();
         }
         if let Some(playlist) = current_playlist {
-            if ui.button("Убрать из этого плейлиста").clicked() {
+            if ui.button(crate::i18n::say("Убрать из этого плейлиста")).clicked() {
                 action = Some(TrackAction::Detach(playlist));
                 ui.close();
             }
@@ -1198,13 +1198,13 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.vertical_centered(|ui| {
             ui.add_space(px(80.0));
             let text = if app.playing.is_some() {
-                "Текст ищется сам — или найдите его вручную"
+                crate::i18n::say("Текст ищется сам — или найдите его вручную")
             } else {
-                "Включите трек, чтобы увидеть текст"
+                crate::i18n::say("Включите трек, чтобы увидеть текст")
             };
             ui.label(egui::RichText::new(text).size(px(14.0)).color(palette.muted));
             ui.add_space(px(10.0));
-            if ui.button("Найти текст").clicked() {
+            if ui.button(crate::i18n::say("Найти текст")).clicked() {
                 app.search_for_current();
             }
         });
@@ -1246,7 +1246,7 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     }
                     ui.add_space(px(16.0));
                     ui.label(
-                        egui::RichText::new("текст без таймкодов — подсветка строки недоступна")
+                        egui::RichText::new(crate::i18n::say("текст без таймкодов — подсветка строки недоступна"))
                             .size(px(11.0))
                             .color(palette.muted),
                     );
@@ -1266,11 +1266,11 @@ fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(40.0));
     ui.vertical_centered(|ui| {
         let text = if app.folders().is_empty() {
-            "Библиотека пуста. Кнопка «+» в шапке добавит папку с музыкой."
+            crate::i18n::say("Библиотека пуста. Кнопка «+» в шапке добавит папку с музыкой.")
         } else if crate::sync::lock(&app.scan).found > 0 {
-            "Идёт сканирование…"
+            crate::i18n::say("Идёт сканирование…")
         } else {
-            "Ничего не найдено."
+            crate::i18n::say("Ничего не найдено.")
         };
         ui.label(egui::RichText::new(text).size(px(14.0)).color(palette.muted));
     });
@@ -1308,16 +1308,16 @@ fn folders_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             palette.text,
         );
         response.context_menu(|ui| {
-            if ui.button("Открыть").clicked() {
+            if ui.button(crate::i18n::say("Открыть")).clicked() {
                 app.view = View::FolderDetail(folder.id);
                 ui.close();
             }
-            if ui.button("Обновить папку").clicked() {
+            if ui.button(crate::i18n::say("Обновить папку")).clicked() {
                 app.scan_library();
                 ui.close();
             }
             if ui
-                .button("Убрать из библиотеки (файлы остаются)")
+                .button(crate::i18n::say("Убрать из библиотеки (файлы остаются)"))
                 .clicked()
             {
                 app.remove_folder(folder.id);
@@ -1485,8 +1485,8 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             app.export_library_file();
         }
         if ui
-            .button("Открыть .cue")
-            .on_hover_text("альбом одним файлом: треки из разметки пойдут в очередь")
+            .button(crate::i18n::say("Открыть .cue"))
+            .on_hover_text(crate::i18n::say("альбом одним файлом: треки из разметки пойдут в очередь"))
             .clicked()
         {
             app.open_cue_file();
@@ -1575,27 +1575,27 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
 
         response.context_menu(|ui| {
-            if ui.button("Открыть").clicked() {
+            if ui.button(crate::i18n::say("Открыть")).clicked() {
                 app.view = View::PlaylistDetail(id);
                 ui.close();
             }
-            if ui.button("Переименовать").clicked() {
+            if ui.button(crate::i18n::say("Переименовать")).clicked() {
                 app.playlist_rename = Some((id, name.clone()));
                 ui.close();
             }
-            if ui.button("Эквалайзер и скорость…").clicked() {
+            if ui.button(crate::i18n::say("Эквалайзер и скорость…")).clicked() {
                 app.open_eq_target(crate::app::EqTarget::Playlist(id));
                 ui.close();
             }
             if ui
-                .button("Добавить очередь сюда")
-                .on_hover_text("все треки из очереди встанут в конец плейлиста")
+                .button(crate::i18n::say("Добавить очередь сюда"))
+                .on_hover_text(crate::i18n::say("все треки из очереди встанут в конец плейлиста"))
                 .clicked()
             {
                 app.add_queue_to_playlist(id);
                 ui.close();
             }
-            if ui.button("Экспорт в .m3u").clicked() {
+            if ui.button(crate::i18n::say("Экспорт в .m3u")).clicked() {
                 app.export_playlist_file(id);
                 ui.close();
             }
@@ -1616,7 +1616,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
                 Some(_) => {
                     if ui
-                        .button(egui::RichText::new("Точно удалить").color(palette.accent))
+                        .button(egui::RichText::new(crate::i18n::say("Точно удалить")).color(palette.accent))
                         .clicked()
                     {
                         deleted = Some(id);
@@ -1625,7 +1625,7 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     }
                 }
                 None => {
-                    if ui.button("Удалить плейлист").clicked() {
+                    if ui.button(crate::i18n::say("Удалить плейлист")).clicked() {
                         app.playlist_delete_armed = Some((id, std::time::Instant::now()));
                     }
                 }
@@ -1904,14 +1904,14 @@ fn section_appearance(
     if page == 0 {
         style_picker(ui, settings, changed, palette);
         ui.add_space(px(8.0));
-        color_row(ui, "Акцент", &mut settings.accent, changed);
-        color_row(ui, "Фон", &mut settings.bg, changed);
-        color_row(ui, "Карточки", &mut settings.card, changed);
-        color_row(ui, "Текст", &mut settings.text, changed);
-        color_row(ui, "Второй план", &mut settings.muted, changed);
+        color_row(ui, crate::i18n::say("Акцент"), &mut settings.accent, changed);
+        color_row(ui, crate::i18n::say("Фон"), &mut settings.bg, changed);
+        color_row(ui, crate::i18n::say("Карточки"), &mut settings.card, changed);
+        color_row(ui, crate::i18n::say("Текст"), &mut settings.text, changed);
+        color_row(ui, crate::i18n::say("Второй план"), &mut settings.muted, changed);
         caption(
             ui,
-            "праздничные схемы включают свои украшения: снег, паутину, салют или сердца — отдельно их не выбрать",
+            crate::i18n::say("праздничные схемы включают свои украшения: снег, паутину, салют или сердца — отдельно их не выбрать"),
             palette,
         );
         return;
@@ -1923,24 +1923,24 @@ fn section_appearance(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
-            .checkbox(&mut settings.gradient_enabled, "Градиент на фоне")
+            .checkbox(&mut settings.gradient_enabled, crate::i18n::say("Градиент на фоне"))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Источник цвета");
+        ui.label(crate::i18n::say("Источник цвета"));
         let mut source = settings.gradient_source.clone();
         egui::ComboBox::from_id_salt("gradient-source")
             .selected_text(source.clone())
             .show_ui(ui, |ui| {
-                for name in ["Свои цвета", "Под обложку"] {
+                for name in [crate::i18n::say("Свои цвета"), crate::i18n::say("Под обложку")] {
                     if ui.selectable_value(&mut source, name.to_string(), name).clicked() {
                         *changed = true;
                     }
                 }
             });
         settings.gradient_source = source;
-        if settings.gradient_source == "Под обложку" {
+        if settings.gradient_source == crate::i18n::say("Под обложку") {
             let color = app.cover_gradient_color();
             match color {
                 Some(color) => {
@@ -1950,7 +1950,7 @@ fn section_appearance(
                 }
                 None => {
                     ui.label(
-                        egui::RichText::new("у обложки нет яркого цвета")
+                        egui::RichText::new(crate::i18n::say("у обложки нет яркого цвета"))
                             .size(px(10.5))
                             .color(palette.muted),
                     );
@@ -1960,26 +1960,26 @@ fn section_appearance(
     });
     caption(
         ui,
-        "«Под обложку» берёт самый насыщенный цвет обложки играющего трека",
+        crate::i18n::say("«Под обложку» берёт самый насыщенный цвет обложки играющего трека"),
         palette,
     );
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Вид");
+        ui.label(crate::i18n::say("Вид"));
         let mut kind = settings.gradient_kind.clone();
         egui::ComboBox::from_id_salt("gradient-kind")
             .selected_text(kind.clone())
             .show_ui(ui, |ui| {
-                for name in ["Линейный", "Радиальный"] {
+                for name in [crate::i18n::say("Линейный"), crate::i18n::say("Радиальный")] {
                     if ui.selectable_value(&mut kind, name.to_string(), name).clicked() {
                         *changed = true;
                     }
                 }
             });
         settings.gradient_kind = kind;
-        if settings.gradient_kind != "Радиальный" {
+        if settings.gradient_kind != crate::i18n::say("Радиальный") {
             ui.add_space(px(10.0));
-            ui.label("Угол, °");
+            ui.label(crate::i18n::say("Угол, °"));
             *changed |= ui
                 .add(egui::Slider::new(&mut settings.gradient_angle, 0.0..=360.0).suffix("°"))
                 .changed();
@@ -1987,14 +1987,14 @@ fn section_appearance(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Сила");
+        ui.label(crate::i18n::say("Сила"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.gradient_strength, 0.0..=1.0))
             .changed();
     });
     caption(
         ui,
-        "0 — фон однотонный, 1 — цвета такие, как выбраны",
+        crate::i18n::say("0 — фон однотонный, 1 — цвета такие, как выбраны"),
         palette,
     );
 
@@ -2006,14 +2006,14 @@ fn section_appearance(
         ui.horizontal(|ui| {
             ui.add_space(px(16.0));
             if mini_button(ui, Glyph::ArrowUp, index > 0, palette)
-                .on_hover_text("выше")
+                .on_hover_text(crate::i18n::say("выше"))
                 .clicked()
                 && index > 0
             {
                 shift = Some((index, index - 1));
             }
             if mini_button(ui, Glyph::ArrowDown, index + 1 < colors.len(), palette)
-                .on_hover_text("ниже")
+                .on_hover_text(crate::i18n::say("ниже"))
                 .clicked()
                 && index + 1 < colors.len()
             {
@@ -2033,7 +2033,7 @@ fn section_appearance(
             );
             if colors.len() > 2
                 && mini_button(ui, Glyph::Close, true, palette)
-                    .on_hover_text("убрать цвет")
+                    .on_hover_text(crate::i18n::say("убрать цвет"))
                     .clicked()
             {
                 remove = Some(index);
@@ -2051,14 +2051,14 @@ fn section_appearance(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui
-            .add_enabled(colors.len() < 5, egui::Button::new("+ Добавить цвет"))
+            .add_enabled(colors.len() < 5, egui::Button::new(crate::i18n::say("+ Добавить цвет")))
             .clicked()
         {
             let last = colors.last().cloned().unwrap_or_else(|| "#080D0C".to_string());
             colors.push(last);
             *changed = true;
         }
-        if ui.button("Сбросить").clicked() {
+        if ui.button(crate::i18n::say("Сбросить")).clicked() {
             colors = vec![settings.accent.clone(), settings.bg.clone()];
             settings.gradient_angle = 180.0;
             *changed = true;
@@ -2096,7 +2096,7 @@ fn section_appearance(
             size,
             &stops,
             settings.gradient_angle,
-            settings.gradient_kind == "Радиальный",
+            settings.gradient_kind == crate::i18n::say("Радиальный"),
             settings.gradient_strength,
         );
         if let Some(texture) = texture {
@@ -2115,7 +2115,7 @@ fn section_appearance(
     if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Прозрачность панелей");
+        ui.label(crate::i18n::say("Прозрачность панелей"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
             .changed();
@@ -2124,30 +2124,30 @@ fn section_appearance(
     if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        if ui.button("Выбрать картинку фона").clicked() {
+        if ui.button(crate::i18n::say("Выбрать картинку фона")).clicked() {
             if let Some(file) = rfd::FileDialog::new()
-                .add_filter("картинки", &["png", "jpg", "jpeg", "webp", "bmp"])
+                .add_filter(crate::i18n::say("картинки"), &["png", "jpg", "jpeg", "webp", "bmp"])
                 .pick_file()
             {
                 settings.background_image = file.to_string_lossy().to_string();
                 *changed = true;
             }
         }
-        if !settings.background_image.is_empty() && ui.button("Убрать").clicked() {
+        if !settings.background_image.is_empty() && ui.button(crate::i18n::say("Убрать")).clicked() {
             settings.background_image.clear();
             *changed = true;
         }
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Размытие фона");
+        ui.label(crate::i18n::say("Размытие фона"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.background_blur, 0.0..=40.0))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Затемнение фона");
+        ui.label(crate::i18n::say("Затемнение фона"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.background_dim, 0.0..=90.0))
             .changed();
@@ -2158,55 +2158,55 @@ fn section_appearance(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
-            .checkbox(&mut settings.waves_enabled, "Волны на фоне")
+            .checkbox(&mut settings.waves_enabled, crate::i18n::say("Волны на фоне"))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Количество волн");
+        ui.label(crate::i18n::say("Количество волн"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_count, 3..=12))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Толщина, %");
+        ui.label(crate::i18n::say("Толщина, %"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_thickness, 40..=200))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Яркость, %");
+        ui.label(crate::i18n::say("Яркость, %"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_strength, 30..=200))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Прозрачность, %");
+        ui.label(crate::i18n::say("Прозрачность, %"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_opacity, 0..=100))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Скорость");
+        ui.label(crate::i18n::say("Скорость"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_speed, 0..=100))
             .changed();
     });
-    caption(ui, "0 — волны стоят на месте", palette);
+    caption(ui, crate::i18n::say("0 — волны стоят на месте"), palette);
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Мягкость, %");
+        ui.label(crate::i18n::say("Мягкость, %"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.waves_smooth, 0..=100))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Цвет волн");
+        ui.label(crate::i18n::say("Цвет волн"));
         let mut color = if settings.waves_color.trim().is_empty() {
             palette.accent
         } else {
@@ -2218,7 +2218,7 @@ fn section_appearance(
             settings.waves_color = theme::to_hex(color);
             *changed = true;
         }
-        if ui.button("Как акцент").clicked() {
+        if ui.button(crate::i18n::say("Как акцент")).clicked() {
             settings.waves_color.clear();
             *changed = true;
         }
@@ -2257,12 +2257,12 @@ fn section_appearance(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
-            .checkbox(&mut settings.glow_enabled, "Свечение у нижнего края")
+            .checkbox(&mut settings.glow_enabled, crate::i18n::say("Свечение у нижнего края"))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Скругление панелей, px");
+        ui.label(crate::i18n::say("Скругление панелей, px"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.panel_radius, 0.0..=32.0))
             .changed();
@@ -2283,14 +2283,14 @@ fn section_player(
     if page == 0 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Буфер звука, мс");
+        ui.label(crate::i18n::say("Буфер звука, мс"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.audio_buffer_ms, 20..=400))
             .changed();
     });
     caption(
         ui,
-        "меньше — отзывчивее, больше — устойчивее при нагрузке",
+        crate::i18n::say("меньше — отзывчивее, больше — устойчивее при нагрузке"),
         palette,
     );
     ui.horizontal(|ui| {
@@ -2301,9 +2301,9 @@ fn section_player(
             .selected_text(rg_name(&rg))
             .show_ui(ui, |ui| {
                 for (value, name) in [
-                    ("Off", "Выключен"),
-                    ("Track", "По треку"),
-                    ("Album", "По альбому"),
+                    ("Off", crate::i18n::say("Выключен")),
+                    ("Track", crate::i18n::say("По треку")),
+                    ("Album", crate::i18n::say("По альбому")),
                 ] {
                     if ui.selectable_value(&mut rg, value.to_string(), name).clicked() {
                         *changed = true;
@@ -2317,17 +2317,17 @@ fn section_player(
         let mut chosen_device = settings.output_device.clone();
         let devices = crate::audio::output_devices();
         let shown = if chosen_device.is_empty() {
-            "по умолчанию".to_string()
+            crate::i18n::say("по умолчанию").to_string()
         } else {
             chosen_device.clone()
         };
         ui.horizontal(|ui| {
             ui.add_space(px(16.0));
-            ui.label("Устройство вывода");
+            ui.label(crate::i18n::say("Устройство вывода"));
             egui::ComboBox::from_id_salt("output-device")
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut chosen_device, String::new(), "по умолчанию");
+                    ui.selectable_value(&mut chosen_device, String::new(), crate::i18n::say("по умолчанию"));
                     for name in &devices {
                         ui.selectable_value(&mut chosen_device, name.clone(), name.clone());
                     }
@@ -2343,9 +2343,9 @@ fn section_player(
         }
         let mut big = settings.big_buffer;
         if ui
-            .checkbox(&mut big, "Большой буфер (HDD и сеть)")
+            .checkbox(&mut big, crate::i18n::say("Большой буфер (HDD и сеть)"))
             .on_hover_text(
-                "вдвое больше запаса звука и буфер вывода 200 мс: для медленных дисков и сетевых папок. Перемотка станет чуть менее отзывчивой",
+                crate::i18n::say("вдвое больше запаса звука и буфер вывода 200 мс: для медленных дисков и сетевых папок. Перемотка станет чуть менее отзывчивой"),
             )
             .changed()
         {
@@ -2360,9 +2360,9 @@ fn section_player(
         }
         let mut exclusive = settings.wasapi_exclusive;
         if ui
-            .checkbox(&mut exclusive, "Эксклюзивный режим (WASAPI)")
+            .checkbox(&mut exclusive, crate::i18n::say("Эксклюзивный режим (WASAPI)"))
             .on_hover_text(
-                "звук идёт прямо в устройство, мимо микшера Windows: другие программы в это время звука не получат. Кроссфейд и мэшап в этом режиме не работают; при ошибке плеер вернётся к обычному выходу",
+                crate::i18n::say("звук идёт прямо в устройство, мимо микшера Windows: другие программы в это время звука не получат. Кроссфейд и мэшап в этом режиме не работают; при ошибке плеер вернётся к обычному выходу"),
             )
             .changed()
         {
@@ -2373,14 +2373,14 @@ fn section_player(
             *changed = true;
         }
         *changed |= ui
-            .checkbox(&mut settings.gapless, "Без паузы между треками")
-            .on_hover_text("следующий трек встаёт в очередь плеера заранее")
+            .checkbox(&mut settings.gapless, crate::i18n::say("Без паузы между треками"))
+            .on_hover_text(crate::i18n::say("следующий трек встаёт в очередь плеера заранее"))
             .changed();
         let busy = !app.gain_queue.is_empty();
-        let label = if busy { "Остановить подсчёт" } else { "Посчитать громкость" };
+        let label = if busy { crate::i18n::say("Остановить подсчёт") } else { crate::i18n::say("Посчитать громкость") };
         if ui
             .button(label)
-            .on_hover_text("измерить треки без ReplayGain: усиление и пик пишутся в базу")
+            .on_hover_text(crate::i18n::say("измерить треки без ReplayGain: усиление и пик пишутся в базу"))
             .clicked()
         {
             app.start_gain_scan();
@@ -2395,7 +2395,7 @@ fn section_player(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Скорость");
+        ui.label(crate::i18n::say("Скорость"));
         if ui
             .add(egui::Slider::new(&mut app.config.playback_speed, 0.5..=2.0).suffix("x"))
             .drag_stopped()
@@ -2407,37 +2407,37 @@ fn section_player(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
-            .checkbox(&mut settings.click_plays, "Клик по строке запускает трек")
+            .checkbox(&mut settings.click_plays, crate::i18n::say("Клик по строке запускает трек"))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Плавное начало и конец, мс");
+        ui.label(crate::i18n::say("Плавное начало и конец, мс"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.fade_ms, 0..=2000))
             .changed();
     });
-    caption(ui, "0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков", palette);    }
+    caption(ui, crate::i18n::say("0 — без сглаживания, 200–400 мс убирает щелчки на стыке треков"), palette);    }
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         *changed |= ui
             .checkbox(
                 &mut settings.smart_queue,
-                "Когда очередь кончилась — продолжать похожими из библиотеки",
+                crate::i18n::say("Когда очередь кончилась — продолжать похожими из библиотеки"),
             )
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Кроссфейд между треками, мс");
+        ui.label(crate::i18n::say("Кроссфейд между треками, мс"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.crossfade_ms, 0..=8000))
             .changed();
     });
     caption(
         ui,
-        "0 — обычная смена, 3000–6000 — следующий трек входит до конца предыдущего",
+        crate::i18n::say("0 — обычная смена, 3000–6000 — следующий трек входит до конца предыдущего"),
         palette,
     );
 }
@@ -2455,17 +2455,17 @@ fn section_interface(
     if page == 0 {
         style_picker(ui, settings, changed, palette);
         ui.add_space(px(6.0));
-        color_row(ui, "Акцент", &mut settings.accent, changed);
-        color_row(ui, "Фон", &mut settings.bg, changed);
-        color_row(ui, "Карточки", &mut settings.card, changed);
-        color_row(ui, "Текст", &mut settings.text, changed);
-        color_row(ui, "Второй план", &mut settings.muted, changed);
+        color_row(ui, crate::i18n::say("Акцент"), &mut settings.accent, changed);
+        color_row(ui, crate::i18n::say("Фон"), &mut settings.bg, changed);
+        color_row(ui, crate::i18n::say("Карточки"), &mut settings.card, changed);
+        color_row(ui, crate::i18n::say("Текст"), &mut settings.text, changed);
+        color_row(ui, crate::i18n::say("Второй план"), &mut settings.muted, changed);
     }
 
     if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Шрифт");
+        ui.label(crate::i18n::say("Шрифт"));
         let current = if settings.font.trim().is_empty() {
             theme::DEFAULT_FONT.to_string()
         } else {
@@ -2488,15 +2488,15 @@ fn section_interface(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
-            egui::RichText::new("Съешь ещё этих мягких французских булок — 0123456789 ABCdef")
+            egui::RichText::new(crate::i18n::say("Съешь ещё этих мягких французских булок — 0123456789 ABCdef"))
                 .size(px(13.0))
                 .color(palette.text),
         );
     });
-    caption(ui, "шрифт применяется ко всему интерфейсу", palette);
+    caption(ui, crate::i18n::say("шрифт применяется ко всему интерфейсу"), palette);
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Размер шрифта, %");
+        ui.label(crate::i18n::say("Размер шрифта, %"));
         let mut percent = (settings.text_scale * 100.0).round();
         let response = ui.add(egui::Slider::new(&mut percent, 85.0..=135.0).suffix("%"));
         // Применяем только когда отпустили ползунок: на каждом пикселе вся
@@ -2508,12 +2508,12 @@ fn section_interface(
     });
     caption(
         ui,
-        "масштаб действует на весь интерфейс: списки, панели, кнопки, настройки",
+        crate::i18n::say("масштаб действует на весь интерфейс: списки, панели, кнопки, настройки"),
         palette,
     );
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Размер текста песни");
+        ui.label(crate::i18n::say("Размер текста песни"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.lyrics_size, 12.0..=28.0))
             .changed();
@@ -2523,36 +2523,36 @@ fn section_interface(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui
-            .button("Названия по-русски")
-            .on_hover_text("перевести латинские названия, похожие на транслит, в кириллицу")
+            .button(crate::i18n::say("Названия по-русски"))
+            .on_hover_text(crate::i18n::say("перевести латинские названия, похожие на транслит, в кириллицу"))
             .clicked()
         {
             app.transliterate_titles();
         }
         ui.label(
-            egui::RichText::new("dinastija → династия; английские слова не трогаются")
+            egui::RichText::new(crate::i18n::say("dinastija → династия; английские слова не трогаются"))
                 .size(px(11.0))
                 .color(palette.muted),
         );
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Высота строки");
+        ui.label(crate::i18n::say("Высота строки"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.row_height, 28.0..=72.0))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        *changed |= ui.checkbox(&mut settings.show_covers, "Обложки в списке").changed();
+        *changed |= ui.checkbox(&mut settings.show_covers, crate::i18n::say("Обложки в списке")).changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Плотность списка");
+        ui.label(crate::i18n::say("Плотность списка"));
         for (name, height, compact) in [
-            ("Просторно", 64.0f32, false),
-            ("Обычно", 48.0f32, false),
-            ("Компактно", 36.0f32, true),
+            (crate::i18n::say("Просторно"), 64.0f32, false),
+            (crate::i18n::say("Обычно"), 48.0f32, false),
+            (crate::i18n::say("Компактно"), 36.0f32, true),
         ] {
             let selected = (settings.row_height - height).abs() < 0.5
                 && settings.list_compact == compact;
@@ -2565,7 +2565,7 @@ fn section_interface(
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Размер шрифта списка");
+        ui.label(crate::i18n::say("Размер шрифта списка"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.list_font, 11.0..=18.0))
             .changed();
@@ -2574,14 +2574,14 @@ fn section_interface(
     if page == 3 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Ширина навигации");
+        ui.label(crate::i18n::say("Ширина навигации"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.sidebar_width, 160.0..=320.0))
             .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Ширина карточки");
+        ui.label(crate::i18n::say("Ширина карточки"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.right_width, 240.0..=480.0))
             .changed();
@@ -2591,7 +2591,7 @@ fn section_interface(
 
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Масштаб интерфейса");
+        ui.label(crate::i18n::say("Масштаб интерфейса"));
         let response = ui.add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6));
         if response.drag_stopped() || (response.changed() && !response.dragged()) {
             *changed = true;
@@ -2604,7 +2604,7 @@ fn section_interface(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
-            egui::RichText::new("Колонки списка")
+            egui::RichText::new(crate::i18n::say("Колонки списка"))
                 .size(px(11.0))
                 .strong()
                 .color(palette.muted),
@@ -2647,7 +2647,7 @@ fn section_interface(
         ui.horizontal_wrapped(|ui| {
             ui.add_space(px(16.0));
             ui.label(
-                egui::RichText::new("добавить:")
+                egui::RichText::new(crate::i18n::say("добавить:"))
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -2670,8 +2670,8 @@ fn section_interface(
         ui.add_space(px(16.0));
         let mut rounded = settings.radius > 0 || settings.panel_radius > 0.0;
         if ui
-            .checkbox(&mut rounded, "Скругления")
-            .on_hover_text("если выключить — все углы станут прямыми")
+            .checkbox(&mut rounded, crate::i18n::say("Скругления"))
+            .on_hover_text(crate::i18n::say("если выключить — все углы станут прямыми"))
             .changed()
         {
             if rounded {
@@ -2685,7 +2685,7 @@ fn section_interface(
         }
         if rounded {
             ui.add_space(px(10.0));
-            ui.label("Степень, px");
+            ui.label(crate::i18n::say("Степень, px"));
             let mut degree = settings.radius as f32;
             let response = ui.add(egui::Slider::new(&mut degree, 2.0..=32.0).show_value(true));
             if response.drag_stopped() || (response.changed() && !response.dragged()) {
@@ -2698,7 +2698,7 @@ fn section_interface(
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         ui.label(
-            egui::RichText::new("Разделы слева")
+            egui::RichText::new(crate::i18n::say("Разделы слева"))
                 .size(px(11.0))
                 .strong()
                 .color(palette.muted),
@@ -2754,8 +2754,8 @@ fn section_library(
 ) {
     if page == 0 {
     for (label, value) in [
-        ("Яндекс.Музыка", &mut settings.src_yandex),
-        ("yt-dlp (SoundCloud и видео)", &mut settings.src_ytdlp),
+        (crate::i18n::say("Яндекс.Музыка"), &mut settings.src_yandex),
+        (crate::i18n::say("yt-dlp (SoundCloud и видео)"), &mut settings.src_ytdlp),
         ("MusicBrainz", &mut settings.src_musicbrainz),
         ("Deezer", &mut settings.src_deezer),
         ("iTunes", &mut settings.src_itunes),
@@ -2788,14 +2788,14 @@ fn section_library(
     if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        ui.label("Допуск длительности, с");
+        ui.label(crate::i18n::say("Допуск длительности, с"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.duration_tolerance_s, 1..=30))
             .changed();
     });
     caption(
         ui,
-        "если скачанный трек длиннее или короче — он отклоняется",
+        crate::i18n::say("если скачанный трек длиннее или короче — он отклоняется"),
         palette,
     );    }
 
@@ -2806,7 +2806,7 @@ fn section_library(
         *changed |= ui
             .checkbox(
                 &mut settings.auto_lyrics,
-                "Искать текст песни сам при старте трека",
+                crate::i18n::say("Искать текст песни сам при старте трека"),
             )
             .changed();
     });    }
@@ -2817,18 +2817,18 @@ fn section_library(
         ui.add_space(px(16.0));
         let busy = app.repairing;
         if ui
-            .add_enabled(!busy, egui::Button::new("Дооформить треки"))
+            .add_enabled(!busy, egui::Button::new(crate::i18n::say("Дооформить треки")))
             .clicked()
         {
             app.start_repair();
         }
-        if busy && ui.button("Остановить").clicked() {
+        if busy && ui.button(crate::i18n::say("Остановить")).clicked() {
             app.stop_repair();
         }
     });
     caption(
         ui,
-        "для треков без обложки и автора: ищет сведения на площадках и пишет в теги",
+        crate::i18n::say("для треков без обложки и автора: ищет сведения на площадках и пишет в теги"),
         palette,
     );
     if app.repairing || app.repair_done > 0 {
@@ -2853,22 +2853,22 @@ fn section_library(
     }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        if icon_tip(ui, Glyph::Folder, px(16.0), false, palette, "Выбрать папку загрузок")
+        if icon_tip(ui, Glyph::Folder, px(16.0), false, palette, crate::i18n::say("Выбрать папку загрузок"))
             .clicked()
         {
             if let Some(folder) = rfd::FileDialog::new()
-                .set_title("Папка для скачанной музыки")
+                .set_title(crate::i18n::say("Папка для скачанной музыки"))
                 .pick_folder()
             {
                 app.config.download_dir = folder.to_string_lossy().to_string();
                 app.mark_dirty();
             }
         }
-        ui.label("Папка загрузок");
+        ui.label(crate::i18n::say("Папка загрузок"));
         *changed |= ui
             .add(
                 egui::TextEdit::singleline(&mut app.config.download_dir)
-                    .hint_text("по умолчанию папка Музыка/Musicol")
+                    .hint_text(crate::i18n::say("по умолчанию папка Музыка/Musicol"))
                     .desired_width(px(240.0)),
             )
             .changed();
@@ -2890,7 +2890,7 @@ fn section_system(
         1 => {
             caption(
                 ui,
-                "в окне всегда работают: пробел — пауза, вверх/вниз — треки, влево/вправо — громкость",
+                crate::i18n::say("в окне всегда работают: пробел — пауза, вверх/вниз — треки, влево/вправо — громкость"),
                 palette,
             );
             let mut new_binding: Option<(String, String)> = None;
@@ -2912,9 +2912,9 @@ fn section_system(
                     ui.add_sized([px(170.0), px(20.0)], egui::Label::new(label));
                     let waiting = app.hotkey_capture.as_deref() == Some(action);
                     let text = if waiting {
-                        "нажмите сочетание…".to_string()
+                        crate::i18n::say("нажмите сочетание…").to_string()
                     } else if value.trim().is_empty() {
-                        "не задано".to_string()
+                        crate::i18n::say("не задано").to_string()
                     } else {
                         value.clone()
                     };
@@ -2927,7 +2927,7 @@ fn section_system(
                                 palette.card
                             }),
                         )
-                        .on_hover_text("нажмите и затем наберите сочетание клавиш")
+                        .on_hover_text(crate::i18n::say("нажмите и затем наберите сочетание клавиш"))
                         .clicked()
                     {
                         app.hotkey_capture = Some(action.to_string());
@@ -2952,26 +2952,26 @@ fn section_system(
                 ui.add_space(px(16.0));
                 ui.label(
                     egui::RichText::new(
-                        "VPN по программам: добавьте Musicol.exe, yt-dlp.exe, ffmpeg.exe, ffprobe.exe, downloader.exe",
+                        crate::i18n::say("VPN по программам: добавьте Musicol.exe, yt-dlp.exe, ffmpeg.exe, ffprobe.exe, downloader.exe"),
                     )
                     .size(px(11.0))
                     .color(palette.muted),
                 );
                 if ui
-                    .button("Скопировать список")
-                    .on_hover_text("вставить в список программ VPN")
+                    .button(crate::i18n::say("Скопировать список"))
+                    .on_hover_text(crate::i18n::say("вставить в список программ VPN"))
                     .clicked()
                 {
                     ui.ctx().copy_text(VPN_PROCESSES.to_string());
-                    app.status = "список процессов для VPN скопирован".to_string();
+                    app.status = crate::i18n::say("список процессов для VPN скопирован").to_string();
                 }
             });
             ui.add_space(px(6.0));
-            for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
+            for (engine, title) in [("yandex", crate::i18n::say("Яндекс.Музыка")), ("soundcloud", "SoundCloud")] {
                 let engine_hint = if engine == "soundcloud" {
-                    "SoundCloud в России блокируется: вход и поиск сработают только с системным VPN"
+                    crate::i18n::say("SoundCloud в России блокируется: вход и поиск сработают только с системным VPN")
                 } else {
-                    "нужен вход в аккаунт: поиск, плейлисты и тексты идут через него"
+                    crate::i18n::say("нужен вход в аккаунт: поиск, плейлисты и тексты идут через него")
                 };
                 let saved = crate::cookies::has_token(engine);
                 ui.horizontal(|ui| {
@@ -2979,11 +2979,11 @@ fn section_system(
                     ui.add_sized([px(150.0), px(20.0)], egui::Label::new(title))
                         .on_hover_text(engine_hint);
                     ui.label(
-                        egui::RichText::new(if saved { "вход сохранён" } else { "не сохранён" })
+                        egui::RichText::new(if saved { crate::i18n::say("вход сохранён") } else { crate::i18n::say("не сохранён") })
                             .size(px(11.0))
                             .color(if saved { palette.accent } else { palette.muted }),
                     );
-                    if ui.button("Войти в браузере").clicked() {
+                    if ui.button(crate::i18n::say("Войти в браузере")).clicked() {
                         if engine == "yandex" {
                             app.connect_yandex();
                         } else if !crate::cookies::has_token(engine) {
@@ -3016,7 +3016,7 @@ fn section_system(
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut field)
-                                .hint_text("токен, cookie или адрес из браузера")
+                                .hint_text(crate::i18n::say("токен, cookie или адрес из браузера"))
                                 .password(true)
                                 .desired_width(px(220.0)),
                         )
@@ -3027,7 +3027,7 @@ fn section_system(
                             .hotkeys_bg
                             .insert(format!("token_{engine}"), field.clone());
                     }
-                    if ui.button("Сохранить").clicked() && !field.trim().is_empty() {
+                    if ui.button(crate::i18n::say("Сохранить")).clicked() && !field.trim().is_empty() {
                         let value = crate::accounts::extract_cookie(
                             &field,
                             crate::accounts::session_cookie_name(engine),
@@ -3038,7 +3038,7 @@ fn section_system(
                         }
                         app.mark_dirty();
                     }
-                    if ui.button("Прочитать из браузера").clicked() {
+                    if ui.button(crate::i18n::say("Прочитать из браузера")).clicked() {
                         let browser = crate::browser_login::preferred()
                             .map(|browser| browser.name.to_string())
                             .unwrap_or_else(|| "Chrome".to_string());
@@ -3057,7 +3057,7 @@ fn section_system(
                             Err(error) => app.status = error,
                         }
                     }
-                    if saved && ui.button("Забыть").clicked() {
+                    if saved && ui.button(crate::i18n::say("Забыть")).clicked() {
                         crate::cookies::forget_token(engine);
                         app.status = format!("{title}: вход забыт");
                     }
@@ -3071,16 +3071,16 @@ fn section_system(
             ui.horizontal_wrapped(|ui| {
                 ui.add_space(px(16.0));
                 if ui
-                    .button("Открыть журнал действий")
-                    .on_hover_text("что нажимали и что записалось: теги, скачивание, поиск")
+                    .button(crate::i18n::say("Открыть журнал действий"))
+                    .on_hover_text(crate::i18n::say("что нажимали и что записалось: теги, скачивание, поиск"))
                     .clicked()
                 {
                     let log = crate::app::data_dir().join("actions.log");
                     let _ = std::process::Command::new("notepad").arg(&log).spawn();
                 }
                 if ui
-                    .button("Добавить папку с музыкой")
-                    .on_hover_text("выбрать папку, которую Musicol будет слушать")
+                    .button(crate::i18n::say("Добавить папку с музыкой"))
+                    .on_hover_text(crate::i18n::say("выбрать папку, которую Musicol будет слушать"))
                     .clicked()
                 {
                     if let Some(folder) = rfd::FileDialog::new().pick_folder() {
@@ -3088,19 +3088,19 @@ fn section_system(
                     }
                 }
                 if ui
-                    .button("Очистить журнал")
-                    .on_hover_text("стереть записи журнала действий")
+                    .button(crate::i18n::say("Очистить журнал"))
+                    .on_hover_text(crate::i18n::say("стереть записи журнала действий"))
                     .clicked()
                 {
                     let log = crate::app::data_dir().join("actions.log");
                     let _ = std::fs::write(&log, "");
-                    app.status = "журнал действий очищен".to_string();
+                    app.status = crate::i18n::say("журнал действий очищен").to_string();
                 }
-                if ui.button("Показать дубликаты").clicked() {
+                if ui.button(crate::i18n::say("Показать дубликаты")).clicked() {
                     app.show_duplicates = true;
                 }
                 ui.label(
-                    egui::RichText::new("поиск одинаковых треков в разных папках")
+                    egui::RichText::new(crate::i18n::say("поиск одинаковых треков в разных папках"))
                         .size(px(11.0))
                         .color(palette.muted),
                 );
@@ -3108,19 +3108,19 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 *changed |= ui
-                    .checkbox(&mut settings.start_in_tray, "Запускаться свёрнутым в трей")
+                    .checkbox(&mut settings.start_in_tray, crate::i18n::say("Запускаться свёрнутым в трей"))
                     .changed();
             });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 *changed |= ui
-                    .checkbox(&mut settings.close_to_tray, "Крестик сворачивает в трей")
+                    .checkbox(&mut settings.close_to_tray, crate::i18n::say("Крестик сворачивает в трей"))
                     .changed();
             });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 *changed |= ui
-                    .checkbox(&mut settings.autostart, "Автозапуск с Windows")
+                    .checkbox(&mut settings.autostart, crate::i18n::say("Автозапуск с Windows"))
                     .changed();
             });
             ui.add_space(px(10.0));
@@ -3137,14 +3137,14 @@ fn section_system(
                 ui.add_space(px(16.0));
                 let mut daily = app.config.backup_daily;
                 if ui
-                    .checkbox(&mut daily, "Копировать базу раз в день")
-                    .on_hover_text("снимок library.db в папке backup рядом с данными, хранятся 7 последних")
+                    .checkbox(&mut daily, crate::i18n::say("Копировать базу раз в день"))
+                    .on_hover_text(crate::i18n::say("снимок library.db в папке backup рядом с данными, хранятся 7 последних"))
                     .changed()
                 {
                     app.config.backup_daily = daily;
                     app.mark_dirty();
                 }
-                if ui.button("Открыть папку копий").clicked() {
+                if ui.button(crate::i18n::say("Открыть папку копий")).clicked() {
                     let dir = crate::paths::backup_dir();
                     let _ = std::process::Command::new("explorer").arg(dir).spawn();
                 }
@@ -3154,7 +3154,7 @@ fn section_system(
                 ui.horizontal(|ui| {
                     ui.add_space(px(16.0));
                     ui.label(
-                        egui::RichText::new("Восстановить из копии:")
+                        egui::RichText::new(crate::i18n::say("Восстановить из копии:"))
                             .size(px(11.0))
                             .color(palette.muted),
                     );
@@ -3177,10 +3177,10 @@ fn section_system(
                             .size(px(11.0))
                             .color(Color32::from_rgb(255, 170, 90)),
                     );
-                    if ui.button("Да, восстановить").clicked() {
+                    if ui.button(crate::i18n::say("Да, восстановить")).clicked() {
                         app.restore_backup_at(path.clone());
                     }
-                    if ui.button("Отмена").clicked() {
+                    if ui.button(crate::i18n::say("Отмена")).clicked() {
                         app.restore_armed = None;
                     }
                 });
@@ -3189,7 +3189,7 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 ui.label(crate::i18n::t("settings.language"));
-                for (code, name) in [("ru", "Русский"), ("en", "English")] {
+                for (code, name) in [("ru", crate::i18n::say("Русский")), ("en", "English")] {
                     let active = settings.lang == code;
                     if ui
                         .add(egui::Button::new(name).selected(active))
@@ -3206,15 +3206,15 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 if ui
-                    .button("Экспорт библиотеки в .m3u")
-                    .on_hover_text("весь список треков одним плейлистом — для переноса или резерва")
+                    .button(crate::i18n::say("Экспорт библиотеки в .m3u"))
+                    .on_hover_text(crate::i18n::say("весь список треков одним плейлистом — для переноса или резерва"))
                     .clicked()
                 {
                     app.export_library_file();
                 }
                 if ui
-                    .button("Импорт .m3u")
-                    .on_hover_text("добавить чужие плейлисты как новые")
+                    .button(crate::i18n::say("Импорт .m3u"))
+                    .on_hover_text(crate::i18n::say("добавить чужие плейлисты как новые"))
                     .clicked()
                 {
                     app.import_playlist_file();
@@ -3226,10 +3226,10 @@ fn section_system(
                 ui.add_space(px(16.0));
                 if ui
                     .button(
-                        egui::RichText::new("Удалить приложение и все данные")
+                        egui::RichText::new(crate::i18n::say("Удалить приложение и все данные"))
                             .color(Color32::from_rgb(255, 110, 110)),
                     )
-                    .on_hover_text("настройки, база, кэш, автозапуск и сам файл Musicol.exe")
+                    .on_hover_text(crate::i18n::say("настройки, база, кэш, автозапуск и сам файл Musicol.exe"))
                     .clicked()
                     && app.wipe_armed_at.is_none()
                 {
@@ -3238,7 +3238,7 @@ fn section_system(
                 if let Some(armed) = app.wipe_armed_at {
                     let ready = armed.elapsed() >= std::time::Duration::from_secs(5);
                     let label = if ready {
-                        "Точно удалить всё".to_string()
+                        crate::i18n::say("Точно удалить всё").to_string()
                     } else {
                         format!(
                             "Подождите {} с…",
@@ -3348,11 +3348,11 @@ fn style_picker(ui: &mut Ui, settings: &mut theme::Settings, changed: &mut bool,
                 settings.muted = muted.to_string();
                 settings.gradient_color = accent.to_string();
                 settings.gradient_colors = vec![bg.to_string(), accent.to_string()];
-                settings.gradient_source = "Свои цвета".to_string();
+                settings.gradient_source = crate::i18n::say("Свои цвета").to_string();
                 // Праздничная схема сама включает подходящие украшения.
                 // Обычная схема — украшения по календарю («Авто»).
                 if !matches!(*name, "Новый год" | "Хэллоуин" | "9 Мая" | "Влюблённые") {
-                    settings.decor = "Авто".to_string();
+                    settings.decor = crate::i18n::say("Авто").to_string();
                 }
                 if let Some(decor) = match *name {
                     "Новый год" => Some("Снег"),
@@ -3602,7 +3602,7 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.vertical_centered(|ui| {
             ui.add_space(px(60.0));
             ui.label(
-                egui::RichText::new("Трек не выбран")
+                egui::RichText::new(crate::i18n::say("Трек не выбран"))
                     .size(px(13.0))
                     .color(palette.muted),
             );
@@ -3657,9 +3657,9 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 track.favorite,
                 palette,
                 if track.favorite {
-                    "Убрать из избранного"
+                    crate::i18n::say("Убрать из избранного")
                 } else {
-                    "В избранное"
+                    crate::i18n::say("В избранное")
                 },
             )
             .clicked()
@@ -3673,21 +3673,21 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
     ui.add_space(px(8.0));
     ui.horizontal_wrapped(|ui| {
         ui.add_space(px(2.0));
-        if pill_button(ui, "Найти трек", false, palette).clicked() {
+        if pill_button(ui, crate::i18n::say("Найти трек"), false, palette).clicked() {
             app.search_for_current();
         }
-        if pill_button(ui, "Похожие", false, palette).clicked() {
+        if pill_button(ui, crate::i18n::say("Похожие"), false, palette).clicked() {
             app.search_similar();
         }
-        if pill_button(ui, "В каких плейлистах", false, palette).clicked() {
+        if pill_button(ui, crate::i18n::say("В каких плейлистах"), false, palette).clicked() {
             app.find_in_playlists();
         }
         ui.menu_button(
-            egui::RichText::new("В плейлист").size(px(10.5)).color(palette.text),
+            egui::RichText::new(crate::i18n::say("В плейлист")).size(px(10.5)).color(palette.text),
             |ui| {
                 let playlists = app.playlists_snapshot();
                 if playlists.is_empty() {
-                    ui.label("Плейлистов пока нет");
+                    ui.label(crate::i18n::say("Плейлистов пока нет"));
                 }
                 for (id, name, _) in playlists {
                     if ui.button(name).clicked() {
@@ -3697,10 +3697,10 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
             },
         );
-        if pill_button(ui, "Показать файл", false, palette).clicked() {
+        if pill_button(ui, crate::i18n::say("Показать файл"), false, palette).clicked() {
             app.show_in_explorer(track.id);
         }
-        if pill_button(ui, "Эквалайзер", false, palette).clicked() {
+        if pill_button(ui, crate::i18n::say("Эквалайзер"), false, palette).clicked() {
             app.open_eq_target(crate::app::EqTarget::Track(track.id));
         }
     });
@@ -3716,16 +3716,16 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             .map(|text| !text.trim().is_empty())
             .unwrap_or(false);
         let label = if app.karaoke {
-            "Скрыть текст"
+            crate::i18n::say("Скрыть текст")
         } else {
-            "Текст песни"
+            crate::i18n::say("Текст песни")
         };
         if pill_button(ui, label, app.karaoke, palette).clicked() {
             app.karaoke = !app.karaoke;
         }
         if !has_lyrics {
             ui.label(
-                egui::RichText::new("текста пока нет")
+                egui::RichText::new(crate::i18n::say("текста пока нет"))
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -3735,7 +3735,7 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         ui.add_space(px(6.0));
         ui.add(
             egui::Label::new(
-                egui::RichText::new("текст открывается на центральном экране")
+                egui::RichText::new(crate::i18n::say("текст открывается на центральном экране"))
                     .size(px(10.5))
                     .color(palette.muted),
             )
@@ -3761,19 +3761,19 @@ fn section_plugins(
 ) {
     caption(
         ui,
-        "Расширение — отдельная программа, которая общается с Musicol по протоколу из plugin.toml. Плеер работает и без них.",
+        crate::i18n::say("Расширение — отдельная программа, которая общается с Musicol по протоколу из plugin.toml. Плеер работает и без них."),
         palette,
     );
     ui.add_space(px(8.0));
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        if ui.button("Установить из папки или .zip").clicked() {
+        if ui.button(crate::i18n::say("Установить из папки или .zip")).clicked() {
             app.install_plugin_dialog();
         }
-        if ui.button("Открыть папку расширений").clicked() {
+        if ui.button(crate::i18n::say("Открыть папку расширений")).clicked() {
             app.open_plugins_dir();
         }
-        if ui.button("Обновить список").clicked() {
+        if ui.button(crate::i18n::say("Обновить список")).clicked() {
             app.reload_plugins();
         }
     });
@@ -3811,7 +3811,7 @@ fn section_plugins(
                 caption(ui, &plugin.manifest.description, palette);
             }
             let capabilities = if plugin.manifest.capabilities.is_empty() {
-                "возможности не заявлены".to_string()
+                crate::i18n::say("возможности не заявлены").to_string()
             } else {
                 plugin.manifest.capabilities.join(", ")
             };
@@ -3823,20 +3823,20 @@ fn section_plugins(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 if ui
-                    .add_enabled(!app.plugin_busy, egui::Button::new("Проверить"))
-                    .on_hover_text("запустить и спросить, что умеет")
+                    .add_enabled(!app.plugin_busy, egui::Button::new(crate::i18n::say("Проверить")))
+                    .on_hover_text(crate::i18n::say("запустить и спросить, что умеет"))
                     .clicked()
                 {
                     check = Some(id.clone());
                 }
                 if plugin.has("download") {
                     let chosen = active.as_deref() == Some(id.as_str());
-                    let label = if chosen { "Скачивает сейчас" } else { "Скачивать через него" };
+                    let label = if chosen { crate::i18n::say("Скачивает сейчас") } else { crate::i18n::say("Скачивать через него") };
                     if ui.add_enabled(!chosen, egui::Button::new(label)).clicked() {
                         choose = Some(id.clone());
                     }
                 }
-                if ui.button("Удалить").clicked() {
+                if ui.button(crate::i18n::say("Удалить")).clicked() {
                     remove = Some(id.clone());
                 }
             });
@@ -3918,7 +3918,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut eq_name = String::new();
     let mut save_preset: Option<String> = None;
     let mut pin_track: Option<(i64, String)> = None;
-    egui::Window::new("Эквалайзер")
+    egui::Window::new(crate::i18n::say("Эквалайзер"))
         .open(&mut open)
         .resizable(true)
         .collapsible(false)
@@ -3930,7 +3930,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .id_salt("eq-scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-            if ui.checkbox(&mut eq.enabled, "Включён").changed() {
+            if ui.checkbox(&mut eq.enabled, crate::i18n::say("Включён")).changed() {
                 apply = true;
             }
             ui.add_space(px(4.0));
@@ -3938,7 +3938,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .iter()
                 .find(|preset| preset.bands == eq.bands)
                 .map(|preset| preset.name.to_string())
-                .unwrap_or_else(|| "Свои".to_string());
+                .unwrap_or_else(|| crate::i18n::say("Свои").to_string());
             egui::ComboBox::from_id_salt("eq-preset")
                 .selected_text(preset.clone())
                 .show_ui(ui, |ui| {
@@ -3959,9 +3959,9 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 });
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
-                ui.label("Предусиление");
+                ui.label(crate::i18n::say("Предусиление"));
                 if ui
-                    .add(egui::Slider::new(&mut eq.preamp_db, -12.0..=12.0).suffix(" дБ"))
+                    .add(egui::Slider::new(&mut eq.preamp_db, -12.0..=12.0).suffix(crate::i18n::say(" дБ")))
                     .drag_stopped()
                 {
                     apply = true;
@@ -3973,14 +3973,14 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut name)
-                            .hint_text("название пресета")
+                            .hint_text(crate::i18n::say("название пресета"))
                             .desired_width(px(140.0)),
                     )
                     .changed()
                 {
                     eq_name = name;
                 }
-                if ui.button("Сохранить пресет").clicked() {
+                if ui.button(crate::i18n::say("Сохранить пресет")).clicked() {
                     save_preset = Some(eq_name.clone());
                 }
             });
@@ -3988,16 +3988,16 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 let track = app.playing;
                 let button = ui.add_enabled(
                     track.is_some(),
-                    egui::Button::new("Сохранить на трек"),
+                    egui::Button::new(crate::i18n::say("Сохранить на трек")),
                 );
                 if button
-                    .on_hover_text("этот набор полос будет включаться с этим треком")
+                    .on_hover_text(crate::i18n::say("этот набор полос будет включаться с этим треком"))
                     .clicked()
                 {
                     pin_track = track.map(|id| (id, preset.clone()));
                 }
                 if track.is_none() {
-                    hint(ui, "у трека — когда что-то играет", palette);
+                    hint(ui, crate::i18n::say("у трека — когда что-то играет"), palette);
                 }
             });
             for (index, label) in eq::BAND_LABELS.iter().enumerate() {
@@ -4015,7 +4015,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             if !eq.enabled {
                 ui.label(
-                    egui::RichText::new("эквалайзер выключен — поставьте галочку «Включён»")
+                    egui::RichText::new(crate::i18n::say("эквалайзер выключен — поставьте галочку «Включён»"))
                         .size(px(11.0))
                         .color(palette.muted),
                 );
@@ -4056,7 +4056,7 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .default_width(px(420.0))
         .show(ui.ctx(), |ui| {
             ui.label(
-                egui::RichText::new("настройки запомнятся и применятся при следующем запуске")
+                egui::RichText::new(crate::i18n::say("настройки запомнятся и применятся при следующем запуске"))
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -4067,14 +4067,14 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     ui.add(
                         egui::Slider::new(&mut bands[index], -12.0..=12.0)
                             .show_value(true)
-                            .suffix(" дБ"),
+                            .suffix(crate::i18n::say(" дБ")),
                     );
                 });
             }
             ui.add_space(px(4.0));
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("eq-target-preset")
-                    .selected_text("Пресет")
+                    .selected_text(crate::i18n::say("Пресет"))
                     .show_ui(ui, |ui| {
                         for preset in eq::PRESETS {
                             if ui.button(preset.name).clicked() {
@@ -4082,21 +4082,21 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             }
                         }
                     });
-                if ui.button("Сбросить полосы").clicked() {
+                if ui.button(crate::i18n::say("Сбросить полосы")).clicked() {
                     bands = [0.0; 10];
                 }
             });
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
-                ui.label("Скорость");
+                ui.label(crate::i18n::say("Скорость"));
                 ui.add(egui::Slider::new(&mut speed, 0.5..=2.0).suffix("x"));
             });
             ui.add_space(px(8.0));
             ui.horizontal(|ui| {
-                if ui.button("Сохранить").clicked() {
+                if ui.button(crate::i18n::say("Сохранить")).clicked() {
                     save = true;
                 }
-                if ui.button("Снять сохранённое").clicked() {
+                if ui.button(crate::i18n::say("Снять сохранённое")).clicked() {
                     clear = true;
                 }
             });
@@ -4122,14 +4122,14 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = true;
     let mut confirm = false;
     let mut cancel = false;
-    egui::Window::new("Удалить файл с устройства?")
+    egui::Window::new(crate::i18n::say("Удалить файл с устройства?"))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
         .default_width(px(460.0))
         .show(ui.ctx(), |ui| {
             ui.label(
-                egui::RichText::new("Файл будет удалён с диска без корзины.")
+                egui::RichText::new(crate::i18n::say("Файл будет удалён с диска без корзины."))
                     .size(px(12.0))
                     .color(palette.text),
             );
@@ -4147,7 +4147,7 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 let label = if left > 0.1 {
                     format!("Удалить ({})", left.ceil() as u32)
                 } else {
-                    "Удалить".to_string()
+                    crate::i18n::say("Удалить").to_string()
                 };
                 if ui
                     .add_enabled(left <= 0.1, egui::Button::new(label).fill(palette.card))
@@ -4155,7 +4155,7 @@ fn delete_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 {
                     confirm = true;
                 }
-                if ui.button("Отмена").clicked() {
+                if ui.button(crate::i18n::say("Отмена")).clicked() {
                     cancel = true;
                 }
             });
@@ -4179,14 +4179,14 @@ fn queue_save_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     };
     let mut open = true;
     let mut save = false;
-    egui::Window::new("Сохранить очередь")
+    egui::Window::new(crate::i18n::say("Сохранить очередь"))
         .open(&mut open)
         .resizable(false)
         .collapsible(false)
         .default_width(px(320.0))
         .show(ui.ctx(), |ui| {
             ui.label(
-                egui::RichText::new("Название плейлиста")
+                egui::RichText::new(crate::i18n::say("Название плейлиста"))
                     .size(px(11.0))
                     .color(palette.muted),
             );
@@ -4198,10 +4198,10 @@ fn queue_save_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
-                if ui.button("Сохранить").clicked() {
+                if ui.button(crate::i18n::say("Сохранить")).clicked() {
                     save = true;
                 }
-                if ui.button("Отмена").clicked() {
+                if ui.button(crate::i18n::say("Отмена")).clicked() {
                     app.queue_save_name = None;
                 }
             });
@@ -4230,7 +4230,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
     // Размер окна меняется кнопкой: у egui тянется только угол за заголовком,
     // и это не всегда попадается под курсор.
-    let mut window = egui::Window::new("Найти трек")
+    let mut window = egui::Window::new(crate::i18n::say("Найти трек"))
         .open(&mut open)
         .collapsible(true)
         .resizable(!app.search_expanded);
@@ -4247,9 +4247,9 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     window.show(ui.ctx(), |ui| {
             ui.horizontal(|ui| {
                 let label = if app.search_expanded {
-                    "Обычный размер"
+                    crate::i18n::say("Обычный размер")
                 } else {
-                    "Во весь экран"
+                    crate::i18n::say("Во весь экран")
                 };
                 if ui.button(label).clicked() {
                     app.search_expanded = !app.search_expanded;
@@ -4295,7 +4295,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         }
                         if ui
                             .small_button("×")
-                            .on_hover_text("закрыть вкладку")
+                            .on_hover_text(crate::i18n::say("закрыть вкладку"))
                             .clicked()
                         {
                             close = Some(index);
@@ -4312,20 +4312,20 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 ui.add_space(px(4.0));
             }
             let Some(results) = app.found().cloned() else {
-                ui.label("ничего не ищу");
+                ui.label(crate::i18n::say("ничего не ищу"));
                 return;
             };
             ui.columns(3, |columns| {
                 let info = &mut columns[0];
                 info.label(
-                    egui::RichText::new("Трек: автор, название, альбом")
+                    egui::RichText::new(crate::i18n::say("Трек: автор, название, альбом"))
                         .strong()
                         .color(palette.text),
                 );
                 if !results.tracks_done {
-                    hint(info, "ищу…", palette);
+                    hint(info, crate::i18n::say("ищу…"), palette);
                 } else if results.tracks.is_empty() {
-                    hint(info, "не нашлось", palette);
+                    hint(info, crate::i18n::say("не нашлось"), palette);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("tracks-list")
@@ -4365,7 +4365,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                         .size(px(10.0))
                                         .color(palette.muted),
                                     );
-                                    if ui.button("Записать в теги").clicked() {
+                                    if ui.button(crate::i18n::say("Записать в теги")).clicked() {
                                         apply_track = Some(index);
                                     }
                                 });
@@ -4376,14 +4376,14 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
                 let covers = &mut columns[1];
                 covers.label(
-                    egui::RichText::new("Обложки")
+                    egui::RichText::new(crate::i18n::say("Обложки"))
                         .strong()
                         .color(palette.text),
                 );
                 if !results.covers_done {
-                    hint(covers, "ищу…", palette);
+                    hint(covers, crate::i18n::say("ищу…"), palette);
                 } else if results.covers.is_empty() {
-                    hint(covers, "не нашлось", palette);
+                    hint(covers, crate::i18n::say("не нашлось"), palette);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("covers-list")
@@ -4430,7 +4430,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                                 .color(palette.muted),
                                         );
                                     }
-                                    if ui.button("Поставить").clicked() {
+                                    if ui.button(crate::i18n::say("Поставить")).clicked() {
                                         apply_cover = Some(index);
                                     }
                                 });
@@ -4442,14 +4442,14 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
                 let lyrics = &mut columns[2];
                 lyrics.label(
-                    egui::RichText::new("Тексты")
+                    egui::RichText::new(crate::i18n::say("Тексты"))
                         .strong()
                         .color(palette.text),
                 );
                 if !results.lyrics_done {
-                    hint(lyrics, "ищу…", palette);
+                    hint(lyrics, crate::i18n::say("ищу…"), palette);
                 } else if results.lyrics.is_empty() {
-                    hint(lyrics, "не нашлось", palette);
+                    hint(lyrics, crate::i18n::say("не нашлось"), palette);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("lyrics-list")
@@ -4480,7 +4480,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                             .size(px(11.0))
                                             .color(palette.text),
                                     );
-                                    if ui.button("Сохранить").clicked() {
+                                    if ui.button(crate::i18n::say("Сохранить")).clicked() {
                                         apply_lyrics = Some(index);
                                     }
                                 });
@@ -4517,17 +4517,17 @@ fn playlist_matches_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         return;
     }
     let mut open = app.show_playlist_matches;
-    egui::Window::new("В каких плейлистах")
+    egui::Window::new(crate::i18n::say("В каких плейлистах"))
         .open(&mut open)
         .resizable(true)
         .default_size(Vec2::new(px(420.0), px(300.0)))
         .show(ui.ctx(), |ui| {
             if !app.playlist_matches_done {
-                hint(ui, "смотрю плейлисты аккаунта…", palette);
+                hint(ui, crate::i18n::say("смотрю плейлисты аккаунта…"), palette);
                 return;
             }
             if app.playlist_matches.is_empty() {
-                hint(ui, "трек не нашёлся ни в одном плейлисте", palette);
+                hint(ui, crate::i18n::say("трек не нашёлся ни в одном плейлисте"), palette);
                 return;
             }
             for name in &app.playlist_matches {
@@ -4547,7 +4547,7 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     let mut open = app.show_similar;
     let mut download_at: Option<usize> = None;
-    egui::Window::new("Похожие треки")
+    egui::Window::new(crate::i18n::say("Похожие треки"))
         .open(&mut open)
         .resizable(true)
         .collapsible(true)
@@ -4555,11 +4555,11 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .min_size(Vec2::new(px(520.0), px(360.0)))
         .show(ui.ctx(), |ui| {
             if !app.similar_done {
-                hint(ui, "ищу…", palette);
+                hint(ui, crate::i18n::say("ищу…"), palette);
             } else if app.similar.is_empty() {
                 hint(
                     ui,
-                    "не нашлось — проверьте исполнителя и вход в аккаунты",
+                    crate::i18n::say("не нашлось — проверьте исполнителя и вход в аккаунты"),
                     palette,
                 );
             }
@@ -4599,7 +4599,7 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                             .color(palette.muted),
                                     );
                                 });
-                                if ui.button("Скачать").clicked() {
+                                if ui.button(crate::i18n::say("Скачать")).clicked() {
                                     download_at = Some(index);
                                 }
                             });
@@ -4634,7 +4634,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut pick: Option<usize> = None;
     // Заголовок рисуем сами: стандартный прижимает подпись влево.
     let mut close_window = false;
-    let mut window = egui::Window::new("Скачать трек")
+    let mut window = egui::Window::new(crate::i18n::say("Скачать трек"))
         .open(&mut open)
         .resizable(true)
         .collapsible(false)
@@ -4647,13 +4647,13 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.horizontal(|ui| {
                 let width = ui.available_width();
                 let galley = ui.painter().layout_no_wrap(
-                    "Скачать трек".to_string(),
+                    crate::i18n::say("Скачать трек").to_string(),
                     egui::FontId::proportional(px(14.0)),
                     palette.text,
                 );
                 ui.add_space(((width - galley.size().x) / 2.0 - px(16.0)).max(px(0.0)));
                 ui.label(
-                    egui::RichText::new("Скачать трек")
+                    egui::RichText::new(crate::i18n::say("Скачать трек"))
                         .size(px(14.0))
                         .color(palette.text),
                 );
@@ -4669,14 +4669,14 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
             ui.label(
-                egui::RichText::new("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud")
+                egui::RichText::new(crate::i18n::say("Ссылка или «исполнитель — название»: варианты ищутся сразу на YouTube и SoundCloud"))
                     .size(px(11.0))
                     .color(palette.muted),
             )
             .on_hover_text(BLOCKED_HINT);
             ui.add(
                 egui::TextEdit::singleline(&mut app.download_target)
-                    .hint_text("https://youtu.be/… или Кошка Пыль")
+                    .hint_text(crate::i18n::say("https://youtu.be/… или Кошка Пыль"))
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(px(6.0));
@@ -4686,21 +4686,21 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 // с текстом ссылки и приносил случайный ролик.
                 let link = crate::net::is_link(app.download_target.trim());
                 if ui
-                    .add_enabled(!busy && !link, egui::Button::new("Найти"))
-                    .on_disabled_hover_text("это ссылка — нажмите «Скачать»")
+                    .add_enabled(!busy && !link, egui::Button::new(crate::i18n::say("Найти")))
+                    .on_disabled_hover_text(crate::i18n::say("это ссылка — нажмите «Скачать»"))
                     .clicked()
                 {
                     search = true;
                 }
-                let download_label = if link { "Скачать" } else { "Скачать по ссылке" };
+                let download_label = if link { crate::i18n::say("Скачать") } else { crate::i18n::say("Скачать по ссылке") };
                 // «Скачать» работает и во время загрузки: ссылка встаёт в очередь.
                 let can_queue = !app.download_target.trim().is_empty();
                 if ui
                     .add_enabled(can_queue, egui::Button::new(download_label))
                     .on_hover_text(if app.downloading {
-                        "поставит ссылку в очередь"
+                        crate::i18n::say("поставит ссылку в очередь")
                     } else {
-                        "скачает эту ссылку или лучший вариант по названию"
+                        crate::i18n::say("скачает эту ссылку или лучший вариант по названию")
                     })
                     .clicked()
                 {
@@ -4724,7 +4724,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(px(12.0)));
                     ui.label(
-                        egui::RichText::new("ищу…")
+                        egui::RichText::new(crate::i18n::say("ищу…"))
                             .size(px(11.0))
                             .color(palette.muted),
                     );
@@ -4748,7 +4748,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             if app.downloading || !app.download_log.is_empty() {
                 ui.add_space(px(6.0));
                 ui.label(
-                    egui::RichText::new("Очередь")
+                    egui::RichText::new(crate::i18n::say("Очередь"))
                         .strong()
                         .size(px(12.5))
                         .color(palette.text),
@@ -4776,7 +4776,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 for (name, ok) in app.download_log.iter().rev().take(5) {
                     ui.horizontal(|ui| {
                         ui.label(
-                            egui::RichText::new(if *ok { "готово" } else { "ошибка" })
+                            egui::RichText::new(if *ok { crate::i18n::say("готово") } else { crate::i18n::say("ошибка") })
                                 .size(px(11.0))
                                 .color(if *ok { palette.muted } else { palette.accent }),
                         );
@@ -4791,24 +4791,24 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.add_space(px(10.0));
             ui.separator();
             ui.label(
-                egui::RichText::new("Чужой плейлист")
+                egui::RichText::new(crate::i18n::say("Чужой плейлист"))
                     .strong()
                     .color(palette.text),
             );
             ui.label(
-                egui::RichText::new("Ссылка на плейлист SoundCloud, YouTube или Яндекс.Музыки: отметьте нужные треки")
+                egui::RichText::new(crate::i18n::say("Ссылка на плейлист SoundCloud, YouTube или Яндекс.Музыки: отметьте нужные треки"))
                     .size(px(11.0))
                     .color(palette.muted),
             )
             .on_hover_text(BLOCKED_HINT);
             ui.add(
                 egui::TextEdit::singleline(&mut app.playlist_url)
-                    .hint_text("https://soundcloud.com/…/sets/… или ссылка на плейлист")
+                    .hint_text(crate::i18n::say("https://soundcloud.com/…/sets/… или ссылка на плейлист"))
                     .desired_width(f32::INFINITY),
             );
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!app.playlist_loading, egui::Button::new("Показать треки"))
+                    .add_enabled(!app.playlist_loading, egui::Button::new(crate::i18n::say("Показать треки")))
                     .clicked()
                 {
                     load_playlist = true;
@@ -4816,13 +4816,13 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 if ui
                     .add_enabled(
                         !app.downloading && !app.playlist_selected.is_empty(),
-                        egui::Button::new("Скачать отмеченные"),
+                        egui::Button::new(crate::i18n::say("Скачать отмеченные")),
                     )
                     .clicked()
                 {
                     download_picked = true;
                 }
-                if ui.button("Отметить все").clicked() {
+                if ui.button(crate::i18n::say("Отметить все")).clicked() {
                     for selected in app.playlist_selected.iter_mut() {
                         *selected = true;
                     }
@@ -4922,19 +4922,19 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                 );
                                 if platform == crate::net::Platform::Soundcloud {
                                     details.on_hover_text(
-                                        "SoundCloud в России блокируется: сработает только с системным VPN",
+                                        crate::i18n::say("SoundCloud в России блокируется: сработает только с системным VPN"),
                                     );
                                 }
                             });
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let yandex = platform == crate::net::Platform::Yandex;
-                                let button = if yandex { "Найти" } else { "Скачать" };
+                                let button = if yandex { crate::i18n::say("Найти") } else { crate::i18n::say("Скачать") };
                                 if ui
                                     .add_enabled(true, egui::Button::new(button))
                                     .on_hover_text(if yandex {
-                                        "С Яндекс.Музыки не скачать — ищем этот трек на площадках"
+                                        crate::i18n::say("С Яндекс.Музыки не скачать — ищем этот трек на площадках")
                                     } else {
-                                        "Скачать этот вариант"
+                                        crate::i18n::say("Скачать этот вариант")
                                     })
                                     .clicked()
                                 {
@@ -4990,13 +4990,13 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let groups = app.duplicate_groups();
     let mut arm_duplicate: Option<i64> = None;
     let mut delete_duplicate: Option<i64> = None;
-    egui::Window::new("Дубликаты")
+    egui::Window::new(crate::i18n::say("Дубликаты"))
         .open(&mut open)
         .default_size(Vec2::new(px(620.0), px(380.0)))
         .show(ui.ctx(), |ui| {
             if groups.is_empty() {
                 ui.label(
-                    egui::RichText::new("Одинаковых треков не нашлось")
+                    egui::RichText::new(crate::i18n::say("Одинаковых треков не нашлось"))
                         .size(px(12.0))
                         .color(palette.muted),
                 );
@@ -5040,10 +5040,10 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                                 if app.playing == Some(*track_id) {
                                                     ui.add_enabled(
                                                         false,
-                                                        egui::Button::new("Играет"),
+                                                        egui::Button::new(crate::i18n::say("Играет")),
                                                     )
                                                     .on_disabled_hover_text(
-                                                        "этот трек играет: переключите и удалите",
+                                                        crate::i18n::say("этот трек играет: переключите и удалите"),
                                                     );
                                                     return;
                                                 }
@@ -5070,7 +5070,7 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                                     Some(_) => {
                                                         if ui
                                                             .add(
-                                                                egui::Button::new("Удалить")
+                                                                egui::Button::new(crate::i18n::say("Удалить"))
                                                                     .fill(palette.card),
                                                             )
                                                             .clicked()
@@ -5079,7 +5079,7 @@ fn duplicates_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                                         }
                                                     }
                                                     None => {
-                                                        if ui.button("Удалить").clicked() {
+                                                        if ui.button(crate::i18n::say("Удалить")).clicked() {
                                                             arm_duplicate = Some(*track_id);
                                                         }
                                                     }
@@ -5158,7 +5158,7 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 let title = item
                     .as_ref()
                     .map(|item| item.title.clone())
-                    .unwrap_or_else(|| "Ничего не играет".to_string());
+                    .unwrap_or_else(|| crate::i18n::say("Ничего не играет").to_string());
                 let artist = item
                     .as_ref()
                     .map(|item| item.artist.clone())
