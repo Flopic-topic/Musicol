@@ -3064,62 +3064,6 @@ fn section_system(
                 });
             }
 
-            // Last.fm: скробблинг — сервис строит рекомендации по прослушиваниям.
-            ui.add_space(px(10.0));
-            ui.horizontal(|ui| {
-                ui.add_space(px(16.0));
-                ui.label("Last.fm");
-                let linked = crate::cookies::has_token("lastfm");
-                ui.label(
-                    egui::RichText::new(if linked {
-                        crate::i18n::say("вход сохранён")
-                    } else {
-                        crate::i18n::say("не сохранён")
-                    })
-                    .size(px(11.0))
-                    .color(if linked { palette.accent } else { palette.muted }),
-                );
-                if ui
-                    .button(crate::i18n::say("Войти в Last.fm"))
-                    .on_hover_text(crate::i18n::say(
-                        "ключ и секрет приложения берутся на last.fm/api/account/create",
-                    ))
-                    .clicked()
-                {
-                    app.connect_lastfm();
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.add_space(px(16.0));
-                ui.add_sized([px(150.0), px(20.0)], egui::Label::new(crate::i18n::say("Ключ приложения")));
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut settings.lastfm_key)
-                            .hint_text("api key")
-                            .desired_width(px(220.0)),
-                    )
-                    .changed()
-                {
-                    app.config.settings.lastfm_key = settings.lastfm_key.clone();
-                    app.mark_dirty();
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.add_space(px(16.0));
-                ui.add_sized([px(150.0), px(20.0)], egui::Label::new(crate::i18n::say("Секрет приложения")));
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut settings.lastfm_secret)
-                            .hint_text("shared secret")
-                            .password(true)
-                            .desired_width(px(220.0)),
-                    )
-                    .changed()
-                {
-                    app.config.settings.lastfm_secret = settings.lastfm_secret.clone();
-                    app.mark_dirty();
-                }
-            });
             ui.add_space(px(10.0));
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
@@ -3165,22 +3109,7 @@ fn section_system(
                     app.mark_dirty();
                 }
             });
-            ui.horizontal(|ui| {
-                ui.add_space(px(16.0));
-                if ui
-                    .checkbox(
-                        &mut settings.lastfm_enabled,
-                        crate::i18n::say("Отправлять прослушивания"),
-                    )
-                    .on_hover_text(crate::i18n::say(
-                        "прослушивания уходят в Last.fm: сервис строит рекомендации",
-                    ))
-                    .changed()
-                {
-                    app.config.settings.lastfm_enabled = settings.lastfm_enabled;
-                    app.mark_dirty();
-                }
-            });
+
         }
         // Подстраница «Общие»: окно, трей, автозапуск и где лежат данные.
         3 => section_plugins(app, ui, palette, settings, changed),

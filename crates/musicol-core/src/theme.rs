@@ -31,12 +31,6 @@ pub struct Settings {
     pub wasapi_exclusive: bool,
     /// Большой буфер для медленных носителей: HDD, сетевая папка.
     pub big_buffer: bool,
-    /// Ключ приложения Last.fm (даёт пользователь на last.fm/api/account/create).
-    pub lastfm_key: String,
-    /// Секрет того же приложения.
-    pub lastfm_secret: String,
-    /// Отправлять прослушивания в Last.fm.
-    pub lastfm_enabled: bool,
     /// Токен ListenBrainz: открытый скробблинг без платного ключа.
     pub listenbrainz_token: String,
     /// Отправлять прослушивания в ListenBrainz.
@@ -170,9 +164,6 @@ impl Default for Settings {
             output_device: String::new(),
             wasapi_exclusive: false,
             big_buffer: false,
-            lastfm_key: String::new(),
-            lastfm_secret: String::new(),
-            lastfm_enabled: false,
             listenbrainz_token: String::new(),
             listenbrainz_enabled: false,
             zoom: 1.0,

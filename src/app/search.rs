@@ -107,43 +107,6 @@ impl App {
     }
 
     /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
-    /// Вход в Last.fm: токен, разрешение в браузере, обмен на сессию.
-    pub fn connect_lastfm(&mut self) {
-        let key = self.config.settings.lastfm_key.trim().to_string();
-        let secret = self.config.settings.lastfm_secret.trim().to_string();
-        if key.is_empty() || secret.is_empty() {
-            self.status = crate::i18n::say("Last.fm: впишите ключ и секрет приложения").to_string();
-            return;
-        }
-        self.status = crate::i18n::say("Last.fm: открываю браузер…").to_string();
-        let sender = self.net_sender.clone();
-        std::thread::Builder::new()
-            .name("musicol-lastfm-login".into())
-            .spawn(move || {
-                crate::paths::mark_background_thread();
-                let result = (|| -> Result<String, String> {
-                    let token = crate::lastfm::request_token(&key)
-                        .ok_or_else(|| "Last.fm не выдал токен".to_string())?;
-                    let url = crate::lastfm::auth_url(&key, &token);
-                    let _ = std::process::Command::new("cmd")
-                        .args(["/c", "start", "", &url])
-                        .spawn();
-                    for _ in 0..30 {
-                        std::thread::sleep(std::time::Duration::from_secs(2));
-                        if let Some((name, session)) =
-                            crate::lastfm::session_key(&key, &secret, &token)
-                        {
-                            crate::cookies::save_token("lastfm", &session)?;
-                            return Ok(name);
-                        }
-                    }
-                    Err("разрешение в браузере не получено".to_string())
-                })();
-                let _ = sender.send(NetEvent::Connected("lastfm".to_string(), result));
-            })
-            .ok();
-    }
-
     pub fn connect_yandex(&mut self) {
         let sender = self.net_sender.clone();
         self.status = crate::i18n::say("открываю браузер для входа в Яндекс.Музыку…").to_string();
