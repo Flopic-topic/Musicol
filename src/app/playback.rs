@@ -320,6 +320,9 @@ impl App {
                 "старт трека {} «{}» с {} мс, скорость {}, режим {:?}",
                 item.track_id, item.title, start_ms, config.speed, config.rg
             ));
+            self.lastfm_sent = None;
+            self.lastfm_started_at = crate::model::now_secs();
+            self.lastfm_now_playing(&item);
         } else if start_ms > 0 {
             // Не открылось с середины — пробуем с начала, прежде чем уходить дальше.
             log_line(&format!(
@@ -454,6 +457,68 @@ impl App {
     }
 
     /// Плавная смена трека за несколько секунд до конца, если она включена.
+    /// Отправляет «сейчас играет» в Last.fm, если он включён и настроен.
+    fn lastfm_now_playing(&self, item: &QueueItem) {
+        let key = self.config.settings.lastfm_key.trim().to_string();
+        let secret = self.config.settings.lastfm_secret.trim().to_string();
+        if !self.config.settings.lastfm_enabled || key.is_empty() || secret.is_empty() {
+            return;
+        }
+        let Some(session) = crate::cookies::load_token("lastfm") else {
+            return;
+        };
+        let artist = item.artist.clone();
+        let title = item.title.clone();
+        let album = String::new();
+        let duration = item.duration_ms / 1000;
+        std::thread::Builder::new()
+            .name("musicol-lastfm".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                let ok = crate::lastfm::now_playing(
+                    &key, &secret, &session, &artist, &title, &album, duration,
+                );
+                crate::paths::log_line(&format!(
+                    "lastfm: «сейчас играет» — {}",
+                    if ok { "отправлено" } else { "не принято" }
+                ));
+            })
+            .ok();
+    }
+
+    /// Отправляет прослушивание: вызывается один раз за трек, после половины.
+    fn lastfm_scrobble(&mut self, track_id: i64, item: &QueueItem) {
+        if self.lastfm_sent == Some(track_id) {
+            return;
+        }
+        let key = self.config.settings.lastfm_key.trim().to_string();
+        let secret = self.config.settings.lastfm_secret.trim().to_string();
+        if !self.config.settings.lastfm_enabled || key.is_empty() || secret.is_empty() {
+            return;
+        }
+        let Some(session) = crate::cookies::load_token("lastfm") else {
+            return;
+        };
+        self.lastfm_sent = Some(track_id);
+        let artist = item.artist.clone();
+        let title = item.title.clone();
+        let duration = item.duration_ms / 1000;
+        let started = self.lastfm_started_at;
+        std::thread::Builder::new()
+            .name("musicol-lastfm".into())
+            .spawn(move || {
+                crate::paths::mark_background_thread();
+                let ok = crate::lastfm::scrobble(
+                    &key, &secret, &session, &artist, &title, "", duration, started,
+                );
+                crate::paths::log_line(&format!(
+                    "lastfm: прослушивание — {}",
+                    if ok { "отправлено" } else { "не принято" }
+                ));
+            })
+            .ok();
+    }
+
     /// Перезапускает звук после смены устройства: трек продолжается с того же места.
     pub fn restart_audio(&mut self) {
         // Позиция не должна оказаться за концом трека: иначе новый источник
@@ -613,6 +678,12 @@ impl App {
             }
         }
         if has_source {
+            // Половина трека — время отправить прослушивание в Last.fm.
+            if self.duration_ms > 30_000 && self.position_ms * 2 >= self.duration_ms {
+                if let (Some(track_id), Some(item)) = (self.playing, self.queue.current().cloned()) {
+                    self.lastfm_scrobble(track_id, &item);
+                }
+            }
             if self.status.starts_with(crate::i18n::say("открываю")) {
                 self.status.clear();
             }

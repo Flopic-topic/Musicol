@@ -31,6 +31,12 @@ pub struct Settings {
     pub wasapi_exclusive: bool,
     /// Большой буфер для медленных носителей: HDD, сетевая папка.
     pub big_buffer: bool,
+    /// Ключ приложения Last.fm (даёт пользователь на last.fm/api/account/create).
+    pub lastfm_key: String,
+    /// Секрет того же приложения.
+    pub lastfm_secret: String,
+    /// Отправлять прослушивания в Last.fm.
+    pub lastfm_enabled: bool,
     /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -160,6 +166,9 @@ impl Default for Settings {
             output_device: String::new(),
             wasapi_exclusive: false,
             big_buffer: false,
+            lastfm_key: String::new(),
+            lastfm_secret: String::new(),
+            lastfm_enabled: false,
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,

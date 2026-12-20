@@ -5,4 +5,5 @@
 //! всё, что связано с yt-dlp, токенами площадок и скачиванием.
 
 pub mod accounts;
+pub mod lastfm;
 pub mod net;

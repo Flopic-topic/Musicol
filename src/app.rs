@@ -905,6 +905,10 @@ pub struct App {
     pub download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
+    /// Для какого трека уже отправлено прослушивание в Last.fm.
+    lastfm_sent: Option<i64>,
+    /// Когда начался текущий трек — время прослушивания для Last.fm.
+    lastfm_started_at: i64,
     /// Какая копия базы выбрана для восстановления (нужно подтверждение).
     pub restore_armed: Option<PathBuf>,
     /// Очередь подсчёта ReplayGain: что осталось измерить и сколько уже готово.
@@ -1090,6 +1094,8 @@ impl App {
             download_queue: std::collections::VecDeque::new(),
             show_similar: false,
             similar: Vec::new(),
+            lastfm_sent: None,
+            lastfm_started_at: 0,
             restore_armed: None,
             gain_queue: Vec::new(),
             gain_total: 0,

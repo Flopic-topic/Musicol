@@ -2350,6 +2350,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "md5"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2494,6 +2500,7 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "image",
+ "md5",
  "musicol-core",
  "regex",
  "serde",
