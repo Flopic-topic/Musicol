@@ -18,6 +18,7 @@ mod keys;
 mod lyrics;
 mod mini;
 mod net;
+mod plugins;
 mod system;
 mod tags;
 mod svgpath;

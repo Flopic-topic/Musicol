@@ -685,9 +685,22 @@ impl App {
             }
         );
         let dir = self.download_dir();
+        let sender = self.net_sender.clone();
+        // Расширение, если оно выбрано, качает вместо встроенного загрузчика.
+        if let Some(plugin) = self.download_plugin() {
+            self.download_status = format!("скачиваю через {}…", plugin.manifest.name);
+            std::thread::Builder::new()
+                .name("musicol-plugin-download".into())
+                .spawn(move || {
+                    crate::app::mark_background_thread();
+                    let result = crate::plugins::download_with(&plugin, &target, &dir);
+                    let _ = sender.send(NetEvent::Downloaded(result));
+                })
+                .ok();
+            return;
+        }
         let tolerance = self.config.settings.duration_tolerance_s;
         let platform = Platform::from_index(self.download_platform);
-        let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-download".into())
             .spawn(move || {

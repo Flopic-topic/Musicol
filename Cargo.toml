@@ -20,6 +20,8 @@ egui = "0.37"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier", "gzip", "json"] }
 regex = "1.13.2"
 sha2 = "0.10"
+toml = "0.8"
+zip = "2"
 souvlaki = "0.9.3"
 tray-icon = "0.27.0"
 raw-window-handle = "0.6"

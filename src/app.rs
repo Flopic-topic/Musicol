@@ -924,6 +924,11 @@ pub struct App {
     pub download_queue: std::collections::VecDeque<String>,
     pub show_similar: bool,
     pub similar: Vec<TrackCandidate>,
+    /// Установленные расширения и состояние последней проверки.
+    pub plugins: Vec<crate::plugins::Installed>,
+    pub plugin_status: String,
+    pub plugin_busy: bool,
+    plugin_job: Option<std::sync::mpsc::Receiver<(String, Result<String, String>)>>,
     pub similar_done: bool,
     similar_id: Option<i64>,
     login_child: Option<std::process::Child>,
@@ -959,6 +964,7 @@ pub struct App {
 }
 
 mod playback;
+mod plugins_ui;
 mod queue;
 mod search;
 
@@ -1089,6 +1095,10 @@ impl App {
             download_queue: std::collections::VecDeque::new(),
             show_similar: false,
             similar: Vec::new(),
+            plugins: crate::plugins::installed(),
+            plugin_status: String::new(),
+            plugin_busy: false,
+            plugin_job: None,
             similar_done: false,
             similar_id: None,
             login_child: None,
@@ -2454,6 +2464,7 @@ impl eframe::App for App {
             }
         }
         self.update_system();
+        self.poll_plugins();
         self.poll_scan();
         self.poll_engine();
         // Редактор сочетаний: следующее нажатие становится биндом.

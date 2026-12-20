@@ -1619,7 +1619,7 @@ const SETTINGS_PAGES: [&[&str]; 4] = [
     &["Стили", "Фон", "Эффекты", "Шрифты", "Треки", "Панели"],
     &["Звук", "Переходы"],
     &["Сервисы", "Загрузки", "Тексты"],
-    &["Общие", "Клавиши", "Аккаунты"],
+    &["Общие", "Клавиши", "Аккаунты", "Расширения"],
 ];
 
 /// Слова для поиска в шапке: по ним открывается нужная подстраница.
@@ -1645,6 +1645,7 @@ const SETTINGS_KEYWORDS: [&[&[&str]]; 4] = [
         &["трей", "автозапуск", "дубликат", "систем", "данные", "крестик"],
         &["клавиш", "сочетани", "горяч"],
         &["аккаунт", "вход", "браузер", "токен", "яндекс", "soundcloud"],
+        &["расширен", "плагин", "plugin", "установк", "внешн"],
     ],
 ];
 
@@ -2904,6 +2905,7 @@ fn section_system(
             }
         }
         // Подстраница «Общие»: окно, трей, автозапуск и где лежат данные.
+        3 => section_plugins(app, ui, palette, settings, changed),
         _ => {
             // Кнопки переносятся по строкам: в узком окне они не обрезаются.
             ui.horizontal_wrapped(|ui| {
@@ -3499,6 +3501,108 @@ fn caption(ui: &mut Ui, text: &str, palette: &Palette) {
         ui.add_space(px(16.0));
         ui.label(egui::RichText::new(text).size(px(11.0)).color(palette.muted));
     });
+}
+
+/// Подстраница «Расширения»: установка, проверка и выбор источника скачивания.
+fn section_plugins(
+    app: &mut App,
+    ui: &mut Ui,
+    palette: &Palette,
+    _settings: &mut theme::Settings,
+    _changed: &mut bool,
+) {
+    caption(
+        ui,
+        "Расширение — отдельная программа, которая общается с Musicol по протоколу из plugin.toml. Плеер работает и без них.",
+        palette,
+    );
+    ui.add_space(px(8.0));
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("Установить из папки или .zip").clicked() {
+            app.install_plugin_dialog();
+        }
+        if ui.button("Открыть папку расширений").clicked() {
+            app.open_plugins_dir();
+        }
+        if ui.button("Обновить список").clicked() {
+            app.reload_plugins();
+        }
+    });
+    if !app.plugin_status.is_empty() {
+        ui.add_space(px(6.0));
+        ui.horizontal(|ui| {
+            ui.add_space(px(16.0));
+            ui.label(
+                egui::RichText::new(app.plugin_status.clone())
+                    .size(px(11.0))
+                    .color(palette.muted),
+            );
+        });
+    }
+    ui.add_space(px(10.0));
+    if app.plugins.is_empty() {
+        caption(
+            ui,
+            &format!(
+                "Пока ничего не установлено. Папка расширений: {}",
+                crate::plugins::plugins_dir().display()
+            ),
+            palette,
+        );
+        return;
+    }
+    let active = app.download_plugin().map(|plugin| plugin.manifest.id);
+    let mut check: Option<String> = None;
+    let mut remove: Option<String> = None;
+    let mut choose: Option<String> = None;
+    for plugin in app.plugins.clone() {
+        let id = plugin.manifest.id.clone();
+        settings_card(ui, palette, &plugin.title(), |ui| {
+            if !plugin.manifest.description.trim().is_empty() {
+                caption(ui, &plugin.manifest.description, palette);
+            }
+            let capabilities = if plugin.manifest.capabilities.is_empty() {
+                "возможности не заявлены".to_string()
+            } else {
+                plugin.manifest.capabilities.join(", ")
+            };
+            caption(
+                ui,
+                &format!("id: {} · протокол {} · {}", id, plugin.manifest.api, capabilities),
+                palette,
+            );
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui
+                    .add_enabled(!app.plugin_busy, egui::Button::new("Проверить"))
+                    .on_hover_text("запустить и спросить, что умеет")
+                    .clicked()
+                {
+                    check = Some(id.clone());
+                }
+                if plugin.has("download") {
+                    let chosen = active.as_deref() == Some(id.as_str());
+                    let label = if chosen { "Скачивает сейчас" } else { "Скачивать через него" };
+                    if ui.add_enabled(!chosen, egui::Button::new(label)).clicked() {
+                        choose = Some(id.clone());
+                    }
+                }
+                if ui.button("Удалить").clicked() {
+                    remove = Some(id.clone());
+                }
+            });
+        });
+    }
+    if let Some(id) = check {
+        app.check_plugin(&id);
+    }
+    if let Some(id) = choose {
+        app.use_plugin_for_downloads(&id);
+    }
+    if let Some(id) = remove {
+        app.remove_plugin(&id);
+    }
 }
 
 fn settings_card(ui: &mut Ui, palette: &Palette, title: &str, body: impl FnOnce(&mut Ui)) {

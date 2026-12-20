@@ -19,6 +19,8 @@ pub struct Settings {
     pub fade_ms: u32,
     pub spotify_id: String,
     pub spotify_secret: String,
+    /// Id расширения, через которое скачиваем; пусто — встроенный загрузчик.
+    pub plugin_download: String,
     pub zoom: f32,
     pub sidebar_width: f32,
     pub transport_height: f32,
@@ -141,6 +143,7 @@ impl Default for Settings {
             fade_ms: 220,
             spotify_id: String::new(),
             spotify_secret: String::new(),
+            plugin_download: String::new(),
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,
