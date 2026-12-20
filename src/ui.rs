@@ -2307,6 +2307,10 @@ fn section_player(
             app.config.rg = rg;
             app.mark_dirty();
         }
+        *changed |= ui
+            .checkbox(&mut settings.gapless, "Без паузы между треками")
+            .on_hover_text("следующий трек встаёт в очередь плеера заранее")
+            .changed();
         let busy = !app.gain_queue.is_empty();
         let label = if busy { "Остановить подсчёт" } else { "Посчитать громкость" };
         if ui

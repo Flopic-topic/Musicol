@@ -434,6 +434,45 @@ impl App {
     }
 
     /// Плавная смена трека за несколько секунд до конца, если она включена.
+    /// Заранее ставит следующий трек в очередь плеера, чтобы стык не был слышен.
+    fn preload_next_if_needed(&mut self) {
+        if !self.config.settings.gapless
+            || self.config.settings.crossfade_ms > 0
+            || self.config.repeat == RepeatMode::One
+            || !self.is_playing()
+        {
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else {
+            return;
+        };
+        if engine.has_pending() {
+            return;
+        }
+        let remaining = self.duration_ms.saturating_sub(self.position_ms);
+        if remaining == 0 || remaining > 4000 {
+            return;
+        }
+        let Some(next) = self.queue.peek_next(self.config.repeat) else {
+            return;
+        };
+        let Some(item) = self.queue.item_at(next).cloned() else {
+            return;
+        };
+        if self.track_index.get(&item.track_id).is_none() {
+            return;
+        }
+        let config = self.play_config();
+        if let Some(engine) = self.engine.as_mut() {
+            if engine.preload(&item, &config) {
+                log_line(&format!(
+                    "без паузы: заранее загружен «{}»",
+                    item.title
+                ));
+            }
+        }
+    }
+
     fn maybe_crossfade(&mut self) {
         let fade_ms = self.config.settings.crossfade_ms;
         if fade_ms == 0 || self.duration_ms == 0 || !self.is_playing() {
@@ -500,9 +539,27 @@ impl App {
                     log_line(&format!("звук: трек {track_id} не играет: {message}"));
                     failure = Some(message);
                 }
+                AudioEvent::Advanced { track_id } => {
+                    // Следующий трек уже звучит: переводим учёт, не перезапуская звук.
+                    self.queue.advance(self.config.repeat);
+                    self.playing = Some(track_id);
+                    if let Some(track) = self.track_index.get(&track_id) {
+                        self.duration_ms = track.duration_ms;
+                    }
+                    self.position_ms = 0;
+                    self.smooth_ms = 0.0;
+                    self.karaoke_line = None;
+                    self.playlist_pin = self.resolve_playlist_pin(track_id);
+                    if let Some(db) = self.db.as_ref() {
+                        db.mark_played(track_id);
+                    }
+                    log_line(&format!("без паузы: дальше трек {track_id}"));
+                    self.ensure_lyrics(track_id);
+                }
             }
         }
         if has_source {
+            self.preload_next_if_needed();
             self.position_ms = position.min(self.duration_ms.max(1));
             // Ползунок рисуем плавно: догоняем настоящую позицию, но при
             // перемотке (рывок больше секунды) прыгаем сразу.

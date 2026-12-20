@@ -329,6 +329,27 @@ impl Queue {
     }
 
     /// Следующий трек с учётом режима повтора.
+    /// Следующий трек по правилам очереди, без сдвига курсора.
+    pub fn peek_next(&self, repeat: RepeatMode) -> Option<usize> {
+        let current = self.cursor?;
+        if repeat == RepeatMode::One {
+            return Some(current);
+        }
+        let position = self.order_position(current).unwrap_or(0);
+        if position + 1 < self.order.len() {
+            return Some(self.order[position + 1]);
+        }
+        if repeat == RepeatMode::All && !self.order.is_empty() {
+            return Some(self.order[0]);
+        }
+        None
+    }
+
+    /// Элемент очереди по её собственному порядку.
+    pub fn item_at(&self, index: usize) -> Option<&QueueItem> {
+        self.items.get(index)
+    }
+
     pub fn advance(&mut self, repeat: RepeatMode) -> Option<usize> {
         let current = self.cursor?;
         if repeat == RepeatMode::One {
@@ -2891,6 +2912,28 @@ mod tests {
             normalize_title("Пыль [Remastered 2011]"),
             normalize_title("Пыль - Remastered")
         );
+    }
+
+    #[test]
+    fn peek_next_does_not_move_the_cursor() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2), item(3)], Some(0));
+        assert_eq!(queue.peek_next(RepeatMode::All), Some(1));
+        assert_eq!(
+            queue.current().map(|entry| entry.track_id),
+            Some(1),
+            "курсор не должен сдвигаться"
+        );
+        assert_eq!(queue.peek_next(RepeatMode::One), Some(0));
+        assert_eq!(queue.item_at(1).map(|entry| entry.track_id), Some(2));
+    }
+
+    #[test]
+    fn peek_next_wraps_only_with_repeat_all() {
+        let mut queue = Queue::default();
+        queue.fill(vec![item(1), item(2)], Some(1));
+        assert_eq!(queue.peek_next(RepeatMode::Off), None);
+        assert_eq!(queue.peek_next(RepeatMode::All), Some(0));
     }
 
     #[test]

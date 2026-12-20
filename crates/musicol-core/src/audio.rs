@@ -77,6 +77,8 @@ impl Default for PlaybackConfig {
 pub enum AudioEvent {
     Ended { track_id: i64 },
     Failed { track_id: i64, message: String },
+    /// Очередь перешла на заранее загруженный трек: играть заново не нужно.
+    Advanced { track_id: i64 },
 }
 
 /// Что известно о файле после попытки его открыть плеером.
@@ -547,6 +549,8 @@ pub struct Engine {
     frames: Arc<AtomicU64>,
     sender: Sender<AudioEvent>,
     receiver: Receiver<AudioEvent>,
+    /// Следующий трек, уже стоящий в очереди плеера: стык между треками исчезает.
+    pending: Option<(i64, Arc<AtomicU64>)>,
 }
 
 impl Engine {
@@ -563,6 +567,7 @@ impl Engine {
             "аудиовыход: частота {rate}, каналов {channels}, буфер {buffer_ms} мс"
         ));
         Some(Self {
+            pending: None,
             sink,
             player,
             overlay,
@@ -631,6 +636,7 @@ impl Engine {
 
     /// Запускает трек с указанной позиции. Возвращает `false`, если файл не открылся.
     pub fn play(&mut self, item: &QueueItem, start_ms: u64, config: &PlaybackConfig) -> bool {
+        self.pending = None;
         self.frames = Arc::new(AtomicU64::new(0));
         self.start_ms = start_ms;
         let source = TrackSource::open(
@@ -660,12 +666,41 @@ impl Engine {
 
     /// Мягко меняет трек: новый входит со своей огибающей, старый гаснет и
     /// останавливается. Оба звучат одновременно, поэтому стык не слышно.
+    /// Ставит следующий трек в очередь плеера заранее: он пойдёт сразу за текущим,
+    /// без щели между источниками. Позиция переключится по событию `Advanced`.
+    pub fn preload(&mut self, item: &QueueItem, config: &PlaybackConfig) -> bool {
+        if self.pending.is_some() || self.current == Some(item.track_id) {
+            return false;
+        }
+        let frames = Arc::new(AtomicU64::new(0));
+        let Some(source) = TrackSource::open(
+            item,
+            0,
+            config,
+            self.rate,
+            self.channels as usize,
+            frames.clone(),
+            self.sender.clone(),
+        ) else {
+            return false;
+        };
+        self.player.append(source);
+        self.pending = Some((item.track_id, frames));
+        true
+    }
+
+    /// Стоит ли уже следующий трек в очереди.
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn crossfade(
         &mut self,
         item: &QueueItem,
         config: &PlaybackConfig,
         fade_ms: u32,
     ) -> bool {
+        self.pending = None;
         let fade_ms = fade_ms.clamp(100, 15_000);
         let mut fade_config = config.clone();
         fade_config.fade_ms = fade_ms;
@@ -757,6 +792,7 @@ impl Engine {
     }
 
     pub fn stop(&mut self) {
+        self.pending = None;
         self.overlay.clear();
         self.player.clear();
         self.frames = Arc::new(AtomicU64::new(0));
@@ -773,7 +809,20 @@ impl Engine {
     pub fn poll(&mut self) -> Vec<AudioEvent> {
         let mut events = Vec::new();
         while let Ok(event) = self.receiver.try_recv() {
-            events.push(event);
+            match event {
+                AudioEvent::Ended { track_id } if self.current == Some(track_id) => {
+                    // Следующий трек уже звучит: переводим только учёт.
+                    if let Some((next_id, frames)) = self.pending.take() {
+                        self.current = Some(next_id);
+                        self.frames = frames;
+                        self.start_ms = 0;
+                        events.push(AudioEvent::Advanced { track_id: next_id });
+                        continue;
+                    }
+                    events.push(AudioEvent::Ended { track_id });
+                }
+                other => events.push(other),
+            }
         }
         events
     }

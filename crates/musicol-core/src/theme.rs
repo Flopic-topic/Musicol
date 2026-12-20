@@ -23,6 +23,8 @@ pub struct Settings {
     pub plugin_download: String,
     /// Язык интерфейса: `ru` или `en`.
     pub lang: String,
+    /// Ставить следующий трек в очередь заранее: без щели между треками.
+    pub gapless: bool,
     /// Язык интерфейса: `ru` или `en`.
     pub zoom: f32,
     pub sidebar_width: f32,
@@ -148,6 +150,7 @@ impl Default for Settings {
             spotify_secret: String::new(),
             plugin_download: String::new(),
             lang: "ru".to_string(),
+            gapless: true,
             zoom: 1.0,
             sidebar_width: 230.0,
             transport_height: 88.0,
