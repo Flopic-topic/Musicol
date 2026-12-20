@@ -116,6 +116,19 @@ impl App {
                 let result = (|| -> Result<String, String> {
                     let browser = crate::browser_login::preferred()
                         .ok_or_else(|| "не нашёл ни одного браузера".to_string())?;
+                    if !browser.chromium() {
+                        // Firefox не отдаёт адрес вкладки сторонним программам:
+                        // открываем вход и просим вставить адрес из строки браузера.
+                        crate::browser_login::open_with(
+                            &browser,
+                            crate::accounts::yandex_oauth_url(),
+                            "yandex",
+                        )?;
+                        return Err(format!(
+                            "в Firefox: войдите и скопируйте адрес из строки браузера в поле входа — токен достанем из него ({}минуты)",
+                            3
+                        ));
+                    }
                     let mut child = crate::browser_login::open_with_debug(
                         &browser,
                         crate::accounts::yandex_oauth_url(),

@@ -30,7 +30,7 @@ tray-icon = "0.27.0"
 raw-window-handle = "0.6"
 base64 = "0.23.1"
 musicol-core = { path = "crates/musicol-core" }
-musicol-fetch = { path = "crates/musicol-fetch" }
+musicol-fetch = { path = "crates/musicol-fetch", default-features = false }
 musicol-tokens = { path = "crates/musicol-tokens", optional = true }
 
 [features]

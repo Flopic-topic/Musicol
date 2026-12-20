@@ -77,6 +77,18 @@ pub fn validate(engine: &str, cookie: &str) -> Result<(), String> {
 /// поддерживает и «голое» значение, и строку вида `oauth_token=XYZ;`.
 pub fn extract_cookie(input: &str, name: &str) -> String {
     let text = input.trim();
+    // Вставленный адрес переадресации: `…#access_token=…&token_type=…`.
+    if let Some(position) = text.find("access_token=") {
+        let rest = &text[position + "access_token=".len()..];
+        let value = rest
+            .split(|symbol: char| symbol == '&' || symbol == '#' || symbol == ' ' || symbol == '\n')
+            .next()
+            .unwrap_or(rest)
+            .trim();
+        if !value.is_empty() {
+            return value.trim_matches('"').to_string();
+        }
+    }
     let marker = format!("{name}=");
     let value = match text.find(&marker) {
         Some(position) => {
@@ -171,6 +183,20 @@ mod tests {
         ));
         assert!(!looks_like_token("Просто текст со словами и пробелами"));
         assert!(!looks_like_token(""));
+    }
+
+    #[test]
+    fn pasted_url_gives_token() {
+        let url = "https://music.yandex.ru/#access_token=ABC123&token_type=bearer&expires_in=86400";
+        assert_eq!(extract_cookie(url, "OAuth-токен"), "ABC123");
+        let again = "https://music.yandex.ru/close?access_token=XYZ.7&state=ok";
+        assert_eq!(extract_cookie(again, "OAuth-токен"), "XYZ.7");
+    }
+
+    #[test]
+    fn pasted_cookie_still_works() {
+        assert_eq!(extract_cookie("oauth_token=2-123-456; other=1", "oauth_token"), "2-123-456");
+        assert_eq!(extract_cookie("  ABC  ", "OAuth-токен"), "ABC");
     }
 
     #[test]

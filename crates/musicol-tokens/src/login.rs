@@ -10,8 +10,15 @@ pub struct Browser {
 
 impl Browser {
     /// Умеет ли браузер режим приложения без адресной строки.
+    /// Brave и Opera — тот же Chromium, поэтому умеют.
     pub fn app_mode(&self) -> bool {
-        matches!(self.name, "Chrome" | "Edge")
+        matches!(self.name, "Chrome" | "Edge" | "Brave" | "Opera")
+    }
+
+    /// Chromium-браузер: у него есть отладочный порт, по которому видно адрес вкладки.
+    /// У Firefox такого нет — токен оттуда забирается cookie или вставкой адреса.
+    pub fn chromium(&self) -> bool {
+        !self.name.eq_ignore_ascii_case("Firefox")
     }
 
     /// Свой профиль Musicol: вход не смешивается с личным.

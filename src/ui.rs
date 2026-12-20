@@ -1612,6 +1612,10 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Верхние разделы настроек; у «Оформления» и «Системы» есть подстраницы.
+/// Процессы, которые должны идти через VPN: сам плеер, загрузчик и конвертер.
+/// Список копируется кнопкой в аккаунтах и лежит в `docs/VPN.md`.
+const VPN_PROCESSES: &str = "Musicol.exe\nyt-dlp.exe\nffmpeg.exe\nffprobe.exe\ndownloader.exe";
+
 const SETTINGS_TABS: [&str; 4] = ["Оформление", "Плеер", "Источники", "Система"];
 
 /// Подписи подстраниц; у разделов без подстраниц — одна запись.
@@ -2806,6 +2810,26 @@ fn section_system(
                         .color(palette.muted),
                 );
             });
+            ui.add_space(px(4.0));
+            // VPN «по программам»: без этих процессов музыка и загрузка идут мимо туннеля.
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(
+                    egui::RichText::new(
+                        "VPN по программам: добавьте Musicol.exe, yt-dlp.exe, ffmpeg.exe, ffprobe.exe, downloader.exe",
+                    )
+                    .size(px(11.0))
+                    .color(palette.muted),
+                );
+                if ui
+                    .button("Скопировать список")
+                    .on_hover_text("вставить в список программ VPN")
+                    .clicked()
+                {
+                    ui.ctx().copy_text(VPN_PROCESSES.to_string());
+                    app.status = "список процессов для VPN скопирован".to_string();
+                }
+            });
             ui.add_space(px(6.0));
             for (engine, title) in [("yandex", "Яндекс.Музыка"), ("soundcloud", "SoundCloud")] {
                 let engine_hint = if engine == "soundcloud" {
@@ -2856,7 +2880,7 @@ fn section_system(
                     if ui
                         .add(
                             egui::TextEdit::singleline(&mut field)
-                                .hint_text("вставьте токен или cookie")
+                                .hint_text("токен, cookie или адрес из браузера")
                                 .password(true)
                                 .desired_width(px(220.0)),
                         )

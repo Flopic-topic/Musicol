@@ -10,6 +10,17 @@ pub struct Browser {
     pub path: PathBuf,
 }
 
+impl Browser {
+    /// В этой сборке браузер не запускается, поэтому режимы не важны.
+    pub fn app_mode(&self) -> bool {
+        true
+    }
+
+    pub fn chromium(&self) -> bool {
+        true
+    }
+}
+
 pub fn preferred() -> Option<Browser> {
     None
 }

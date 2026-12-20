@@ -39,7 +39,7 @@ cargo build --release --no-default-features   # без встроенного з
 
 `docs\PRODUCT.md` — что и зачем; `docs\ARCHITECTURE.md` — устройство;
 `docs\PITFALLS.md` — разобранные баги и запреты; `docs\CORE.md` — как шёл перенос
-на пакеты; `docs\TESTING.md` — тесты; `docs\ROLLBACK.md` — откат;
+на пакеты; `docs\TESTING.md` — тесты; `docs\ROLLBACK.md` — откат; `docs\VPN.md` — какие процессы добавить в VPN;
 `docs\AGENT_LESSONS.md` — ошибки процесса.
 
 Лицензия — MIT (`LICENSE`).

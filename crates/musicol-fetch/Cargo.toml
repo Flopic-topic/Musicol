@@ -16,5 +16,5 @@ sha2 = "0.10"
 base64 = "0.23.1"
 
 [features]
-default = []
+default = ["builtin-downloads"]
 builtin-downloads = ["musicol-core/builtin-downloads"]
