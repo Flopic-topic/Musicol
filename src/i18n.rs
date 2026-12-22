@@ -567,6 +567,15 @@ const EN_BY_RU: &[(&str, &str)] = &[
     ("открываю «{}»", "opening “{}”"),
     ("не удалось открыть «{}»", "could not open “{}”"),
     ("продолжаю похожими: {}", "continuing with similar: {}"),
+    ("открыл {}: войдите и вставьте токен ниже", "opened {}: sign in and paste the token below"),
+    ("{}: токен сохранён", "{}: token saved"),
+    ("{}: токен прочитан из {}", "{}: token read from {}"),
+    ("{}: вход забыт", "{}: signed out"),
+    ("id: {} · протокол {} · {}", "id: {} · protocol {} · {}"),
+    ("эквалайзер «{}» сохранён на трек", "equalizer “{}” saved to track"),
+    ("ошибка записи: {}", "write error: {}"),
+    ("Поиск {}", "Search {}"),
+    ("{} · синхронизированный", "{} · synced"),
 ];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);

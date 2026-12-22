@@ -3093,7 +3093,7 @@ fn section_system(
                             ) {
                                 Ok(name) => {
                                     app.status =
-                                        format!("открыл {name}: войдите и вставьте токен ниже")
+                                        crate::i18n::fill("открыл {}: войдите и вставьте токен ниже", &[&name])
                                 }
                                 Err(error) => app.status = error,
                             }
@@ -3129,7 +3129,7 @@ fn section_system(
                             crate::accounts::session_cookie_name(engine),
                         );
                         match crate::cookies::save_token(engine, &value) {
-                            Ok(()) => app.status = format!("{title}: токен сохранён"),
+                            Ok(()) => app.status = crate::i18n::fill("{}: токен сохранён", &[&title]),
                             Err(error) => app.status = error,
                         }
                         app.mark_dirty();
@@ -3145,7 +3145,7 @@ fn section_system(
                         ) {
                             Ok(value) => match crate::cookies::save_token(engine, &value) {
                                 Ok(()) => {
-                                    app.status = format!("{title}: токен прочитан из {browser}");
+                                    app.status = crate::i18n::fill("{}: токен прочитан из {}", &[&title, &browser]);
                                     app.close_login_window();
                                 }
                                 Err(error) => app.status = error,
@@ -3155,7 +3155,7 @@ fn section_system(
                     }
                     if saved && ui.button(crate::i18n::say("Забыть")).clicked() {
                         crate::cookies::forget_token(engine);
-                        app.status = format!("{title}: вход забыт");
+                        app.status = crate::i18n::fill("{}: вход забыт", &[&title]);
                     }
                 });
             }
@@ -3976,7 +3976,7 @@ fn section_plugins(
             };
             caption(
                 ui,
-                &format!("id: {} · протокол {} · {}", id, plugin.manifest.api, capabilities),
+                &crate::i18n::fill("id: {} · протокол {} · {}", &[&id, &plugin.manifest.api, &capabilities]),
                 palette,
             );
             ui.horizontal(|ui| {
@@ -4187,7 +4187,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     }
     if let Some((track_id, name)) = pin_track {
         app.pin_eq_to_track(track_id, &name);
-        app.status = format!("эквалайзер «{name}» сохранён на трек");
+        app.status = crate::i18n::fill("эквалайзер «{}» сохранён на трек", &[&name]);
     }
     app.show_eq = open;
 }
@@ -4416,7 +4416,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 if let Some(preset) = app.meta_error.clone() {
                     // Саму ошибку подробно пишем в actions.log, тут — коротко.
                     ui.label(
-                        egui::RichText::new(format!("ошибка записи: {preset}"))
+                        egui::RichText::new(crate::i18n::fill("ошибка записи: {}", &[&preset]))
                             .size(px(10.5))
                             .color(palette.muted),
                     );
@@ -4435,7 +4435,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .track_index
                             .get(&search.track_id)
                             .map(|track| track.title.clone())
-                            .unwrap_or_else(|| format!("Поиск {}", index + 1));
+                            .unwrap_or_else(|| crate::i18n::fill("Поиск {}", &[&(index + 1)]));
                         let busy = !(search.tracks_done && search.covers_done && search.lyrics_done);
                         let label = if many {
                             format!("{} · {}", index + 1, if busy { "ищу" } else { "готово" })
@@ -4618,7 +4618,7 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             ui.group(|ui| {
                                 ui.vertical(|ui| {
                                     let label = if candidate.synced {
-                                        format!("{} · синхронизированный", candidate.source)
+                                        crate::i18n::fill("{} · синхронизированный", &[&candidate.source])
                                     } else {
                                         candidate.source.to_string()
                                     };
