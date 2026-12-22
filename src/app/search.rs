@@ -17,7 +17,7 @@ impl App {
         match crate::browser_login::open_with_debug(&browser, url, engine) {
             Ok(child) => {
                 self.login_child = Some(child);
-                self.status = format!("{}: войдите в окне браузера", browser.name);
+                self.status = crate::i18n::fill("{}: войдите в окне браузера", &[&browser.name]);
                 self.watch_login(engine);
             }
             Err(error) => self.status = error,
@@ -556,7 +556,7 @@ impl App {
             year: Some(candidate.year.clone()).filter(|value| value.len() == 4),
             ..Default::default()
         };
-        self.status = format!("пишу теги из {}", candidate.source);
+        self.status = crate::i18n::fill("пишу теги из {}", &[&candidate.source]);
         log_line(&format!(
             "теги трека {id}: пишу «{}» — «{}»",
             candidate.artist, candidate.title
@@ -636,7 +636,7 @@ impl App {
         if let Some(track) = self.tracks.iter_mut().find(|track| track.id == id) {
             track.lyrics = self.track_index.get(&id).and_then(|track| track.lyrics.clone());
         }
-        self.status = format!("текст сохранён ({})", candidate.source);
+        self.status = crate::i18n::fill("текст сохранён ({})", &[&candidate.source]);
         self.show_search = false;
     }
 
@@ -674,7 +674,7 @@ impl App {
         self.repairing = true;
         self.repair_done = 0;
         self.repair_total = needs.len();
-        self.status = format!("дооформляю треки: 0 из {}", needs.len());
+        self.status = crate::i18n::fill("дооформляю треки: 0 из {}", &[&needs.len()]);
         log_line(&format!("дооформление: треков {}", needs.len()));
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.repair_cancel = Some(cancel.clone());
@@ -868,13 +868,13 @@ impl App {
             self.download_queue.push_back(target);
             added += 1;
         }
-        self.playlist_status = format!("в очередь добавлено треков: {added}");
+        self.playlist_status = crate::i18n::fill("в очередь добавлено треков: {}", &[&added]);
         if self.downloading {
             self.download_status =
-                format!("в очереди ещё {} треков", self.download_queue.len());
+                crate::i18n::fill("в очереди ещё {} треков", &[&self.download_queue.len()]);
             return;
         }
-        self.download_status = format!("в очереди треков: {}", self.download_queue.len());
+        self.download_status = crate::i18n::fill("в очереди треков: {}", &[&self.download_queue.len()]);
         self.next_queued_download();
     }
 
@@ -907,7 +907,7 @@ impl App {
         let sender = self.net_sender.clone();
         // Расширение, если оно выбрано, качает вместо встроенного загрузчика.
         if let Some(plugin) = self.download_plugin() {
-            self.download_status = format!("скачиваю через {}…", plugin.manifest.name);
+            self.download_status = crate::i18n::fill("скачиваю через {}…", &[&plugin.manifest.name]);
             std::thread::Builder::new()
                 .name("musicol-plugin-download".into())
                 .spawn(move || {
@@ -956,7 +956,7 @@ impl App {
             .iter()
             .any(|queued| queued.eq_ignore_ascii_case(&target));
         if same_current || in_queue {
-            self.download_status = format!("уже в очереди: {target}");
+            self.download_status = crate::i18n::fill("уже в очереди: {}", &[&target]);
             return;
         }
         self.download_queue.push_back(target.clone());
@@ -1226,7 +1226,7 @@ impl App {
                     }
                     Err(error) => {
                         log_line(&format!("теги трека {id}: {error}"));
-                        self.status = format!("теги не записались: {error}");
+                        self.status = crate::i18n::fill("теги не записались: {}", &[&error]);
                         self.action_log(&format!("теги | трек {id} | результат: ошибка {error}"));
                     }
                 },
@@ -1261,7 +1261,7 @@ impl App {
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
                         self.close_login_window();
-                        self.status = format!("{engine}: токен получен из {browser}");
+                        self.status = crate::i18n::fill("{}: токен получен из {}", &[&engine, &browser]);
                         log_line(&format!("вход: {engine} подключён через {browser}"));
                         if engine == "listenbrainz" {
                             // Токен уже в защищённом хранилище: чистим открытый в настройках.
@@ -1269,7 +1269,7 @@ impl App {
                             self.config.settings.listenbrainz_enabled = true;
                             self.mark_dirty();
                             self.status =
-                                format!("ListenBrainz: скробблинг включён ({browser})");
+                                crate::i18n::fill("ListenBrainz: скробблинг включён ({})", &[&browser]);
                         }
                     }
                     Err(error) => {
@@ -1289,7 +1289,7 @@ impl App {
                     self.repairing = false;
                     self.repair_cancel = None;
                     self.repair_done = done;
-                    self.status = format!("дооформление закончено: {done} треков");
+                    self.status = crate::i18n::fill("дооформление закончено: {} треков", &[&done]);
                     self.scan_library();
                     log_line(&format!("дооформление: закончено, треков {done}"));
                 }
@@ -1321,7 +1321,7 @@ impl App {
                     self.download_status = if self.download_options.is_empty() {
                         crate::i18n::say("ничего не нашлось").to_string()
                     } else {
-                        format!("нашлось вариантов: {}", self.download_options.len())
+                        crate::i18n::fill("нашлось вариантов: {}", &[&self.download_options.len()])
                     };
                 }
                 NetEvent::Downloaded(result) => match result {
@@ -1350,7 +1350,7 @@ impl App {
                             .file_name()
                             .map(|value| value.to_string_lossy().to_string())
                             .unwrap_or_else(|| path.display().to_string());
-                        self.download_status = format!("готово: {name}");
+                        self.download_status = crate::i18n::fill("готово: {}", &[&name]);
                         self.download_target.clear();
                         if let Some(target) = self.download_current.take() {
                             self.download_log.push((target, true));
@@ -1393,7 +1393,7 @@ impl App {
                             // Частая причина: VPN включён только для Musicol, а качает yt-dlp.
                             format!("не вышло: {error} — если включён режим VPN «для отдельных программ», добавьте туда yt-dlp.exe из папки %LOCALAPPDATA%/Musicol")
                         } else {
-                            format!("не вышло: {error}")
+                            crate::i18n::fill("не вышло: {}", &[&error])
                         };
                         if self.download_queue.is_empty() {
                             self.downloading = false;
@@ -1409,7 +1409,7 @@ impl App {
                     self.playlist_status = if self.playlist_options.is_empty() {
                         crate::i18n::say("в плейлисте ничего не нашлось").to_string()
                     } else {
-                        format!("треков в плейлисте: {}", self.playlist_options.len())
+                        crate::i18n::fill("треков в плейлисте: {}", &[&self.playlist_options.len()])
                     };
                 }
                 NetEvent::CoverApplied(id, result) => {
@@ -1427,7 +1427,7 @@ impl App {
                             self.status = crate::i18n::say("обложка поставлена").to_string();
                         }
                         Err(error) => {
-                            self.status = format!("обложка не поставлена: {error}");
+                            self.status = crate::i18n::fill("обложка не поставлена: {}", &[&error]);
                         }
                     }
                 }

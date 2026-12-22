@@ -545,6 +545,24 @@ const EN_BY_RU: &[(&str, &str)] = &[
     ("Перенесённый плейлист", "Transferred playlist"),
     ("треков", "tracks"),
     ("перенос: скачано {}, пропущено {}", "transfer: {} downloaded, {} skipped"),
+    ("{}: войдите в окне браузера", "{}: sign in in the browser window"),
+    ("пишу теги из {}", "writing tags from {}"),
+    ("текст сохранён ({})", "lyrics saved ({})"),
+    ("дооформляю треки: 0 из {}", "filling tags: 0 of {}"),
+    ("в очередь добавлено треков: {}", "tracks queued: {}"),
+    ("в очереди ещё {} треков", "{} more tracks in queue"),
+    ("в очереди треков: {}", "tracks in queue: {}"),
+    ("скачиваю через {}…", "downloading via {}…"),
+    ("уже в очереди: {}", "already queued: {}"),
+    ("теги не записались: {}", "tags not written: {}"),
+    ("{}: токен получен из {}", "{}: token received from {}"),
+    ("ListenBrainz: скробблинг включён ({})", "ListenBrainz: scrobbling enabled ({})"),
+    ("дооформление закончено: {} треков", "tag filling finished: {} tracks"),
+    ("нашлось вариантов: {}", "options found: {}"),
+    ("готово: {}", "done: {}"),
+    ("не вышло: {}", "failed: {}"),
+    ("треков в плейлисте: {}", "tracks in playlist: {}"),
+    ("обложка не поставлена: {}", "cover not applied: {}"),
 ];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
@@ -782,7 +800,7 @@ mod tests {
     /// Считаются только литералы вне `say(...)`: обёрнутые уже переводятся.
     #[test]
     fn unwrapped_cyrillic_only_decreases() {
-        const BUDGET: usize = 247;
+        const BUDGET: usize = 232;
         let files = [
             include_str!("ui.rs"),
             include_str!("app/playback.rs"),
@@ -800,7 +818,8 @@ mod tests {
                 let mut offset = 0;
                 while let Some(found) = line[offset..].find('"') {
                     let start = offset + found;
-                    let wrapped = line[..start].ends_with("say(");
+                    let before = &line[..start];
+                    let wrapped = before.ends_with("say(") || before.ends_with("fill(");
                     let rest = &line[start + 1..];
                     let Some(close) = rest.find('"') else { break };
                     let literal = &rest[..close];
