@@ -26,7 +26,7 @@ impl App {
             .retain(|existing| existing.name != preset.name);
         self.config.settings.stored_presets.push(preset);
         self.mark_dirty();
-        self.status = format!("пресет «{name}» сохранён");
+        self.status = crate::i18n::fill("пресет «{}» сохранён", &[&name]);
     }
 
     /// Название пресета эквалайзера, сохранённого на трек, если он есть.
@@ -312,7 +312,7 @@ impl App {
             self.ensure_lyrics(item.track_id);
             self.duration_ms = item.duration_ms;
             self.position_ms = start_ms;
-            self.status = format!("открываю «{}»", item.title);
+            self.status = crate::i18n::fill("открываю «{}»", &[&item.title]);
             if let Some(db) = self.db.as_ref() {
                 db.mark_played(item.track_id);
             }
@@ -332,7 +332,7 @@ impl App {
             self.start_current(0);
         } else {
             log_line(&format!("звук: «{}» не открылся", item.title));
-            self.status = format!("не удалось открыть «{}»", item.title);
+            self.status = crate::i18n::fill("не удалось открыть «{}»", &[&item.title]);
             self.next_track();
         }
     }
@@ -396,7 +396,7 @@ impl App {
         }
         let added = items.len();
         self.queue.append(items);
-        self.status = format!("продолжаю похожими: {added}");
+        self.status = crate::i18n::fill("продолжаю похожими: {}", &[&added]);
         log_line(&format!("очередь: добавлено похожих {added}"));
         true
     }

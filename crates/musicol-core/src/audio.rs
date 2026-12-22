@@ -1176,7 +1176,12 @@ pub(crate) mod tests {
     }
 
     fn tone(name: &str, seconds: f32) -> PathBuf {
-        let path = crate::model::temp_sub(&format!("tests/audio/{name}"));
+        use std::sync::atomic::{AtomicU32, Ordering};
+        // Параллельные тесты не должны делить один файл: иначе один удаляет его,
+        // пока другой читает, и тест падает случайно.
+        static SERIAL: AtomicU32 = AtomicU32::new(0);
+        let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
+        let path = crate::model::temp_sub(&format!("tests/audio/{serial}-{name}"));
         let _ = std::fs::remove_file(&path);
         write_sine_wav(&path, seconds, 44_100).expect("wav пишется");
         path

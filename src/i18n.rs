@@ -563,6 +563,10 @@ const EN_BY_RU: &[(&str, &str)] = &[
     ("не вышло: {}", "failed: {}"),
     ("треков в плейлисте: {}", "tracks in playlist: {}"),
     ("обложка не поставлена: {}", "cover not applied: {}"),
+    ("пресет «{}» сохранён", "preset “{}” saved"),
+    ("открываю «{}»", "opening “{}”"),
+    ("не удалось открыть «{}»", "could not open “{}”"),
+    ("продолжаю похожими: {}", "continuing with similar: {}"),
 ];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
