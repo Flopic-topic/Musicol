@@ -141,6 +141,86 @@ fn window_shortcuts(app: &mut App, ctx: &egui::Context) {
 }
 
 /// Окно «Перенести плейлист»: ссылка или список, отметки, очередь скачивания.
+/// Экран «О программе»: версия, автор, лицензия, данные и ссылка на репозиторий.
+fn about_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let mut open = app.about_open;
+    egui::Window::new(crate::i18n::say("О программе"))
+        .open(&mut open)
+        .resizable(false)
+        .collapsible(false)
+        .default_width(px(420.0))
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Musicol")
+                        .size(px(22.0))
+                        .strong()
+                        .color(palette.accent),
+                );
+                ui.label(
+                    egui::RichText::new(crate::app::VERSION)
+                        .size(px(12.0))
+                        .color(palette.muted),
+                );
+            });
+            ui.label(
+                egui::RichText::new(crate::i18n::say(
+                    "локальный плеер для Windows: своя библиотека, тексты, пополнение",
+                ))
+                .size(px(11.5))
+                .color(palette.muted),
+            );
+            ui.add_space(px(8.0));
+            ui.separator();
+            ui.add_space(px(6.0));
+            let tracks = app.tracks.len();
+            let playlists = app.playlists_snapshot().len();
+            let rows = [
+                (crate::i18n::say("Автор"), crate::app::AUTHOR.to_string()),
+                (crate::i18n::say("Лицензия"), "MIT".to_string()),
+                (
+                    crate::i18n::say("Треков в библиотеке"),
+                    format!("{tracks}"),
+                ),
+                (crate::i18n::say("Плейлистов"), format!("{playlists}")),
+                (
+                    crate::i18n::say("Данные"),
+                    crate::app::data_dir().display().to_string(),
+                ),
+            ];
+            for (label, value) in rows {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        [px(150.0), px(18.0)],
+                        egui::Label::new(
+                            egui::RichText::new(label).size(px(11.5)).color(palette.muted),
+                        ),
+                    );
+                    ui.label(egui::RichText::new(value).size(px(11.5)));
+                });
+            }
+            ui.add_space(px(10.0));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::i18n::say("Открыть папку данных"))
+                    .clicked()
+                {
+                    let dir = crate::app::data_dir();
+                    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                }
+                if ui
+                    .button(crate::i18n::say("Скопировать версию"))
+                    .on_hover_text(crate::i18n::say("пригодится, когда сообщаешь об ошибке"))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(format!("Musicol {}", crate::app::VERSION));
+                    app.status = crate::i18n::say("версия скопирована").to_string();
+                }
+            });
+        });
+    app.about_open = open;
+}
+
 fn transfer_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = app.transfer_open;
     egui::Window::new(crate::i18n::say("Перенести плейлист"))
@@ -768,6 +848,9 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
 fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if app.transfer_open {
         transfer_window(app, ui, palette);
+    }
+    if app.about_open {
+        about_window(app, ui, palette);
     }
     if app.karaoke {
         karaoke_view(app, ui, palette);
@@ -3296,6 +3379,12 @@ fn section_system(
                     app.config.backup_daily = daily;
                     app.mark_dirty();
                 }
+                if ui
+                    .button(crate::i18n::say("О программе"))
+                    .clicked()
+                {
+                    app.about_open = true;
+                }
                 if ui.button(crate::i18n::say("Открыть папку копий")).clicked() {
                     let dir = crate::paths::backup_dir();
                     let _ = std::process::Command::new("explorer").arg(dir).spawn();
@@ -4438,7 +4527,14 @@ fn search_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .unwrap_or_else(|| crate::i18n::fill("Поиск {}", &[&(index + 1)]));
                         let busy = !(search.tracks_done && search.covers_done && search.lyrics_done);
                         let label = if many {
-                            format!("{} · {}", index + 1, if busy { "ищу" } else { "готово" })
+                            {
+                    let state = if busy {
+                        crate::i18n::say("ищу")
+                    } else {
+                        crate::i18n::say("готово")
+                    };
+                    crate::i18n::fill("{} · {}", &[&(index + 1), &state])
+                }
                         } else {
                             ellipsize(&title, px(140.0), 11.0)
                         };

@@ -923,6 +923,8 @@ pub struct App {
     /// Когда начался текущий трек — время прослушивания для скробблера.
     scrobble_started_at: i64,
     /// Окно «Перенести плейлист»: ссылка или список, найденные треки, отметки.
+    /// Открыт экран «О программе».
+    pub about_open: bool,
     pub transfer_open: bool,
     pub transfer_input: String,
     pub transfer_items: Vec<TransferItem>,
@@ -1127,6 +1129,7 @@ impl App {
             similar: Vec::new(),
             scrobble_sent: None,
             scrobble_started_at: 0,
+            about_open: false,
             transfer_open: false,
             transfer_input: String::new(),
             transfer_items: Vec::new(),
