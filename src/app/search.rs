@@ -107,6 +107,102 @@ impl App {
     }
 
     /// Вход в Яндекс.Музыку: открывает OAuth-ссылку и забирает токен из адреса.
+    /// Открывает окно переноса чужого плейлиста.
+    pub fn open_transfer(&mut self) {
+        self.transfer_open = true;
+        if self.transfer_items.is_empty() {
+            self.transfer_status = crate::i18n::say(
+                "вставьте ссылку на плейлист или список «исполнитель — название»",
+            )
+            .to_string();
+        }
+    }
+
+    /// Разбирает то, что вставили: ссылку на плейлист или список текстом.
+    pub fn transfer_parse(&mut self) {
+        let input = self.transfer_input.trim().to_string();
+        if input.is_empty() {
+            self.transfer_status =
+                crate::i18n::say("вставьте ссылку или список треков").to_string();
+            return;
+        }
+        let source = crate::transfer::detect(&input);
+        if source.reads_by_link() && crate::transfer::looks_like_playlist(&input) {
+            self.transfer_status =
+                format!("{}: {}", source.name(), crate::i18n::say("читаю плейлист…"));
+            let sender = self.net_sender.clone();
+            let link = input.clone();
+            std::thread::Builder::new()
+                .name("musicol-transfer".into())
+                .spawn(move || {
+                    crate::paths::mark_background_thread();
+                    let options = crate::net::playlist_options(&link);
+                    let _ = sender.send(NetEvent::Transfer(options));
+                })
+                .ok();
+            return;
+        }
+        // Остальное — список текстом: ищем каждый трек по названию.
+        let tracks = crate::transfer::parse_track_list(&input);
+        if tracks.is_empty() {
+            self.transfer_status = crate::i18n::say(
+                "не нашлось строк вида «исполнитель — название»",
+            )
+            .to_string();
+            return;
+        }
+        self.transfer_items = tracks
+            .into_iter()
+            .map(|(artist, title)| {
+                let in_library = self.track_index.values().any(|track| {
+                    track.title.eq_ignore_ascii_case(&title)
+                        && track.artist.eq_ignore_ascii_case(&artist)
+                });
+                crate::app::TransferItem {
+                    label: format!("{artist} — {title}"),
+                    target: format!("{artist} - {title}"),
+                    selected: !in_library,
+                    in_library,
+                }
+            })
+            .collect();
+        self.transfer_status = format!(
+            "{}: {}",
+            crate::i18n::say("треков в списке"),
+            self.transfer_items.len()
+        );
+    }
+
+    /// Ставит отмеченные треки в очередь скачивания.
+    pub fn transfer_enqueue(&mut self) {
+        let picked: Vec<String> = self
+            .transfer_items
+            .iter()
+            .filter(|item| item.selected && !item.in_library)
+            .map(|item| item.target.clone())
+            .collect();
+        if picked.is_empty() {
+            self.transfer_status =
+                crate::i18n::say("отметьте треки, которые нужны").to_string();
+            return;
+        }
+        let count = picked.len();
+        for target in picked {
+            if !self.download_queue.iter().any(|queued| queued == &target) {
+                self.download_queue.push_back(target);
+            }
+        }
+        self.transfer_status = format!(
+            "{}: {}",
+            crate::i18n::say("поставлено в очередь скачивания"),
+            count
+        );
+        log_line(&format!("перенос плейлиста: в очередь {count} треков"));
+        if !self.downloading {
+            self.next_queued_download();
+        }
+    }
+
     /// Подхватывает токен ListenBrainz из открытой страницы настроек.
     pub fn connect_listenbrainz(&mut self) {
         let Some(browser) = crate::browser_login::preferred() else {
@@ -1076,6 +1172,34 @@ impl App {
                         self.action_log(&format!("теги | трек {id} | результат: ошибка {error}"));
                     }
                 },
+                NetEvent::Transfer(options) => {
+                    self.transfer_items = options
+                        .into_iter()
+                        .map(|option| {
+                            let label = format!("{} — {}", option.uploader, option.title);
+                            let target = if option.platform == crate::net::Platform::Yandex {
+                                format!("{} - {}", option.uploader, option.title)
+                            } else {
+                                option.url.clone()
+                            };
+                            let in_library = self.track_index.values().any(|track| {
+                                track.title.eq_ignore_ascii_case(&option.title)
+                                    && track.artist.eq_ignore_ascii_case(&option.uploader)
+                            });
+                            crate::app::TransferItem {
+                                label,
+                                target,
+                                selected: !in_library,
+                                in_library,
+                            }
+                        })
+                        .collect();
+                    self.transfer_status = format!(
+                        "{}: треков {}",
+                        crate::i18n::say("нашлось"),
+                        self.transfer_items.len()
+                    );
+                }
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
                         self.close_login_window();

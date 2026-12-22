@@ -174,6 +174,17 @@ pub fn smart_tracks(tracks: &[Track], rule: SmartList) -> Vec<Track> {
     list
 }
 
+/// Трек из чужого плейлиста: что искать и куда скачивать.
+#[derive(Clone, Debug)]
+pub struct TransferItem {
+    pub label: String,
+    /// Ссылка на ролик или поисковый запрос «исполнитель — название».
+    pub target: String,
+    pub selected: bool,
+    /// Уже есть в библиотеке — такие не качаем.
+    pub in_library: bool,
+}
+
 /// Куда смотрит правая часть окна.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
@@ -748,6 +759,8 @@ pub struct SearchResults {
 /// Ответы фоновых сетевых задач.
 enum NetEvent {
     Covers(i64, Vec<CoverCandidate>),
+    /// Разобранный чужой плейлист — для окна переноса.
+    Transfer(Vec<crate::net::DownloadOption>),
     Lyrics(i64, Vec<LyricsCandidate>),
     /// Текст, найденный в фоне при старте трека.
     AutoLyrics(i64, Option<LyricsCandidate>),
@@ -909,6 +922,13 @@ pub struct App {
     scrobble_sent: Option<i64>,
     /// Когда начался текущий трек — время прослушивания для скробблера.
     scrobble_started_at: i64,
+    /// Окно «Перенести плейлист»: ссылка или список, найденные треки, отметки.
+    pub transfer_open: bool,
+    pub transfer_input: String,
+    pub transfer_items: Vec<TransferItem>,
+    pub transfer_status: String,
+    pub transfer_name: String,
+    pub transfer_make_playlist: bool,
     /// Какая копия базы выбрана для восстановления (нужно подтверждение).
     pub restore_armed: Option<PathBuf>,
     /// Очередь подсчёта ReplayGain: что осталось измерить и сколько уже готово.
@@ -1104,6 +1124,12 @@ impl App {
             similar: Vec::new(),
             scrobble_sent: None,
             scrobble_started_at: 0,
+            transfer_open: false,
+            transfer_input: String::new(),
+            transfer_items: Vec::new(),
+            transfer_status: String::new(),
+            transfer_name: String::new(),
+            transfer_make_playlist: true,
             restore_armed: None,
             gain_queue: Vec::new(),
             gain_total: 0,

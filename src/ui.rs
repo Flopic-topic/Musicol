@@ -140,6 +140,79 @@ fn window_shortcuts(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// Окно «Перенести плейлист»: ссылка или список, отметки, очередь скачивания.
+fn transfer_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    let mut open = app.transfer_open;
+    egui::Window::new(crate::i18n::say("Перенести плейлист"))
+        .open(&mut open)
+        .resizable(true)
+        .default_width(px(560.0))
+        .show(ui.ctx(), |ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::say(
+                    "ссылка на плейлист SoundCloud, YouTube, Яндекс.Музыки или список «исполнитель — название»",
+                ))
+                .size(px(11.0))
+                .color(palette.muted),
+            );
+            ui.add(
+                egui::TextEdit::multiline(&mut app.transfer_input)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(crate::i18n::say("https://… или список построчно")),
+            );
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::say("Разобрать")).clicked() {
+                    app.transfer_parse();
+                }
+                if ui.button(crate::i18n::say("Отметить все")).clicked() {
+                    for item in &mut app.transfer_items {
+                        item.selected = !item.in_library;
+                    }
+                }
+                if ui.button(crate::i18n::say("Снять все")).clicked() {
+                    for item in &mut app.transfer_items {
+                        item.selected = false;
+                    }
+                }
+                if ui
+                    .button(crate::i18n::say("Скачать выбранные"))
+                    .clicked()
+                {
+                    app.transfer_enqueue();
+                }
+            });
+            if !app.transfer_status.is_empty() {
+                ui.label(
+                    egui::RichText::new(app.transfer_status.clone())
+                        .size(px(11.0))
+                        .color(palette.muted),
+                );
+            }
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .max_height(px(260.0))
+                .show(ui, |ui| {
+                    for item in app.transfer_items.iter_mut() {
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(
+                                !item.in_library,
+                                egui::Checkbox::new(&mut item.selected, item.label.as_str()),
+                            );
+                            if item.in_library {
+                                ui.label(
+                                    egui::RichText::new(crate::i18n::say("уже в библиотеке"))
+                                        .size(px(11.0))
+                                        .color(palette.accent),
+                                );
+                            }
+                        });
+                    }
+                });
+        });
+    app.transfer_open = open;
+}
+
 pub fn draw(app: &mut App, ui: &mut Ui) {
     window_shortcuts(app, ui.ctx());
     let palette = theme::palette();
@@ -682,6 +755,9 @@ fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Pale
 }
 
 fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if app.transfer_open {
+        transfer_window(app, ui, palette);
+    }
     if app.karaoke {
         karaoke_view(app, ui, palette);
         return;
@@ -1490,6 +1566,15 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             .clicked()
         {
             app.open_cue_file();
+        }
+        if ui
+            .button(crate::i18n::say("Перенести плейлист"))
+            .on_hover_text(crate::i18n::say(
+                "чужой плейлист по ссылке или списком: скачаем и заведём свой",
+            ))
+            .clicked()
+        {
+            app.open_transfer();
         }
     });
     ui.add_space(px(6.0));

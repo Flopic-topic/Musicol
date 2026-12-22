@@ -6,7 +6,7 @@ pub use musicol_core::{
     art, audio, browser_login, columns, cookies, cue, db, decor, eq, gain, library, logo, lyrics, m3u, model,
     names, paths, plugins, svgpath, sync, tags, theme,
 };
-pub use musicol_fetch::{accounts, listenbrainz, net};
+pub use musicol_fetch::{accounts, listenbrainz, net, transfer};
 
 mod app;
 mod i18n;
