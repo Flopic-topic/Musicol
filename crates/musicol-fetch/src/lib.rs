@@ -7,3 +7,4 @@
 pub mod accounts;
 pub mod listenbrainz;
 pub mod net;
+pub mod transfer;
