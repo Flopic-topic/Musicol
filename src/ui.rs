@@ -182,6 +182,17 @@ fn transfer_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     app.transfer_enqueue();
                 }
             });
+            ui.horizontal(|ui| {
+                ui.checkbox(
+                    &mut app.transfer_make_playlist,
+                    crate::i18n::say("создать плейлист с этим набором"),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut app.transfer_name)
+                        .hint_text(crate::i18n::say("название плейлиста"))
+                        .desired_width(px(220.0)),
+                );
+            });
             if !app.transfer_status.is_empty() {
                 ui.label(
                     egui::RichText::new(app.transfer_status.clone())

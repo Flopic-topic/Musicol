@@ -929,6 +929,9 @@ pub struct App {
     pub transfer_status: String,
     pub transfer_name: String,
     pub transfer_make_playlist: bool,
+    /// Что именно качаем в переносе: пары «исполнитель», «название» для итогового плейлиста.
+    pub transfer_pending: Vec<(String, String)>,
+    pub transfer_planned: usize,
     /// Какая копия базы выбрана для восстановления (нужно подтверждение).
     pub restore_armed: Option<PathBuf>,
     /// Очередь подсчёта ReplayGain: что осталось измерить и сколько уже готово.
@@ -1130,6 +1133,8 @@ impl App {
             transfer_status: String::new(),
             transfer_name: String::new(),
             transfer_make_playlist: true,
+            transfer_pending: Vec::new(),
+            transfer_planned: 0,
             restore_armed: None,
             gain_queue: Vec::new(),
             gain_total: 0,

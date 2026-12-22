@@ -187,6 +187,18 @@ impl App {
             return;
         }
         let count = picked.len();
+        self.transfer_planned = count;
+        self.transfer_pending = self
+            .transfer_items
+            .iter()
+            .filter(|item| item.selected && !item.in_library)
+            .map(|item| {
+                let mut parts = item.label.splitn(2, " — ");
+                let artist = parts.next().unwrap_or_default().to_string();
+                let title = parts.next().unwrap_or_default().to_string();
+                (artist, title)
+            })
+            .collect();
         for target in picked {
             if !self.download_queue.iter().any(|queued| queued == &target) {
                 self.download_queue.push_back(target);
@@ -200,6 +212,51 @@ impl App {
         log_line(&format!("перенос плейлиста: в очередь {count} треков"));
         if !self.downloading {
             self.next_queued_download();
+        }
+    }
+
+    /// Подводит итог переноса: считает, что нашлось, и создаёт плейлист.
+    fn finish_transfer(&mut self) {
+        if self.transfer_pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.transfer_pending);
+        let mut found: Vec<i64> = Vec::new();
+        for (artist, title) in &pending {
+            let hit = self.tracks.iter().find(|track| {
+                track.title.to_lowercase().contains(&title.to_lowercase())
+                    && (artist.is_empty()
+                        || track.artist.to_lowercase().contains(&artist.to_lowercase()))
+            });
+            if let Some(track) = hit {
+                found.push(track.id);
+            }
+        }
+        let downloaded = found.len();
+        let skipped = pending.len().saturating_sub(downloaded);
+        self.transfer_status = crate::i18n::fill(
+            "перенос: скачано {}, пропущено {}",
+            &[&downloaded, &skipped],
+        );
+        log_line(&format!(
+            "перенос: скачано {downloaded}, пропущено {skipped} из {}",
+            pending.len()
+        ));
+        if self.transfer_make_playlist && !found.is_empty() {
+            let name = if self.transfer_name.trim().is_empty() {
+                crate::i18n::say("Перенесённый плейлист").to_string()
+            } else {
+                self.transfer_name.trim().to_string()
+            };
+            if let Some(db) = self.db.as_ref() {
+                let id = db.create_playlist(&name);
+                for track_id in &found {
+                    db.add_to_playlist(id, *track_id);
+                }
+                self.refresh_lists();
+                self.transfer_status =
+                    format!("{name}: {} {}", found.len(), crate::i18n::say("треков"))
+            }
         }
     }
 
@@ -829,6 +886,7 @@ impl App {
                 self.downloading = false;
                 self.download_status = crate::i18n::say("очередь закончилась").to_string();
                 self.scan_library();
+                self.finish_transfer();
             }
         }
     }
