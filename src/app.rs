@@ -217,6 +217,8 @@ pub enum View {
     PlaylistDetail(i64),
     Settings,
     Stats,
+    /// Экран расширения с `capabilities = ["ui"]`.
+    Plugin(String),
 }
 
 impl View {
@@ -237,6 +239,7 @@ impl View {
             Self::PlaylistDetail(_) => crate::i18n::t("view.playlist").into(),
             Self::Settings => crate::i18n::t("view.settings").into(),
             Self::Stats => crate::i18n::t("view.stats").into(),
+            Self::Plugin(_) => crate::i18n::say("Расширение").into(),
         }
     }
 }
@@ -842,6 +845,9 @@ pub struct App {
     pub tag_editor: Option<TagEditor>,
     /// Путь из командной строки (двойной клик по файлу) — открыть после старта.
     pending_open: Option<PathBuf>,
+    /// Экран установленного расширения.
+    pub plugin_ui: Option<plugin_ui::PluginUi>,
+    plugins_snapshot: Vec<(String, String)>,
     discord: Option<crate::discord::DiscordPresence>,
     /// Плейлист, удаление которого подтверждают (и когда нажали).
     pub playlist_delete_armed: Option<(i64, Instant)>,
@@ -1024,6 +1030,7 @@ pub struct App {
 }
 
 mod playback;
+pub mod plugin_ui;
 mod plugins_ui;
 mod queue;
 mod search;
@@ -1110,6 +1117,8 @@ impl App {
             tag_editor: None,
             pending_open: open_target_from_args(),
             discord: None,
+            plugin_ui: None,
+            plugins_snapshot: Vec::new(),
             playlist_delete_armed: None,
             dragging_track: None,
             duration_ms: 0,
@@ -1921,7 +1930,7 @@ impl App {
                         .count()
                 })
                 .unwrap_or(0),
-            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats => 0,
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats | View::Plugin(_) => 0,
         }
     }
 
@@ -2027,7 +2036,7 @@ impl App {
                         .collect()
                 })
                 .unwrap_or_default(),
-            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats => {
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats | View::Plugin(_) => {
                 Vec::new()
             }
         }
@@ -3267,6 +3276,12 @@ impl eframe::App for App {
         }
         self.update_system();
         self.update_discord();
+        self.plugins_snapshot = self
+            .plugins
+            .iter()
+            .map(|plugin| (plugin.manifest.id.clone(), plugin.manifest.name.clone()))
+            .collect();
+        self.update_plugin_ui();
         self.poll_plugins();
         self.poll_gain();
         self.poll_scan();

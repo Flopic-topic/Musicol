@@ -833,6 +833,12 @@ fn sidebar_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
             app.view = view;
         }
     }
+    for (id, name) in app.plugin_ui_names() {
+        let active = app.view == View::Plugin(id.clone());
+        if nav_item(ui, Glyph::Plus, &name, active, palette).clicked() {
+            app.open_plugin_ui(&id);
+        }
+    }
 }
 
 fn nav_item(ui: &mut Ui, glyph: Glyph, label: &str, active: bool, palette: &Palette) -> Response {
@@ -884,6 +890,7 @@ fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
         View::Playlists => playlists_view(app, ui, palette),
         View::Settings => settings_view(app, ui, palette),
         View::Stats => stats_view(app, ui, palette),
+        View::Plugin(_) => plugin_ui_view(app, ui, palette),
         _ => tracks_view(app, ui, palette),
     }
 }
@@ -1702,6 +1709,61 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
     }
         });
+}
+
+fn plugin_ui_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    page_header(app, ui, palette);
+    let Some(screen) = app.plugin_ui.as_ref() else {
+        return;
+    };
+    if let Some(error) = screen.error.clone() {
+        ui.vertical_centered(|ui| {
+            ui.add_space(px(60.0));
+            ui.label(egui::RichText::new(error).size(px(14.0)).color(palette.muted));
+            ui.add_space(px(10.0));
+            if ui.button(crate::i18n::say("Перезапустить")).clicked() {
+                if let Some(screen) = app.plugin_ui.as_mut() {
+                    screen.restart();
+                }
+            }
+        });
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width().max(px(100.0)), ui.available_height().max(px(100.0))),
+        Sense::hover(),
+    );
+    let origin = rect.min + Vec2::new(px(16.0), px(8.0));
+    for item in &screen.items {
+        match item {
+            crate::app::plugin_ui::UiItem::Rect { x, y, w, h, r, fill } => {
+                let color = if fill.trim().is_empty() {
+                    palette.accent
+                } else {
+                    theme::parse_hex(fill)
+                };
+                ui.painter().rect_filled(
+                    Rect::from_min_size(origin + Vec2::new(*x, *y), Vec2::new(*w, *h)),
+                    px(*r),
+                    color,
+                );
+            }
+            crate::app::plugin_ui::UiItem::Text { x, y, text, size, color } => {
+                let color = if color.trim().is_empty() {
+                    palette.text
+                } else {
+                    theme::parse_hex(color)
+                };
+                ui.painter().text(
+                    origin + Vec2::new(*x, *y),
+                    egui::Align2::LEFT_TOP,
+                    text,
+                    egui::FontId::proportional(px(*size)),
+                    color,
+                );
+            }
+        }
+    }
 }
 
 fn stats_view(app: &mut App, ui: &mut Ui, palette: &Palette) {

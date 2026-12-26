@@ -1,0 +1,8 @@
+id = "visualizer"
+name = "Визуализатор"
+version = "0.1.0"
+api = 2
+description = "Пример экрана расширения: полосы и название трека"
+capabilities = ["ui"]
+command = "python"
+args = ["visualizer.py"]
