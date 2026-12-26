@@ -494,6 +494,50 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
+/// Привязывает расширения к Musicol в HKCU (пользовательские настройки, не HKLM).
+pub fn set_file_association(enabled: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let exe = crate::app::plain_path(&exe);
+    let mut ok = true;
+    for ext in ["mp3", "flac", "m4a", "wav", "ogg", "opus", "m3u", "cue"] {
+        let prog = format!("Musicol.{ext}");
+        if enabled {
+            let command_key = format!(r"HKCU\Software\Classes\{prog}\shell\open\command");
+            let ext_key = format!(r"HKCU\Software\Classes\.{ext}");
+            let first = hidden_command("reg")
+                .args([
+                    "add",
+                    &command_key,
+                    "/ve",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &format!("\"{}\" \"%1\"", exe.display()),
+                    "/f",
+                ])
+                .output();
+            let second = hidden_command("reg")
+                .args(["add", &ext_key, "/ve", "/t", "REG_SZ", "/d", &prog, "/f"])
+                .output();
+            ok = ok
+                && first.map(|out| out.status.success()).unwrap_or(false)
+                && second.map(|out| out.status.success()).unwrap_or(false);
+        } else {
+            let _ = hidden_command("reg")
+                .args(["delete", &format!(r"HKCU\Software\Classes\{prog}"), "/f"])
+                .output();
+            let _ = hidden_command("reg")
+                .args(["delete", &format!(r"HKCU\Software\Classes\.{ext}"), "/f"])
+                .output();
+        }
+    }
+    if ok {
+        Ok(())
+    } else {
+        Err("реестр не принял команду".to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -40,6 +40,12 @@ pub struct Settings {
     pub sidebar_width: f32,
     pub transport_height: f32,
     pub right_width: f32,
+    /// Пользовательские умные плейлисты (правила условий).
+    #[serde(default)]
+    pub smart_rules: Vec<crate::smart::SmartRule>,
+    /// Сдвиг таймкодов караоке по пути к треку, миллисекунды.
+    #[serde(default)]
+    pub lyrics_offset_ms: std::collections::BTreeMap<String, i64>,
     pub nav_order: Vec<String>,
     pub nav_hidden: Vec<String>,
     pub columns: Vec<String>,
@@ -170,6 +176,8 @@ impl Default for Settings {
             sidebar_width: 230.0,
             transport_height: 88.0,
             right_width: 400.0,
+            smart_rules: Vec::new(),
+            lyrics_offset_ms: std::collections::BTreeMap::new(),
             nav_order: Vec::new(),
             nav_hidden: Vec::new(),
             columns: Vec::new(),

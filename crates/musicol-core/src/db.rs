@@ -6,6 +6,16 @@ use rusqlite::{params, Connection};
 
 use crate::model::{Playlist, Track};
 
+/// Итоги прослушиваний за период.
+#[derive(Clone, Debug, Default)]
+pub struct Stats {
+    pub total_ms: u64,
+    pub tracks: usize,
+    pub top_artists: Vec<(String, u64)>,
+    pub top_tracks: Vec<(String, u64)>,
+    pub by_day: Vec<(String, u64)>,
+}
+
 /// Запись о папке библиотеки.
 #[derive(Clone, Debug)]
 pub struct Folder {
@@ -103,7 +113,14 @@ impl Db {
             "CREATE TABLE IF NOT EXISTS track_sources (
                 path TEXT PRIMARY KEY,
                 source TEXT NOT NULL
-            );",
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_id INTEGER NOT NULL,
+                started_at INTEGER NOT NULL,
+                listened_ms INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS plays_started ON plays(started_at);",
         )?;
         if !self.has_column("tracks", "lyrics")? {
             added.push("ALTER TABLE tracks ADD COLUMN lyrics TEXT");
@@ -399,6 +416,23 @@ impl Db {
         );
     }
 
+    /// Меняет все редактируемые поля тегов в базе.
+    pub fn update_tag_fields(
+        &self,
+        id: i64,
+        artist: &str,
+        title: &str,
+        album: &str,
+        album_artist: &str,
+        year: Option<i32>,
+        genre: &str,
+    ) {
+        let _ = self.conn.execute(
+            "UPDATE tracks SET artist = ?1, title = ?2, album = ?3, album_artist = ?4, year = ?5, genre = ?6 WHERE id = ?7",
+            params![artist, title, album, album_artist, year, genre, id],
+        );
+    }
+
     /// Меняет исполнителя и название трека в базе.
     pub fn update_names(&self, id: i64, artist: &str, title: &str) {
         let _ = self.conn.execute(
@@ -447,10 +481,86 @@ impl Db {
 
     /// Отмечает прослушивание: счётчик и время последнего запуска.
     pub fn mark_played(&self, id: i64) {
+        let now = crate::model::now_secs();
         let _ = self.conn.execute(
             "UPDATE tracks SET play_count = play_count + 1, last_played = ?1 WHERE id = ?2",
-            params![crate::model::now_secs(), id],
+            params![now, id],
         );
+        self.log_play(id, now);
+    }
+
+    /// Пишет прослушивание в историю; длительность берётся из трека.
+    pub fn log_play(&self, track_id: i64, started_at: i64) {
+        let _ = self.conn.execute(
+            "INSERT INTO plays (track_id, started_at, listened_ms)
+             SELECT ?1, ?2, COALESCE(duration_ms, 0) FROM tracks WHERE id = ?1",
+            params![track_id, started_at],
+        );
+    }
+
+    /// Статистика за последние `days` дней (0 — за всё время).
+    pub fn stats(&self, days: i64) -> Stats {
+        let since = if days > 0 {
+            crate::model::now_secs() - days * 86_400
+        } else {
+            0
+        };
+        let total_ms = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(listened_ms), 0) FROM plays WHERE started_at >= ?1",
+                params![since],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0);
+        let tracks = self
+            .conn
+            .query_row(
+                "SELECT COUNT(DISTINCT track_id) FROM plays WHERE started_at >= ?1",
+                params![since],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap_or(0) as usize;
+        let top_artists = self.collect_stats(
+            "SELECT COALESCE(NULLIF(t.artist, ''), '?') AS name, COUNT(p.id)
+             FROM plays p JOIN tracks t ON t.id = p.track_id
+             WHERE p.started_at >= ?1 GROUP BY name ORDER BY COUNT(p.id) DESC LIMIT 10",
+            since,
+        );
+        let top_tracks = self.collect_stats(
+            "SELECT COALESCE(NULLIF(t.title, ''), '?') || ' — ' || COALESCE(NULLIF(t.artist, ''), '?'), COUNT(p.id)
+             FROM plays p JOIN tracks t ON t.id = p.track_id
+             WHERE p.started_at >= ?1 GROUP BY p.track_id ORDER BY COUNT(p.id) DESC LIMIT 10",
+            since,
+        );
+        let by_day = self.collect_stats(
+            "SELECT date(started_at, 'unixepoch', 'localtime'), COALESCE(SUM(listened_ms), 0)
+             FROM plays WHERE started_at >= ?1
+             GROUP BY date(started_at, 'unixepoch', 'localtime') ORDER BY 1",
+            since,
+        );
+        Stats {
+            total_ms: total_ms.max(0) as u64,
+            tracks,
+            top_artists,
+            top_tracks,
+            by_day,
+        }
+    }
+
+    fn collect_stats(&self, sql: &str, since: i64) -> Vec<(String, u64)> {
+        let Ok(mut statement) = self.conn.prepare(sql) else {
+            return Vec::new();
+        };
+        let Ok(rows) = statement.query_map(params![since], |row| {
+            Ok((
+                row.get::<_, String>(0).unwrap_or_default(),
+                row.get::<_, i64>(1).unwrap_or(0).max(0) as u64,
+            ))
+        }) else {
+            return Vec::new();
+        };
+        rows.flatten().collect()
     }
 
     pub fn playlists(&self) -> Vec<Playlist> {

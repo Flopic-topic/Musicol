@@ -367,6 +367,24 @@ impl App {
         let Some(track) = self.track_index.get(&track_id) else {
             return;
         };
+        // Сначала свой файл рядом с треком: он точнее любого сетевого поиска.
+        let sidecar = track.path.with_extension("lrc");
+        if let Ok(text) = std::fs::read_to_string(&sidecar) {
+            let text = text.trim().to_string();
+            if !text.is_empty() {
+                if let Some(db) = self.db.as_ref() {
+                    db.set_lyrics(track_id, &text);
+                }
+                if let Some(item) = self.track_index.get_mut(&track_id) {
+                    item.lyrics = Some(text.clone());
+                }
+                if let Some(item) = self.tracks.iter_mut().find(|item| item.id == track_id) {
+                    item.lyrics = Some(text);
+                }
+                log_line(&format!("текст трека {track_id}: свой файл .lrc"));
+                return;
+            }
+        }
         let has_lyrics = track
             .lyrics
             .as_deref()

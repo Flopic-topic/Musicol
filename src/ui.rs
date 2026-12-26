@@ -414,6 +414,8 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     playlist_matches_window(app, ui, &palette);
     download_window(app, ui, &palette);
     duplicates_window(app, ui, &palette);
+    smart_rule_window(app, ui, &palette);
+    tag_editor_window(app, ui, &palette);
 }
 
 /// Компактный вид: обложка, название и транспорт — без панелей.
@@ -725,7 +727,7 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
 }
 
 /// Разделы левого меню: ключ в настройках, представление, значок и подпись.
-const NAV_SECTIONS: [(&str, &str); 7] = [
+const NAV_SECTIONS: [(&str, &str); 8] = [
     ("queue", "Очередь"),
     ("songs", "Все треки"),
     ("favorites", "Избранное"),
@@ -733,6 +735,7 @@ const NAV_SECTIONS: [(&str, &str); 7] = [
     ("albums", "Альбомы"),
     ("artists", "Исполнители"),
     ("playlists", "Плейлисты"),
+    ("stats", "Статистика"),
 ];
 
 pub fn nav_label(key: &str) -> &'static str {
@@ -775,6 +778,7 @@ fn nav_glyph(key: &str) -> Glyph {
         "folders" => Glyph::Folder,
         "albums" => Glyph::Disc,
         "artists" => Glyph::User,
+        "stats" => Glyph::Equalizer,
         _ => Glyph::Plus,
     }
 }
@@ -787,6 +791,7 @@ fn nav_view(key: &str) -> View {
         "albums" => View::Albums,
         "artists" => View::Artists,
         "playlists" => View::Playlists,
+        "stats" => View::Stats,
         _ => View::Songs,
     }
 }
@@ -878,6 +883,7 @@ fn content(app: &mut App, ui: &mut Ui, palette: &Palette) {
         View::Artists => artists_view(app, ui, palette),
         View::Playlists => playlists_view(app, ui, palette),
         View::Settings => settings_view(app, ui, palette),
+        View::Stats => stats_view(app, ui, palette),
         _ => tracks_view(app, ui, palette),
     }
 }
@@ -1399,9 +1405,28 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         return;
     }
     let doc = crate::lyrics::LyricsDoc::parse(&raw);
-    let current = doc.line_at(app.position_ms);
+    let offset = app.lyrics_offset();
+    let shifted = (app.position_ms as i64 - offset).max(0) as u64;
+    let current = doc.line_at(shifted);
     let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
     let mut seek_to: Option<u64> = None;
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
+        if ui.button("−0.5").on_hover_text(crate::i18n::say("текст позже на 0.5 с")).clicked() {
+            app.shift_lyrics(-500);
+        }
+        ui.label(
+            egui::RichText::new(format!("{:+} мс", offset))
+                .size(px(11.0))
+                .color(palette.muted),
+        );
+        if ui.button("+0.5").on_hover_text(crate::i18n::say("текст раньше на 0.5 с")).clicked() {
+            app.shift_lyrics(500);
+        }
+        if ui.button(crate::i18n::say("Сохранить .lrc рядом")).clicked() {
+            app.save_lyrics_lrc();
+        }
+    });
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
@@ -1423,7 +1448,7 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             response.scroll_to_me(Some(Align::Center));
                         }
                         if response.clicked() {
-                            seek_to = Some(*time);
+                            seek_to = Some((*time as i64 + offset).max(0) as u64);
                         }
                         ui.add_space(px(6.0));
                     }
@@ -1679,6 +1704,95 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
 }
 
+fn stats_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    page_header(app, ui, palette);
+    let stats = app.stats(30);
+    let hours = stats.total_ms as f64 / 3_600_000.0;
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                for (value, label) in [
+                    (format!("{hours:.1}"), crate::i18n::say("часов за 30 дней")),
+                    (format!("{}", stats.tracks), crate::i18n::say("треков слушали")),
+                    (format!("{}", stats.top_artists.len()), crate::i18n::say("исполнителей в топе")),
+                ] {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            egui::RichText::new(value)
+                                .size(px(23.0))
+                                .strong()
+                                .color(palette.text),
+                        );
+                        ui.label(
+                            egui::RichText::new(label)
+                                .size(px(11.5))
+                                .color(palette.muted),
+                        );
+                    });
+                    ui.add_space(px(24.0));
+                }
+            });
+            ui.add_space(px(12.0));
+            let max_artist = stats.top_artists.iter().map(|(_, count)| *count).max().unwrap_or(1).max(1);
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(egui::RichText::new(crate::i18n::say("Топ исполнителей")).strong().color(palette.text));
+            });
+            for (name, count) in stats.top_artists.iter().take(10) {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.add_sized([px(180.0), px(18.0)], egui::Label::new(name.clone()));
+                    let width = ui.available_width().max(px(80.0)) - px(60.0);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, px(14.0)), Sense::hover());
+                    let filled = width * (*count as f32 / max_artist as f32);
+                    ui.painter().rect_filled(rect, px(2.0), theme::translucent(255, 255, 255, 14));
+                    ui.painter().rect_filled(
+                        Rect::from_min_size(rect.min, Vec2::new(filled.max(px(2.0)), rect.height())),
+                        px(2.0),
+                        palette.accent.gamma_multiply(0.8),
+                    );
+                    ui.label(egui::RichText::new(format!("{count}")).size(px(11.0)).color(palette.muted));
+                });
+            }
+            ui.add_space(px(10.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                ui.label(egui::RichText::new(crate::i18n::say("Топ треков")).strong().color(palette.text));
+            });
+            for (index, (name, count)) in stats.top_tracks.iter().take(10).enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new(format!("{}. {name} — {count}", index + 1))
+                            .size(px(12.0))
+                            .color(palette.text),
+                    );
+                });
+            }
+            if !stats.by_day.is_empty() {
+                ui.add_space(px(10.0));
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(egui::RichText::new(crate::i18n::say("По дням")).strong().color(palette.text));
+                });
+                let max_day = stats.by_day.iter().map(|(_, ms)| *ms).max().unwrap_or(1).max(1);
+                let chart = (ui.available_width() - px(32.0)).max(px(120.0));
+                let (rect, _) = ui.allocate_exact_size(Vec2::new(chart, px(80.0)), Sense::hover());
+                let bar = rect.width() / stats.by_day.len().max(1) as f32;
+                for (index, (_, ms)) in stats.by_day.iter().enumerate() {
+                    let height = rect.height() * (*ms as f32 / max_day as f32);
+                    let bar_rect = Rect::from_min_size(
+                        Pos2::new(rect.left() + bar * index as f32 + px(1.0), rect.bottom() - height),
+                        Vec2::new((bar - px(2.0)).max(px(2.0)), height.max(px(2.0))),
+                    );
+                    ui.painter().rect_filled(bar_rect, px(2.0), palette.accent.gamma_multiply(0.75));
+                }
+            }
+        });
+}
+
 fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     page_header(app, ui, palette);
     let playlists = app.playlists_snapshot();
@@ -1730,6 +1844,41 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 app.view = View::Smart(rule);
             }
         }
+        let custom: Vec<String> = app
+            .config
+            .settings
+            .smart_rules
+            .iter()
+            .map(|rule| rule.name.clone())
+            .collect();
+        let mut remove_rule: Option<String> = None;
+        for name in custom {
+            let active = app.view == View::SmartRule(name.clone());
+            if ui
+                .add(egui::Button::new(name.clone()).selected(active))
+                .clicked()
+            {
+                app.view = View::SmartRule(name.clone());
+            }
+            if ui
+                .small_button("×")
+                .on_hover_text(crate::i18n::say("Удалить правило"))
+                .clicked()
+            {
+                remove_rule = Some(name);
+            }
+        }
+        if let Some(name) = remove_rule {
+            app.config.settings.smart_rules.retain(|rule| rule.name != name);
+            if app.view == View::SmartRule(name) {
+                app.view = View::Playlists;
+            }
+            app.mark_dirty();
+        }
+        if ui.button(crate::i18n::say("Новое правило…")).clicked() {
+            app.smart_draft = crate::smart::SmartRule::new("");
+            app.show_smart_editor = true;
+        }
     });
     ui.add_space(px(6.0));
 
@@ -1777,10 +1926,26 @@ fn playlists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 renamed = Some((id, value));
             }
         } else {
+            let side = px(28.0);
+            let center = Pos2::new(rect.left() + px(16.0) + side / 2.0, rect.center().y);
+            ui.painter().rect_filled(
+                Rect::from_center_size(center, Vec2::splat(side)),
+                px(6.0),
+                palette.card,
+            );
+            match app.playlist_cover(id) {
+                Some(texture) => rounded_image(
+                    ui.painter(),
+                    Rect::from_center_size(center, Vec2::splat(side)),
+                    px(6.0),
+                    texture,
+                ),
+                None => draw_glyph(ui.painter(), center, px(12.0), Glyph::Note, palette.muted),
+            }
             ui.painter().text(
-                Pos2::new(rect.left() + px(16.0), rect.center().y),
+                Pos2::new(rect.left() + px(16.0) + side + px(10.0), rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                ellipsize(&name, px(320.0), 14.0),
+                ellipsize(&name, px(300.0), 14.0),
                 egui::FontId::proportional(px(14.0)),
                 palette.text,
             );
@@ -3504,6 +3669,33 @@ fn section_system(
                     app.import_playlist_file();
                 }
             });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                if ui.button(crate::i18n::say("Сохранить настройки в файл")).clicked() {
+                    app.export_settings_file();
+                }
+                if ui.button(crate::i18n::say("Загрузить настройки из файла")).clicked() {
+                    app.import_settings_file();
+                }
+                if ui
+                    .button(crate::i18n::say("Портативный режим"))
+                    .on_hover_text(crate::i18n::say("хранить данные рядом с exe; применится после перезапуска"))
+                    .clicked()
+                {
+                    app.toggle_portable_mode();
+                }
+                if ui
+                    .button(crate::i18n::say("Связать файлы"))
+                    .on_hover_text(crate::i18n::say("открывать mp3, flac, m4a, wav, m3u и cue в Musicol"))
+                    .clicked()
+                {
+                    match crate::system::set_file_association(true) {
+                        Ok(_) => app.status = crate::i18n::say("файлы связаны с Musicol").to_string(),
+                        Err(error) => app.status = crate::i18n::fill("не получилось: {}", &[&error]),
+                    }
+                }
+            });
             ui.add_space(px(16.0));
             // Удаление приложения — отдельно внизу и красным: не для случайного клика.
             ui.horizontal(|ui| {
@@ -3927,6 +4119,15 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 line.push_str(&format!(" · {year}"));
             }
             ui.label(egui::RichText::new(line).size(px(13.0)).color(palette.muted));
+            let format = crate::model::format_label(&track);
+            if !format.is_empty() {
+                ui.label(
+                    egui::RichText::new(format)
+                        .size(px(11.0))
+                        .color(palette.muted)
+                        .monospace(),
+                );
+            }
         });
         ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
             let glyph = if track.favorite {
@@ -3986,6 +4187,9 @@ fn right_panel_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
         }
         if pill_button(ui, crate::i18n::say("Эквалайзер"), false, palette).clicked() {
             app.open_eq_target(crate::app::EqTarget::Track(track.id));
+        }
+        if pill_button(ui, crate::i18n::say("Теги"), false, palette).clicked() {
+            app.open_tag_editor();
         }
     });
 
@@ -4912,6 +5116,228 @@ fn similar_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
 
 /// Общая подсказка про заблокированные площадки.
 const BLOCKED_HINT: &str = "SoundCloud в России блокируется: нужен VPN. Браузерный не помогает — приложению нужен либо системный VPN, либо режим «только для программ», где в списке не только Musicol, но и yt-dlp.exe и ffmpeg.exe: скачивание идёт через них отдельными процессами.";
+
+fn tag_editor_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    if app.tag_editor.is_none() {
+        return;
+    }
+    let mut save = false;
+    let mut cancel = false;
+    egui::Window::new(crate::i18n::say("Теги"))
+        .resizable(true)
+        .collapsible(false)
+        .default_size(Vec2::new(px(520.0), px(380.0)))
+        .show(ui.ctx(), |ui| {
+            let Some(editor) = app.tag_editor.as_mut() else {
+                return;
+            };
+            let mut row = |ui: &mut Ui, label: &str, value: &mut String| {
+                ui.horizontal(|ui| {
+                    ui.add_sized([px(150.0), px(22.0)], egui::Label::new(label));
+                    ui.add(egui::TextEdit::singleline(value).desired_width(px(300.0)));
+                });
+            };
+            row(ui, crate::i18n::say("Название"), &mut editor.title);
+            row(ui, crate::i18n::say("Исполнитель"), &mut editor.artist);
+            row(ui, crate::i18n::say("Альбом"), &mut editor.album);
+            row(ui, crate::i18n::say("Исполнитель альбома"), &mut editor.album_artist);
+            row(ui, crate::i18n::say("Год"), &mut editor.year);
+            row(ui, crate::i18n::say("Жанр"), &mut editor.genre);
+            ui.add_space(px(8.0));
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::say("Сохранить")).clicked() {
+                    save = true;
+                }
+                if ui.button(crate::i18n::say("Отмена")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+    if save {
+        app.save_tag_editor();
+    } else if cancel {
+        app.tag_editor = None;
+    }
+    let _ = palette;
+}
+
+fn smart_condition_row(ui: &mut Ui, condition: &mut crate::smart::Condition, palette: &Palette) {
+    use crate::smart::Condition;
+    match condition {
+        Condition::Genre { value, exclude } => {
+            ui.label(crate::i18n::say("Жанр"));
+            ui.add(egui::TextEdit::singleline(value).desired_width(px(150.0)));
+            ui.checkbox(exclude, crate::i18n::say("исключить"));
+        }
+        Condition::Year { from, to } => {
+            ui.label(crate::i18n::say("Год"));
+            ui.add(egui::DragValue::new(from).range(0..=2100));
+            ui.label("—");
+            ui.add(egui::DragValue::new(to).range(0..=2100));
+            ui.label(
+                egui::RichText::new(crate::i18n::say("0 — без границы"))
+                    .size(px(10.5))
+                    .color(palette.muted),
+            );
+        }
+        Condition::Duration { min_s, max_s } => {
+            ui.label(crate::i18n::say("Длительность, с"));
+            ui.add(egui::DragValue::new(min_s).range(0..=100_000));
+            ui.label("—");
+            ui.add(egui::DragValue::new(max_s).range(0..=100_000));
+        }
+        Condition::Added { days } => {
+            ui.label(crate::i18n::say("Добавлено за дней"));
+            ui.add(egui::DragValue::new(days).range(1..=3650));
+        }
+        Condition::Played { min, max } => {
+            ui.label(crate::i18n::say("Прослушиваний"));
+            ui.add(egui::DragValue::new(min).range(0..=100_000));
+            ui.label("—");
+            ui.add(egui::DragValue::new(max).range(0..=100_000));
+        }
+        Condition::Favorite => {
+            ui.label(crate::i18n::say("Избранное"));
+        }
+        Condition::Artist { value } => {
+            ui.label(crate::i18n::say("Исполнитель"));
+            ui.add(egui::TextEdit::singleline(value).desired_width(px(170.0)));
+        }
+        Condition::MissingIsFine => {
+            ui.label(crate::i18n::say("Поле может отсутствовать"));
+        }
+    }
+}
+
+fn smart_rule_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
+    use crate::smart::Condition;
+    if !app.show_smart_editor {
+        return;
+    }
+    let mut open = app.show_smart_editor;
+    let mut save = false;
+    let mut cancel = false;
+    let now = crate::model::now_secs();
+    egui::Window::new(crate::i18n::say("Умный плейлист"))
+        .open(&mut open)
+        .resizable(true)
+        .collapsible(false)
+        .default_size(Vec2::new(px(640.0), px(460.0)))
+        .show(ui.ctx(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::say("Название"));
+                ui.add(egui::TextEdit::singleline(&mut app.smart_draft.name).desired_width(px(260.0)));
+            });
+            ui.add_space(px(4.0));
+            ui.label(
+                egui::RichText::new(crate::i18n::say("Условия"))
+                    .strong()
+                    .color(palette.text),
+            );
+            let mut remove: Option<usize> = None;
+            for (index, condition) in app.smart_draft.all.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui.small_button("×").clicked() {
+                        remove = Some(index);
+                    }
+                    smart_condition_row(ui, condition, palette);
+                });
+            }
+            if let Some(index) = remove {
+                app.smart_draft.all.remove(index);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(format!("+ {}", crate::i18n::say("Жанр"))).clicked() {
+                    app.smart_draft.all.push(Condition::Genre { value: String::new(), exclude: false });
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Год"))).clicked() {
+                    app.smart_draft.all.push(Condition::Year { from: 0, to: 0 });
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Длительность"))).clicked() {
+                    app.smart_draft.all.push(Condition::Duration { min_s: 0, max_s: 0 });
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Добавлено"))).clicked() {
+                    app.smart_draft.all.push(Condition::Added { days: 30 });
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Прослушивания"))).clicked() {
+                    app.smart_draft.all.push(Condition::Played { min: 1, max: 0 });
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Избранное"))).clicked() {
+                    app.smart_draft.all.push(Condition::Favorite);
+                }
+                if ui.button(format!("+ {}", crate::i18n::say("Исполнитель"))).clicked() {
+                    app.smart_draft.all.push(Condition::Artist { value: String::new() });
+                }
+            });
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::say("Сортировка"));
+                let order_label = |order: &str| match order {
+                    "played" => crate::i18n::say("Прослушивания"),
+                    "title" => crate::i18n::say("Название"),
+                    "duration" => crate::i18n::say("Длительность"),
+                    _ => crate::i18n::say("Добавлено"),
+                };
+                egui::ComboBox::from_id_salt("smart-order")
+                    .selected_text(order_label(&app.smart_draft.order))
+                    .show_ui(ui, |ui| {
+                        for order in ["added", "played", "title", "duration"] {
+                            ui.selectable_value(
+                                &mut app.smart_draft.order,
+                                order.to_string(),
+                                order_label(order),
+                            );
+                        }
+                    });
+                ui.checkbox(&mut app.smart_draft.descending, crate::i18n::say("по убыванию"));
+            });
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::say("Не больше треков"));
+                let mut limit = app.smart_draft.limit.unwrap_or(0) as u32;
+                if ui.add(egui::DragValue::new(&mut limit).range(0..=100_000)).changed() {
+                    app.smart_draft.limit = (limit > 0).then_some(limit as usize);
+                }
+            });
+            let preview = crate::smart::apply(&app.tracks, &app.smart_draft, now).len();
+            ui.label(
+                egui::RichText::new(crate::i18n::fill("Подходит треков: {}", &[&preview]))
+                    .size(px(11.5))
+                    .color(palette.muted),
+            );
+            ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                if ui.button(crate::i18n::say("Сохранить")).clicked() {
+                    save = true;
+                }
+                if ui.button(crate::i18n::say("Отмена")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+    if save {
+        let name = app.smart_draft.name.trim().to_string();
+        if !name.is_empty() {
+            let mut rule = app.smart_draft.clone();
+            rule.name = name;
+            if let Some(existing) = app
+                .config
+                .settings
+                .smart_rules
+                .iter_mut()
+                .find(|item| item.name == rule.name)
+            {
+                *existing = rule.clone();
+            } else {
+                app.config.settings.smart_rules.push(rule.clone());
+            }
+            app.view = View::SmartRule(rule.name.clone());
+            app.mark_dirty();
+        }
+        app.show_smart_editor = false;
+    } else if cancel || !open {
+        app.show_smart_editor = false;
+    }
+}
 
 fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if !app.show_download {
@@ -6183,7 +6609,7 @@ mod settings_tests {
         assert_eq!(keys.first(), Some(&"playlists"));
         assert_eq!(keys.get(1), Some(&"songs"));
         assert!(!keys.contains(&"albums"));
-        assert_eq!(keys.len(), 6);
+        assert_eq!(keys.len(), 7);
         assert!(keys.contains(&"queue"));
     }
 

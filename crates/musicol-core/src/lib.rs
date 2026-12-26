@@ -29,6 +29,7 @@ pub mod logo;
 pub mod lyrics;
 pub mod m3u;
 pub mod model;
+pub mod smart;
 pub mod names;
 pub mod paths;
 pub mod plugins;

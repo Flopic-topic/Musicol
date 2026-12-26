@@ -104,6 +104,18 @@ impl Config {
     }
 }
 
+/// Поля редактора тегов: строки, чтобы пустые значения было легко различать.
+#[derive(Clone, Debug)]
+pub struct TagEditor {
+    pub track_id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: String,
+    pub year: String,
+    pub genre: String,
+}
+
 /// Умный плейлист: список, который не хранит треки, а считает их по правилу.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SmartList {
@@ -199,9 +211,12 @@ pub enum View {
     ArtistDetail(String),
     /// Умный плейлист: считается по правилу, а не хранится в базе.
     Smart(SmartList),
+    /// Пользовательское правило умного плейлиста (по имени из настроек).
+    SmartRule(String),
     Playlists,
     PlaylistDetail(i64),
     Settings,
+    Stats,
 }
 
 impl View {
@@ -218,8 +233,10 @@ impl View {
             Self::ArtistDetail(name) => name.clone(),
             Self::Playlists => crate::i18n::t("view.playlists").into(),
             Self::Smart(rule) => rule.title().into(),
+            Self::SmartRule(name) => name.clone(),
             Self::PlaylistDetail(_) => crate::i18n::t("view.playlist").into(),
             Self::Settings => crate::i18n::t("view.settings").into(),
+            Self::Stats => crate::i18n::t("view.stats").into(),
         }
     }
 }
@@ -813,6 +830,13 @@ pub struct App {
     pub queue_save_name: Option<String>,
     /// Какое действие ждёт нажатия клавиш для нового сочетания.
     pub hotkey_capture: Option<String>,
+    /// Окно редактора умного плейлиста и черновик правила.
+    pub show_smart_editor: bool,
+    pub smart_draft: crate::smart::SmartRule,
+    /// Редактор тегов текущего трека.
+    pub tag_editor: Option<TagEditor>,
+    /// Путь из командной строки (двойной клик по файлу) — открыть после старта.
+    pending_open: Option<PathBuf>,
     /// Плейлист, удаление которого подтверждают (и когда нажали).
     pub playlist_delete_armed: Option<(i64, Instant)>,
     /// Какой трек сейчас тащат мышью (для перестановки в очереди).
@@ -1070,6 +1094,10 @@ impl App {
             wipe_armed_at: None,
             queue_save_name: None,
             hotkey_capture: None,
+            show_smart_editor: false,
+            smart_draft: crate::smart::SmartRule::new(""),
+            tag_editor: None,
+            pending_open: open_target_from_args(),
             playlist_delete_armed: None,
             dragging_track: None,
             duration_ms: 0,
@@ -1867,7 +1895,20 @@ impl App {
                 })
                 .unwrap_or(0),
             View::Smart(rule) => smart_tracks(&self.tracks, *rule).len(),
-            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => 0,
+            View::SmartRule(name) => self
+                .config
+                .settings
+                .smart_rules
+                .iter()
+                .find(|rule| &rule.name == name)
+                .map(|rule| {
+                    crate::smart::apply(&self.tracks, rule, crate::model::now_secs())
+                        .iter()
+                        .filter(|track| matches(track))
+                        .count()
+                })
+                .unwrap_or(0),
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats => 0,
         }
     }
 
@@ -1960,7 +2001,20 @@ impl App {
                     })
                     .collect()
             }
-            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings => {
+            View::SmartRule(name) => self
+                .config
+                .settings
+                .smart_rules
+                .iter()
+                .find(|rule| &rule.name == name)
+                .map(|rule| {
+                    crate::smart::apply(&self.tracks, rule, crate::model::now_secs())
+                        .into_iter()
+                        .filter(|track| matches(track))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            View::Folders | View::Albums | View::Artists | View::Playlists | View::Settings | View::Stats => {
                 Vec::new()
             }
         }
@@ -2250,6 +2304,247 @@ impl App {
         None
     }
 
+    /// Открывает файл из проводника: аудио — в очередь, `.m3u` — как плейлист.
+    fn open_external_path(&mut self, path: PathBuf) {
+        let ext = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        if ext == "m3u" {
+            if let Some(folder) = path.parent() {
+                let _ = folder;
+            }
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                let base = path.parent().unwrap_or_else(|| std::path::Path::new(""));
+                let entries = crate::m3u::parse(&text, base);
+                let ids: Vec<i64> = entries
+                    .into_iter()
+                    .filter_map(|entry| {
+                        self.tracks
+                            .iter()
+                            .find(|track| track.path == entry || track.path.file_name() == entry.file_name())
+                            .map(|track| track.id)
+                    })
+                    .collect();
+                if let Some(first) = ids.first().copied() {
+                    self.view = View::Queue;
+                    self.play_track(first, &ids);
+                }
+            }
+            return;
+        }
+        if let Some(track) = self
+            .tracks
+            .iter()
+            .find(|track| track.path == path)
+            .map(|track| track.id)
+        {
+            self.view = View::Queue;
+            self.play_track(track, &[track]);
+        } else {
+            self.status = crate::i18n::fill("файл не найден в библиотеке: {}", &[&path.display()]);
+        }
+    }
+
+    /// Включает/выключает портативный режим (данные рядом с exe, после перезапуска).
+    pub fn toggle_portable_mode(&mut self) {
+        let enabled = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("portable.txt").exists()))
+            .unwrap_or(false);
+        match crate::paths::set_portable(!enabled) {
+            Ok(dir) => {
+                self.status = crate::i18n::fill(
+                    "портативный режим: {}, после перезапуска данные будут в {}",
+                    &[&if enabled { "выключен" } else { "включён" }, &dir.display()],
+                )
+            }
+            Err(error) => self.status = crate::i18n::fill("не получилось: {}", &[&error]),
+        }
+    }
+
+    /// Сохраняет настройки оформления и поведения в отдельный JSON-файл.
+    pub fn export_settings_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .set_file_name("musicol-settings.json")
+            .save_file()
+        else {
+            return;
+        };
+        let envelope = serde_json::json!({
+            "musicol_settings": 1,
+            "settings": self.config.settings,
+        });
+        match serde_json::to_string_pretty(&envelope)
+            .map_err(|error| error.to_string())
+            .and_then(|text| std::fs::write(&path, text).map_err(|error| error.to_string()))
+        {
+            Ok(_) => self.status = crate::i18n::fill("настройки сохранены: {}", &[&path.display()]),
+            Err(error) => self.status = crate::i18n::fill("настройки не сохранились: {}", &[&error]),
+        }
+    }
+
+    /// Загружает настройки из файла: понимает и конверт, и голый объект.
+    pub fn import_settings_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            self.status = crate::i18n::say("файл не прочитался").to_string();
+            return;
+        };
+        let parsed: Result<crate::theme::Settings, _> = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .map(|value| value.get("settings").cloned().unwrap_or(value))
+            .ok_or_else(|| "empty".to_string())
+            .and_then(|value| serde_json::from_value(value).map_err(|error| error.to_string()));
+        match parsed {
+            Ok(settings) => {
+                crate::theme::apply(&settings);
+                crate::i18n::set(crate::i18n::Lang::from_code(&settings.lang));
+                self.config.settings = settings;
+                self.mark_dirty();
+                self.status = crate::i18n::say("настройки загружены").to_string();
+            }
+            Err(error) => {
+                self.status = crate::i18n::fill("настройки не загрузились: {}", &[&error]);
+            }
+        }
+    }
+
+    /// Сдвиг таймкодов караоке для текущего трека, миллисекунды.
+    pub fn lyrics_offset(&self) -> i64 {
+        let Some(track) = self.current_track() else {
+            return 0;
+        };
+        let key = track.path.to_string_lossy().to_string();
+        self.config
+            .settings
+            .lyrics_offset_ms
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Сдвигает текст относительно музыки: плюс — текст раньше, минус — позже.
+    pub fn shift_lyrics(&mut self, delta_ms: i64) {
+        let Some(track) = self.current_track().cloned() else {
+            return;
+        };
+        let key = track.path.to_string_lossy().to_string();
+        let value = self
+            .config
+            .settings
+            .lyrics_offset_ms
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+            + delta_ms;
+        self.config.settings.lyrics_offset_ms.insert(key, value.clamp(-60_000, 60_000));
+        self.mark_dirty();
+    }
+
+    /// Сохраняет текущий текст рядом с треком файлом `.lrc`.
+    pub fn save_lyrics_lrc(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            return;
+        };
+        let Some(text) = track.lyrics.clone() else {
+            return;
+        };
+        let path = track.path.with_extension("lrc");
+        match std::fs::write(&path, text) {
+            Ok(_) => self.status = crate::i18n::fill("текст сохранён рядом: {}", &[&path.display()]),
+            Err(error) => self.status = crate::i18n::fill("не сохранилось: {}", &[&error]),
+        }
+    }
+
+    /// Обложка плейлиста: пока это обложка первого трека из списка.
+    pub fn playlist_cover(&mut self, id: i64) -> Option<egui::TextureId> {
+        let track_id = self
+            .db
+            .as_ref()?
+            .playlist_tracks(id)
+            .into_iter()
+            .next()?;
+        let path = self.track_index.get(&track_id)?.path.clone();
+        let key = format!("t:{track_id}");
+        self.art.ensure(&key, Some(&path));
+        self.art.get(&key).map(|texture| texture.id())
+    }
+
+    /// Статистика прослушиваний за последние `days` дней.
+    pub fn stats(&self, days: i64) -> crate::db::Stats {
+        self.db
+            .as_ref()
+            .map(|db| db.stats(days))
+            .unwrap_or_default()
+    }
+
+    /// Открывает редактор тегов для играющего или выбранного трека.
+    pub fn open_tag_editor(&mut self) {
+        let Some(track) = self.current_track().cloned() else {
+            self.status = crate::i18n::say("включите трек, чтобы менять теги").to_string();
+            return;
+        };
+        self.tag_editor = Some(TagEditor {
+            track_id: track.id,
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            album_artist: track.album_artist.clone(),
+            year: track.year.map(|year| year.to_string()).unwrap_or_default(),
+            genre: track.genre.clone(),
+        });
+    }
+
+    /// Пишет теги в файл и обновляет запись в базе.
+    pub fn save_tag_editor(&mut self) {
+        let Some(editor) = self.tag_editor.clone() else {
+            return;
+        };
+        let Some(track) = self.track_index.get(&editor.track_id).cloned() else {
+            self.tag_editor = None;
+            return;
+        };
+        let year = editor.year.trim().parse::<i32>().ok();
+        let edit = crate::tags::TagEdit {
+            title: Some(editor.title.trim().to_string()),
+            artist: Some(editor.artist.trim().to_string()),
+            album: Some(editor.album.trim().to_string()),
+            album_artist: Some(editor.album_artist.trim().to_string()),
+            year: Some(editor.year.trim().to_string()),
+            genre: Some(editor.genre.trim().to_string()),
+            ..Default::default()
+        };
+        match crate::tags::write_tags(&track.path, &edit) {
+            Ok(_) => {
+                if let Some(db) = self.db.as_ref() {
+                    db.update_tag_fields(
+                        editor.track_id,
+                        editor.artist.trim(),
+                        editor.title.trim(),
+                        editor.album.trim(),
+                        editor.album_artist.trim(),
+                        year,
+                        editor.genre.trim(),
+                    );
+                }
+                self.reload();
+                self.status = crate::i18n::say("теги записаны").to_string();
+            }
+            Err(error) => {
+                self.status = crate::i18n::fill("теги не записались: {}", &[&error]);
+            }
+        }
+        self.tag_editor = None;
+    }
+
     /// Запоминает переход в новый раздел; возврат/вперёд двигают только указатель.
     fn track_view_history(&mut self) {
         if self.view_history.is_empty() {
@@ -2325,8 +2620,19 @@ impl App {
                     .name("musicol-artist-thumb".into())
                     .spawn(move || {
                         crate::app::mark_background_thread();
-                        let Some(bytes) = crate::net::download_bytes(&address) else {
-                            return;
+                        let cache = artist_thumb_cache_path(&address);
+                        let bytes = match std::fs::read(&cache) {
+                            Ok(bytes) if !bytes.is_empty() => bytes,
+                            _ => {
+                                let Some(bytes) = crate::net::download_bytes(&address) else {
+                                    return;
+                                };
+                                if let Some(parent) = cache.parent() {
+                                    let _ = std::fs::create_dir_all(parent);
+                                }
+                                let _ = std::fs::write(&cache, &bytes);
+                                bytes
+                            }
                         };
                         let Ok(image) = image::load_from_memory(&bytes) else {
                             return;
@@ -2860,6 +3166,9 @@ impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.track_view_history();
+        if let Some(path) = self.pending_open.take() {
+            self.open_external_path(path);
+        }
         self.ensure_system(frame);
         self.poll_system(ctx);
         if let Some(watcher) = self.key_watcher.as_ref() {
@@ -3303,8 +3612,28 @@ mod tests {
     }
 }
 
+/// Первый путь из командной строки (не флаг), если файл существует.
+fn open_target_from_args() -> Option<PathBuf> {
+    std::env::args()
+        .skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+}
+
 fn artist_icons_path() -> PathBuf {
     data_dir().join("artist_icons.json")
+}
+
+fn artist_thumb_cache_path(url: &str) -> PathBuf {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in url.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    data_dir()
+        .join("artist-icons")
+        .join(format!("{hash:016x}.img"))
 }
 
 fn load_artist_icons() -> HashMap<String, Option<String>> {

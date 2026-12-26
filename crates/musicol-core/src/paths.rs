@@ -6,11 +6,61 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+/// Портативный режим: рядом с exe есть маркер `portable.txt` или папка `data`.
+pub fn resolve_data_dir(portable: bool, exe_dir: &std::path::Path, appdata: &std::path::Path) -> PathBuf {
+    if portable {
+        exe_dir.join("data")
+    } else {
+        appdata.join("Musicol")
+    }
+}
+
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("Musicol")
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(PathBuf::from));
+        let portable = exe_dir
+            .as_ref()
+            .map(|dir| dir.join("portable.txt").exists() || dir.join("data").is_dir())
+            .unwrap_or(false);
+        let appdata = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let fallback = std::env::current_dir().unwrap_or_else(|_| appdata.clone());
+        resolve_data_dir(portable, exe_dir.as_deref().unwrap_or(&fallback), &appdata)
+    })
+    .clone()
+}
+
+/// Включить или выключить портативный режим: кладёт/убирает маркер рядом с exe.
+pub fn set_portable(enabled: bool) -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let dir = exe.parent().ok_or_else(|| "нет папки у exe".to_string())?.to_path_buf();
+    let marker = dir.join("portable.txt");
+    if enabled {
+        std::fs::write(&marker, "portable").map_err(|error| error.to_string())?;
+    } else if marker.exists() {
+        std::fs::remove_file(&marker).map_err(|error| error.to_string())?;
+    }
+    Ok(dir.join("data"))
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+
+    #[test]
+    fn portable_dir_goes_next_to_exe() {
+        let exe = std::path::Path::new("D:/flash");
+        let appdata = std::path::Path::new("C:/Users/u/AppData/Roaming");
+        assert_eq!(resolve_data_dir(true, exe, appdata), std::path::PathBuf::from("D:/flash/data"));
+        assert_eq!(
+            resolve_data_dir(false, exe, appdata),
+            std::path::PathBuf::from("C:/Users/u/AppData/Roaming/Musicol")
+        );
+    }
 }
 
 pub fn config_path() -> PathBuf {

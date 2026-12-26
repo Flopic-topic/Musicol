@@ -7,7 +7,7 @@
 export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
 cd /c/Users/Ivan/Desktop/Musicol/src
 
-cargo test --workspace                        # ~1 секунда, 220 тестов (+32 живых ignored)
+cargo test --workspace                        # ~1 секунда, 225 тестов (+32 живых ignored)
 cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один живой тест с выводом
 ```
 

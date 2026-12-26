@@ -435,3 +435,86 @@ mod similar_tests {
         assert!(similar_tracks(&library, &current, &taken, 0).is_empty());
     }
 }
+
+/// Краткая метка формата трека: «FLAC 16/44», «MP3 320», «WAV», «M4A».
+pub fn format_label(track: &Track) -> String {
+    let ext = track
+        .path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_lowercase())
+        .unwrap_or_default();
+    let kind = match ext.as_str() {
+        "mp3" => "MP3",
+        "flac" => "FLAC",
+        "wav" => "WAV",
+        "m4a" | "aac" => "M4A",
+        "ogg" => "OGG",
+        "opus" => "OPUS",
+        "wma" => "WMA",
+        _ => return String::new(),
+    };
+    let rate = track
+        .sample_rate
+        .map(|value| value / 1000)
+        .filter(|value| *value > 0);
+    let channels = track.channels.unwrap_or(0);
+    if kind == "FLAC" || kind == "WAV" {
+        if let Some(rate) = rate {
+            if channels == 2 && kind == "FLAC" {
+                return format!("{kind} 16/{rate}");
+            }
+            return format!("{kind} {rate} кГц");
+        }
+        return kind.to_string();
+    }
+    if kind == "MP3" {
+        if let Some(bitrate) = track.bitrate.filter(|value| *value > 0) {
+            return format!("{kind} {bitrate}");
+        }
+    }
+    kind.to_string()
+}
+
+#[cfg(test)]
+mod format_label_tests {
+    use super::*;
+
+    fn track(path: &str, bitrate: Option<u32>, rate: Option<u32>, channels: Option<u32>) -> Track {
+        Track {
+            id: 1,
+            path: std::path::PathBuf::from(path),
+            folder_id: 1,
+            title: "Трек".into(),
+            artist: "Автор".into(),
+            album: String::new(),
+            album_artist: String::new(),
+            track_no: None,
+            disc_no: None,
+            year: None,
+            genre: String::new(),
+            duration_ms: 0,
+            bitrate,
+            sample_rate: rate,
+            channels,
+            rg_track_gain: None,
+            rg_track_peak: None,
+            rg_album_gain: None,
+            rg_album_peak: None,
+            has_art: false,
+            play_count: 0,
+            added_at: 0,
+            favorite: false,
+            lyrics: None,
+        }
+    }
+
+    #[test]
+    fn formats_are_labelled() {
+        assert_eq!(format_label(&track("a.flac", None, Some(44_100), Some(2))), "FLAC 16/44");
+        assert_eq!(format_label(&track("a.mp3", Some(320), Some(48_000), Some(2))), "MP3 320");
+        assert_eq!(format_label(&track("a.wav", None, None, None)), "WAV");
+        assert_eq!(format_label(&track("a.m4a", Some(128), None, None)), "M4A");
+        assert_eq!(format_label(&track("a.xyz", None, None, None)), "");
+    }
+}
