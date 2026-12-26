@@ -85,7 +85,7 @@ impl Glyph {
 
 /// Остановки градиента: свои цвета или оттенок обложки, если он выбран.
 fn gradient_stops_for(app: &mut App, settings: &theme::Settings) -> Vec<(Color32, f32)> {
-    if settings.gradient_source == crate::i18n::say("Под обложку") {
+    if settings.gradient_source == "Под обложку" {
         if let Some(color) = app.cover_gradient_color() {
             let bg = theme::palette().bg;
             return vec![
@@ -322,7 +322,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                     area,
                     &stops,
                     settings.gradient_angle,
-                    settings.gradient_kind == crate::i18n::say("Радиальный"),
+                    settings.gradient_kind == "Радиальный",
                     settings.gradient_strength,
                 );
             }
@@ -2119,7 +2119,7 @@ fn section_appearance(
                 }
             });
         settings.gradient_source = source;
-        if settings.gradient_source == crate::i18n::say("Под обложку") {
+        if settings.gradient_source == "Под обложку" {
             let color = app.cover_gradient_color();
             match color {
                 Some(color) => {
@@ -2156,7 +2156,7 @@ fn section_appearance(
                 }
             });
         settings.gradient_kind = kind;
-        if settings.gradient_kind != crate::i18n::say("Радиальный") {
+        if settings.gradient_kind != "Радиальный" {
             ui.add_space(px(10.0));
             ui.label(crate::i18n::say("Угол, °"));
             *changed |= ui
@@ -2275,7 +2275,7 @@ fn section_appearance(
             size,
             &stops,
             settings.gradient_angle,
-            settings.gradient_kind == crate::i18n::say("Радиальный"),
+            settings.gradient_kind == "Радиальный",
             settings.gradient_strength,
         );
         if let Some(texture) = texture {
@@ -3032,8 +3032,23 @@ fn section_library(
     }
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
-        if icon_tip(ui, Glyph::Folder, px(16.0), false, palette, crate::i18n::say("Выбрать папку загрузок"))
-            .clicked()
+        ui.label(crate::i18n::say("Папка загрузок"));
+        *changed |= ui
+            .add(
+                egui::TextEdit::singleline(&mut app.config.download_dir)
+                    .hint_text(crate::i18n::say("по умолчанию папка Музыка/Musicol"))
+                    .desired_width(px(240.0)),
+            )
+            .changed();
+        if icon_tip(
+            ui,
+            Glyph::Folder,
+            px(16.0),
+            false,
+            palette,
+            crate::i18n::say("Выбрать папку загрузок"),
+        )
+        .clicked()
         {
             if let Some(folder) = rfd::FileDialog::new()
                 .set_title(crate::i18n::say("Папка для скачанной музыки"))
@@ -3043,14 +3058,6 @@ fn section_library(
                 app.mark_dirty();
             }
         }
-        ui.label(crate::i18n::say("Папка загрузок"));
-        *changed |= ui
-            .add(
-                egui::TextEdit::singleline(&mut app.config.download_dir)
-                    .hint_text(crate::i18n::say("по умолчанию папка Музыка/Musicol"))
-                    .desired_width(px(240.0)),
-            )
-            .changed();
     });    }
 
 }
@@ -3430,11 +3437,7 @@ fn section_system(
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
                 ui.label(crate::i18n::t("settings.language"));
-                for (code, name) in [
-                    ("ru", crate::i18n::say("Русский")),
-                    ("en", "English"),
-                    ("zh", "中文"),
-                ] {
+                for (code, name) in [("ru", "Русский"), ("en", "English"), ("zh", "中文")] {
                     let active = settings.lang == code;
                     if ui
                         .add(egui::Button::new(name).selected(active))
