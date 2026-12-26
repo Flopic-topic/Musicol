@@ -349,7 +349,13 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     }
     let time = ui.ctx().input(|input| input.time);
     let (month, day) = theme::today_month_day();
-    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
+    // Украшения — только над панелью плеера: сквозь её полупрозрачный фон частицы
+    // выглядели как лишние плашки внизу окна.
+    let decor_area = Rect::from_min_max(
+        area.min,
+        Pos2::new(area.max.x, (area.max.y - px(settings.transport_height) - px(14.0)).max(area.min.y)),
+    );
+    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), decor_area, time);
 
     if app.config.mode == "Mini" {
         crate::mini::draw(app, ui, &palette);
