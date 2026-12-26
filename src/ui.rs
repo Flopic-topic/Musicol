@@ -901,7 +901,9 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
             );
             ui.add_space(px(10.0));
             if app.view == View::Queue {
-                if pill_button(ui, crate::i18n::t("header.shuffle"), app.queue.shuffle, palette)
+                // Это разовое действие, а не режим: не подсвечиваем его, даже если
+                // в плеере включено случайное воспроизведение.
+                if pill_button(ui, crate::i18n::t("header.shuffle"), false, palette)
                     .on_hover_text(crate::i18n::t("header.shuffle.hint"))
                     .clicked()
                 {
@@ -3429,17 +3431,16 @@ fn section_system(
                 ui.add_space(px(16.0));
                 ui.label(crate::i18n::t("settings.language"));
                 for (code, name) in [("ru", "Русский"), ("en", "English"), ("zh", "中文")] {
-                    let active = settings.lang == code;
+                    let active = crate::i18n::lang().code() == code;
                     if ui
                         .add(egui::Button::new(name).selected(active))
                         .on_hover_text(crate::i18n::t("settings.language.hint"))
                         .clicked()
                     {
-                        // Язык меняем сразу в настройках: тему заново не применяем,
-                        // иначе стили и палитра мигают при переключении.
                         settings.lang = code.to_string();
                         app.config.settings.lang = code.to_string();
                         crate::i18n::set(crate::i18n::Lang::from_code(code));
+                        *changed = true;
                         app.mark_dirty();
                     }
                 }
