@@ -3255,51 +3255,73 @@ mod tests {
 /// Сочетание, которое человек только что нажал: «ctrl+shift+k».
 fn captured_chord(ctx: &egui::Context) -> Option<String> {
     let mut pressed: Option<String> = None;
+    let modifiers_text = |modifiers: &egui::Modifiers| {
+        let mut parts: Vec<String> = Vec::new();
+        if modifiers.ctrl || modifiers.command {
+            parts.push("ctrl".to_string());
+        }
+        if modifiers.alt {
+            parts.push("alt".to_string());
+        }
+        if modifiers.shift {
+            parts.push("shift".to_string());
+        }
+        parts
+    };
     ctx.input(|input| {
         for event in &input.events {
-            let egui::Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-            else {
-                continue;
-            };
-            // Модификаторы сами по себе не считаем.
-            if matches!(
-                key,
-                egui::Key::ControlLeft
-                    | egui::Key::ControlRight
-                    | egui::Key::ShiftLeft
-                    | egui::Key::ShiftRight
-                    | egui::Key::AltLeft
-                    | egui::Key::AltRight
-            ) {
-                continue;
+            match event {
+                egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => {
+                    // Модификаторы сами по себе не считаем.
+                    if matches!(
+                        key,
+                        egui::Key::ControlLeft
+                            | egui::Key::ControlRight
+                            | egui::Key::ShiftLeft
+                            | egui::Key::ShiftRight
+                            | egui::Key::AltLeft
+                            | egui::Key::AltRight
+                    ) {
+                        continue;
+                    }
+                    let mut parts = modifiers_text(modifiers);
+                    let name = match key {
+                        egui::Key::ArrowUp => "up".to_string(),
+                        egui::Key::ArrowDown => "down".to_string(),
+                        egui::Key::ArrowLeft => "left".to_string(),
+                        egui::Key::ArrowRight => "right".to_string(),
+                        egui::Key::Space => "space".to_string(),
+                        egui::Key::Enter => "return".to_string(),
+                        egui::Key::Escape => "escape".to_string(),
+                        other => format!("{other:?}").to_lowercase(),
+                    };
+                    parts.push(name);
+                    pressed = Some(parts.join("+"));
+                }
+                egui::Event::PointerButton {
+                    button,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => {
+                    let mut parts = modifiers_text(modifiers);
+                    let name = match button {
+                        egui::PointerButton::Primary => "mouseleft",
+                        egui::PointerButton::Secondary => "mouseright",
+                        egui::PointerButton::Middle => "mousemiddle",
+                        egui::PointerButton::Extra1 => "mouseback",
+                        egui::PointerButton::Extra2 => "mouseforward",
+                    };
+                    parts.push(name.to_string());
+                    pressed = Some(parts.join("+"));
+                }
+                _ => {}
             }
-            let mut parts: Vec<String> = Vec::new();
-            if modifiers.ctrl || modifiers.command {
-                parts.push("ctrl".to_string());
-            }
-            if modifiers.alt {
-                parts.push("alt".to_string());
-            }
-            if modifiers.shift {
-                parts.push("shift".to_string());
-            }
-            let name = match key {
-                egui::Key::ArrowUp => "up".to_string(),
-                egui::Key::ArrowDown => "down".to_string(),
-                egui::Key::ArrowLeft => "left".to_string(),
-                egui::Key::ArrowRight => "right".to_string(),
-                egui::Key::Space => "space".to_string(),
-                egui::Key::Enter => "return".to_string(),
-                egui::Key::Escape => "escape".to_string(),
-                other => format!("{other:?}").to_lowercase(),
-            };
-            parts.push(name);
-            pressed = Some(parts.join("+"));
         }
     });
     pressed

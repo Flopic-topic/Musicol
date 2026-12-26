@@ -96,6 +96,11 @@ fn canonical_key(raw: &str) -> String {
         "volumeup" | "vol+" => "VolumeUp".to_string(),
         "volumedown" | "vol-" => "VolumeDown".to_string(),
         "volumemute" | "mute" => "VolumeMute".to_string(),
+        "mouseleft" | "lmb" | "mouse1" => "MouseLeft".to_string(),
+        "mouseright" | "rmb" | "mouse2" => "MouseRight".to_string(),
+        "mousemiddle" | "mmb" | "mouse3" => "MouseMiddle".to_string(),
+        "mouseback" | "xbutton1" | "mouse4" => "MouseBack".to_string(),
+        "mouseforward" | "xbutton2" | "mouse5" => "MouseForward".to_string(),
         other => other.to_uppercase(),
     }
 }
@@ -114,6 +119,11 @@ fn vk_for(key: &str) -> Option<i32> {
         "VolumeUp" => 0xAF,
         "VolumeDown" => 0xAE,
         "VolumeMute" => 0xAD,
+        "MouseLeft" => 0x01,
+        "MouseRight" => 0x02,
+        "MouseMiddle" => 0x04,
+        "MouseBack" => 0x05,
+        "MouseForward" => 0x06,
         other if other.len() == 1 => other.chars().next()? as i32,
         other if other.starts_with('F') => {
             let number: i32 = other[1..].parse().ok()?;
@@ -282,6 +292,14 @@ mod tests {
             let text = defaults.get(id).unwrap_or_else(|| panic!("нет сочетания для {id}"));
             assert!(Chord::parse(text).is_some(), "не разбирается: {id} → {text}");
         }
+    }
+
+    #[test]
+    fn mouse_buttons_are_supported() {
+        let chord = Chord::parse("mouseback").expect("мышь");
+        assert_eq!(chord.key, "MouseBack");
+        assert_eq!(chord.vk(), Some(0x05));
+        assert_eq!(Chord::parse("ctrl+mouseright").map(|c| c.text()).as_deref(), Some("Ctrl+MouseRight"));
     }
 
     #[test]

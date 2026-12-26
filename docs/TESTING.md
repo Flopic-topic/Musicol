@@ -7,7 +7,7 @@
 export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
 cd /c/Users/Ivan/Desktop/Musicol/src
 
-cargo test --workspace                        # ~1 секунда, 219 тестов (+32 живых ignored)
+cargo test --workspace                        # ~1 секунда, 220 тестов (+32 живых ignored)
 cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один живой тест с выводом
 ```
 
@@ -18,7 +18,7 @@ cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один жи�
 | `src` (окно) | 124 | `app::*_tests`, `ui::settings_tests`, `keys`, `system`, страж локализации |
 | `crates/musicol-fetch` | 46 | разбор площадок и дат, SoundCloud со страницы, тексты, сверка длительности, хеши |
 | `crates/musicol-core` | 12 | звук, имена, база, теги, тема, декор |
-| `crates/musicol-tokens` | 37 | хранилище токенов, браузер, ListenBrainz, аккаунты |
+| `crates/musicol-tokens` | 38 | хранилище токенов, браузер, ListenBrainz, аккаунты |
 
 Живые тесты после переезда ищутся по пакетам: сеть — `crates/musicol-fetch/src/net/`,
 токены — `crates/musicol-tokens/src/`.
