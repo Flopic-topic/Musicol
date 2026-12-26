@@ -56,6 +56,7 @@ UI-поток (eframe)                  фоновые потоки
   config.json     настройки: тема, поведение, источники, звук, окно
   musicol.log     журнал; actions.log — что нажимали; crash.log — паника
   plugins\<id>\   установленные расширения
+  artist_icons.json  найденные аватары исполнителей (ссылка или пусто)
   backup\         копии library-YYYY-MM-DD.db, до 7 штук (VACUUM INTO при старте)
   web\            профили браузера и токены (DPAPI)
 ```

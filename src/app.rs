@@ -889,6 +889,11 @@ pub struct App {
     artist_icon_busy: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     artist_icon_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
     artist_icon_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
+    /// Текстуры аватаров: отдельно от превью поиска, чтобы не сбрасывались.
+    artist_thumbs: HashMap<String, egui::TextureHandle>,
+    artist_thumbs_asked: HashSet<String>,
+    artist_thumbs_tx: std::sync::mpsc::Sender<(String, egui::ColorImage)>,
+    artist_thumbs_rx: std::sync::mpsc::Receiver<(String, egui::ColorImage)>,
     pub download_status: String,
     pub downloading: bool,
     /// Площадка для поиска: 0 — YouTube, 1 — SoundCloud.
@@ -1029,6 +1034,8 @@ impl App {
         let (net_sender, net_receiver) = std::sync::mpsc::channel();
         let (thumbs_tx, thumbs_rx) = std::sync::mpsc::channel();
         let (artist_icon_tx, artist_icon_rx) = std::sync::mpsc::channel();
+        let (artist_thumbs_tx, artist_thumbs_rx) = std::sync::mpsc::channel();
+        let artist_icons = load_artist_icons();
         let (db, db_error) = match Db::open(&db_path()) {
             Ok(db) => {
                 // Копия не чаще раза в сутки: в имени дата, старые чистятся.
@@ -1111,11 +1118,15 @@ impl App {
             thumbs_asked: HashSet::new(),
             thumbs_tx,
             thumbs_rx,
-            artist_icons: HashMap::new(),
+            artist_icons,
             artist_icon_asked: HashSet::new(),
             artist_icon_busy: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             artist_icon_tx,
             artist_icon_rx,
+            artist_thumbs: HashMap::new(),
+            artist_thumbs_asked: HashSet::new(),
+            artist_thumbs_tx,
+            artist_thumbs_rx,
             download_status: String::new(),
             downloading: false,
             download_platform: 0,
@@ -2285,13 +2296,53 @@ impl App {
     /// Круглая иконка исполнителя: адрес ищется в SoundCloud и Яндекс.Музыке в фоне
     /// (не больше трёх заданий сразу), сама картинка — через общий кеш превью.
     pub fn artist_icon(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureId> {
+        while let Ok((url, image)) = self.artist_thumbs_rx.try_recv() {
+            let texture = ctx.load_texture(
+                format!("artist-{url}"),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.artist_thumbs.insert(url, texture);
+        }
         while let Ok((key, url)) = self.artist_icon_rx.try_recv() {
             self.artist_icon_busy
                 .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             self.artist_icons.insert(key, url);
+            save_artist_icons(&self.artist_icons);
         }
         if let Some(entry) = self.artist_icons.get(name).cloned() {
-            return entry.and_then(|url| self.thumbnail(ctx, &url));
+            let Some(url) = entry else {
+                return None;
+            };
+            if let Some(texture) = self.artist_thumbs.get(&url) {
+                return Some(texture.id());
+            }
+            if self.artist_thumbs_asked.insert(url.clone()) {
+                let sender = self.artist_thumbs_tx.clone();
+                let address = url.clone();
+                let context = ctx.clone();
+                let _ = std::thread::Builder::new()
+                    .name("musicol-artist-thumb".into())
+                    .spawn(move || {
+                        crate::app::mark_background_thread();
+                        let Some(bytes) = crate::net::download_bytes(&address) else {
+                            return;
+                        };
+                        let Ok(image) = image::load_from_memory(&bytes) else {
+                            return;
+                        };
+                        let small =
+                            image.resize_to_fill(96, 96, image::imageops::FilterType::Triangle);
+                        let rgba = small.to_rgba8();
+                        let color = egui::ColorImage::from_rgba_unmultiplied(
+                            [rgba.width() as usize, rgba.height() as usize],
+                            rgba.as_raw(),
+                        );
+                        let _ = sender.send((address, color));
+                        context.request_repaint();
+                    });
+            }
+            return None;
         }
         if !self.artist_icon_asked.insert(name.to_string()) {
             return None;
@@ -3249,6 +3300,35 @@ mod tests {
         assert_eq!(config.rg_mode(), RgMode::Track);
         config.rg = "Off".into();
         assert_eq!(config.rg_mode(), RgMode::Off);
+    }
+}
+
+fn artist_icons_path() -> PathBuf {
+    data_dir().join("artist_icons.json")
+}
+
+fn load_artist_icons() -> HashMap<String, Option<String>> {
+    std::fs::read_to_string(artist_icons_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<HashMap<String, String>>(&text).ok())
+        .map(|map| {
+            map.into_iter()
+                .map(|(key, value)| {
+                    let value = value.trim().to_string();
+                    (key, if value.is_empty() { None } else { Some(value) })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn save_artist_icons(icons: &HashMap<String, Option<String>>) {
+    let saved: HashMap<String, String> = icons
+        .iter()
+        .map(|(key, value)| (key.clone(), value.clone().unwrap_or_default()))
+        .collect();
+    if let Ok(text) = serde_json::to_string_pretty(&saved) {
+        let _ = std::fs::write(artist_icons_path(), text);
     }
 }
 
