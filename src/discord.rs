@@ -4,7 +4,7 @@
 use std::sync::mpsc::{channel, Sender};
 
 /// ID приложения Discord для Rich Presence: без него подключение невозможно.
-pub const CLIENT_ID: &str = "123456789012345678";
+pub const CLIENT_ID: &str = "1586456646521983058";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Activity {
