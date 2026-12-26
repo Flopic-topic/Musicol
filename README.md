@@ -77,64 +77,61 @@ cargo build --release                   # полная сборка для ра�
 Коротко: у них зрелость и экосистема, у нас — пополнение, подписывание и оформление
 в одном приложении, без внешних утилит.
 
-## Скачивание и внешние программы
-
-Официальная сборка Musicol **не содержит** `yt-dlp`, `ffmpeg` и кода скачивания.
-Загрузки — это отдельное расширение `downloads-plugin.zip` (исходник —
-`crates/downloads-plugin/`), которое пользователь ставит сам. Расширение при первой
-загрузке находит или скачивает `yt-dlp.exe` и `ffmpeg` с проверкой SHA-256 и кладёт их
-рядом с собой; в поставку Musicol они не входят.
-
-- yt-dlp — Unlicense (public domain): https://github.com/yt-dlp/yt-dlp
-- ffmpeg — отдельная программа, условия распространения зависят от сборки
-  (LGPL или GPL): https://ffmpeg.org/legal.html
-
-Скачивание с площадок может нарушать их условия использования. Ответственность
-за использование лежит на пользователе. Проект не связан с YouTube, SoundCloud,
-Яндекс.Музыкой и правообладателями.
-
-Скачивание с площадок может нарушать их условия использования. Ответственность
-за использование лежит на пользователе. Проект не связан с YouTube, SoundCloud,
-Яндекс.Музыкой и правообладателями.
-
 ## Автор, версия и подпись
 
 - Автор: **Flopic_topic**
 - Версия: **0.1-0.3R1B** (в свойствах exe: «Подробно» → «Версия продукта»)
-- Лицензия: MIT (`LICENSE`)
+- Лицензия: MIT ([LICENSE](LICENSE))
 
 exe пока **не подписан** цифровой подписью: для этого нужен сертификат подписи кода.
 Поэтому SmartScreen показывает «Windows защитила ваш компьютер» — это ожидаемо,
-нужно нажать «Подробнее» → «Выполнить в любом случае». Когда появится сертификат,
-подпись ставится так:
+нужно нажать «Подробнее» → «Выполнить в любом случае».
 
-```powershell
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a Musicol.exe
-```
+## Расширения и загрузки
 
-## Резервная копия
+Официальная сборка **не содержит** `yt-dlp`, `ffmpeg` и кода скачивания. Загрузки —
+отдельное расширение: [Настройки → Система → Расширения] → установить
+`downloads-plugin.zip` → «Проверить» → «Скачивать через него». Плагин сам находит или
+скачивает `yt-dlp.exe` и `ffmpeg` с проверкой SHA-256; в поставку Musicol они не входят.
 
-```cmd
-toolsackup.cmd "D:\Musicol-backup"
-```
+- `crates/downloads-plugin` — готовое расширение на Rust (`downloader.exe`).
+- `examples/downloads-plugin` — пример протокола на Python.
+- `examples/visualizer-plugin` — пример экрана расширения (`capabilities = ["ui"]`).
+- Гайд: [`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md), протокол: [`docs/PLUGINS.md`](docs/PLUGINS.md),
+  короткая инструкция: [`docs/PLUGIN_DOWNLOAD_SHORT.md`](docs/PLUGIN_DOWNLOAD_SHORT.md).
 
-Одна команда: git bundle со всей историей, архив исходников, библиотека и настройки.
+- yt-dlp — Unlicense: https://github.com/yt-dlp/yt-dlp
+- ffmpeg — отдельная программа (LGPL/GPL): https://ffmpeg.org/legal.html
 
-## Расширения
+Скачивание с площадок может нарушать их условия использования. Ответственность
+за использование лежит на пользователе. Проект не связан с YouTube, SoundCloud,
+Яндекс.Музыкой и правообладателями.
 
-Качать можно как встроенным загрузчиком (полная сборка), так и расширением:
-Настройки → Система → **Расширения**.
+## Предупреждение об ИИ
 
-- `crates\downloads-plugin` — готовое расширение на Rust (`downloader.exe`): поиск и
-  скачивание через yt-dlp, инструменты находит или скачивает сам с проверкой SHA-256.
-- `examples\downloads-plugin` — пример того же протокола на Python.
-- Протокол — `docs\PLUGINS.md`.
+Почти всё в проекте — код, интерфейс, тексты и документация — сделано с помощью
+искусственного интеллекта. Возможны баги, странности и недоделки: пользуйся с
+осторожностью, делай резервные копии музыки и настроек. Сообщения о проблемах
+приветствуются.
+
+## Поддержать проект
+
+- Boosty / DonationAlerts: https://www.donationalerts.com/r/8flopic_topic8
+- DonateX: https://donatex.gg/donate/ZimerRU
+
+Криптовалюта:
+
+- **TRON (TRC20):** `TKPmpnkdTdsBP6DDTVpnPNa7zYVkuXve1o`
+- **GRAM (TONCOIN):** `UQAjYtMlg6jd9BkPUeZTaXmdiT-5Vcm8RDCk3VrdIAgNE_-Y`
+- **BITCOIN (BTC):** `bc1qehhmvv85sk4y0zhppujrr4hjadrvs0k06cumqt`
+- **ETHEREUM (ETH):** `0xEa8bF28178FF9D5e0a1AF86f5544CC6829ad9171`
 
 ## Документы
 
-`docs\PRODUCT.md` — что и зачем; `docs\ARCHITECTURE.md` — устройство;
-`docs\PITFALLS.md` — разобранные баги и запреты; `docs\CORE.md` — как шёл перенос
-на пакеты; `docs\TESTING.md` — тесты; `docs\ROLLBACK.md` — откат; `docs\VPN.md` — какие процессы добавить в VPN;
-`docs\AGENT_LESSONS.md` — ошибки процесса.
+`docs/PRODUCT.md` — что и зачем; `docs/ARCHITECTURE.md` — устройство;
+`docs/PITFALLS.md` — разобранные баги и запреты; `docs/CORE.md` — как шёл перенос
+на пакеты; `docs/TESTING.md` — тесты; `docs/ROLLBACK.md` — откат; `docs/VPN.md` — какие
+процессы добавить в VPN; `docs/AGENT_LESSONS.md` — ошибки процесса;
+`docs/BUGS.md` — реестр багов; `docs/FEATURES.md` — план фич.
 
 Лицензия — MIT (`LICENSE`).
