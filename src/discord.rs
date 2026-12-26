@@ -6,6 +6,9 @@ use std::sync::mpsc::{channel, Sender};
 /// ID приложения Discord для Rich Presence: без него подключение невозможно.
 pub const CLIENT_ID: &str = "1586456646521983058";
 
+/// Ссылка на страницу проекта для кнопки под активностью; пусто — кнопки нет.
+pub const PROJECT_URL: &str = "";
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Activity {
     pub title: String,
@@ -29,13 +32,18 @@ impl Activity {
         let activity = if self.title.trim().is_empty() {
             "null".to_string()
         } else {
-            serde_json::json!({
+            let mut activity = serde_json::json!({
                 "type": 0,
                 "details": self.title,
                 "state": self.artist,
                 "timestamps": { "start": start, "end": start + self.duration_ms / 1000 },
-            })
-            .to_string()
+            });
+            if !PROJECT_URL.is_empty() {
+                activity["buttons"] = serde_json::json!([
+                    { "label": "GitHub проекта", "url": PROJECT_URL }
+                ]);
+            }
+            activity.to_string()
         };
         format!(
             r#"{{"cmd":"SET_ACTIVITY","args":{{"pid":{},"activity":{}}},"nonce":"musicol"}}"#,
