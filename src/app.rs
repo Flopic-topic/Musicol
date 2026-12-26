@@ -2003,6 +2003,8 @@ impl App {
             "mute" => self.toggle_mute(),
             "shuffle" => self.toggle_shuffle(),
             "repeat" => self.cycle_repeat(),
+            "back" => self.go_back(),
+            "forward" => self.go_forward(),
             "show" => {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

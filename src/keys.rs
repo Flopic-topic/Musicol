@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 
 /// Действия, которым можно назначить сочетание.
-pub const ACTIONS: [(&str, &str); 9] = [
+pub const ACTIONS: [(&str, &str); 11] = [
     ("play_pause", "Пауза / играть"),
     ("next", "Следующий трек"),
     ("prev", "Предыдущий трек"),
@@ -19,6 +19,8 @@ pub const ACTIONS: [(&str, &str); 9] = [
     ("mute", "Тишина"),
     ("shuffle", "Перемешать"),
     ("repeat", "Повтор"),
+    ("back", "Назад"),
+    ("forward", "Вперёд"),
     ("show", "Показать окно"),
 ];
 
@@ -137,6 +139,8 @@ pub fn defaults() -> BTreeMap<String, String> {
         ("mute".to_string(), "VolumeMute".to_string()),
         ("shuffle".to_string(), "Ctrl+S".to_string()),
         ("repeat".to_string(), "Ctrl+R".to_string()),
+        ("back".to_string(), "Alt+Left".to_string()),
+        ("forward".to_string(), "Alt+Right".to_string()),
         ("show".to_string(), "Ctrl+Shift+M".to_string()),
     ])
 }
