@@ -7,7 +7,7 @@
 export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
 cd /c/Users/Ivan/Desktop/Musicol/src
 
-cargo test --workspace                        # ~1 секунда, 180 тестов
+cargo test --workspace                        # ~1 секунда, 218 тестов (+32 живых ignored)
 cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один живой тест с выводом
 ```
 
@@ -15,10 +15,10 @@ cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один жи�
 
 | Пакет | Тестов | Что проверяет |
 | --- | ---: | --- |
-| `src` (окно) | 108 | `app::*_tests`, `ui::settings_tests`, `keys`, `system` |
-| `crates/musicol-fetch` | 32 | разбор площадок, тексты, сверка длительности, хеши |
-| `crates/musicol-core` | 29 | звук, имена, база, теги, тема, декор |
-| `crates/musicol-tokens` | 11 | хранилище токенов и запуск браузера |
+| `src` (окно) | 124 | `app::*_tests`, `ui::settings_tests`, `keys`, `system`, страж локализации |
+| `crates/musicol-fetch` | 45 | разбор площадок и дат, SoundCloud со страницы, тексты, сверка длительности, хеши |
+| `crates/musicol-core` | 12 | звук, имена, база, теги, тема, декор |
+| `crates/musicol-tokens` | 37 | хранилище токенов, браузер, ListenBrainz, аккаунты |
 
 Живые тесты после переезда ищутся по пакетам: сеть — `crates/musicol-fetch/src/net/`,
 токены — `crates/musicol-tokens/src/`.
@@ -60,6 +60,7 @@ grep -c -a "ffmpeg-static" target/x86_64-pc-windows-gnu/release/musicol.exe   # 
 - `live_restart_storm_keeps_playing` — 30 перезапусков со сменой скорости и перемоткой за <1 с, позиция не уезжает.
 - `live_media_info_and_embed` — yt-dlp отдаёт название, канал и превью, теги и обложка пишутся в файл.
 - `live_download_with_progress` — скачивание с прогрессом 100 %, теги и обложка на месте.
+- `live_soundcloud_download_tags` — скачивание по ссылке SoundCloud: «автор — название» и теги в файле.
 - `live_repair_file` — дооформление файла: автор, альбом и обложка.
 - `live_cover_color` — главный цвет обложки реального файла.
 - `live_lyrics_search`, `live_metadata_search`, `live_similar_search`, `live_platform_search` — сетевые поиски.

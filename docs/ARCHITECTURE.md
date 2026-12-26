@@ -11,10 +11,10 @@
 
 | Пакет | Строк | Что внутри |
 | --- | ---: | --- |
-| `src/` | 11 777 | окно: `app` (+`playback`, `queue`, `search`, `plugins_ui`), `ui`, `mini`, `keys`, `icons`, `system` |
-| `crates/musicol-core` | 7 735 | модель, база, сканирование, звук, теги, имена, тема, оформление, пути, плагины |
-| `crates/musicol-fetch` | 4 433 | обложки, тексты, сведения, похожие, площадки, yt-dlp и ffmpeg |
-| `crates/musicol-tokens` | 791 | вход в аккаунты: DPAPI-хранилище, cookie из браузеров, отладочный порт |
+| `src/` | 14 406 | окно: `app` (+`playback`, `queue`, `search`, `plugins_ui`), `ui`, `mini`, `keys`, `icons`, `system`, `i18n` |
+| `crates/musicol-core` | 9 206 | модель, база, сканирование, звук, теги, имена, тема, оформление, пути, плагины |
+| `crates/musicol-fetch` | 5 040 | обложки, тексты, сведения, похожие, площадки, yt-dlp и ffmpeg |
+| `crates/musicol-tokens` | 869 | вход в аккаунты: DPAPI-хранилище, cookie из браузеров, отладочный порт |
 
 Пути `crate::model::…`, `crate::net::…` в окне работают как раньше: `src/main.rs`
 делает `pub use musicol_core::{…}` и `pub use musicol_fetch::{accounts, net}`.
@@ -82,7 +82,14 @@ UI-поток (eframe)                  фоновые потоки
   источников с общим бюджетом и ранним выходом; тексты сверяются с треком по автору,
   названию и длительности.
 - `net::download` — yt-dlp и ffmpeg, поиск по площадкам, очередь, сверка длительности
-  после скачивания (защита от перезаливов slowed/reverb).
+  после скачивания (защита от перезаливов slowed/reverb). Поиск идёт без `--flat-playlist`
+  (там нет даты выхода) и с `--ignore-errors` (DRM-ролики SoundCloud не обрывают выдачу);
+  в `DownloadOption.date` кладётся `upload_date`/`release_date` или `releaseDate` Яндекса
+  в виде `YYYY-MM-DD`.
+- `net::covers::soundcloud_cover_from_url` — обложка `og:image` со страницы трека;
+  `soundcloud_page_meta` — «автор — название» из `og:title`/`<title>`/`soundTitle__title`
+  как резерв, если имя файла не разобралось. `net::meta::embed_download_metadata` пишет
+  теги и обложку, для SoundCloud добирает подпись со страницы.
 - `net::accounts` — Яндекс.Музыка по токену, плейлисты, токен Spotify.
 - Вход в аккаунты — `musicol-tokens`: отдельный профиль браузера в `%APPDATA%\Musicol\web`
   и чтение токена через отладочный порт; токены шифруются DPAPI.
@@ -106,6 +113,12 @@ Musicol дописывает сам (`net::tag_external_file`). Подробно
   (`SETTINGS_KEYWORDS`).
 - Строки списка — карточки со скруглением; обложки запрашиваются только для видимых строк.
 - Оформление: готовые схемы, ручная палитра, многоцветный градиент, фон-картинка, волны.
+
+## Локализация (`src/i18n.rs`)
+
+- Три языка: русский, английский, китайский (`Lang::{Ru, En, Zh}`, код в `settings.lang`).
+- `say`/`fill` переводят по русскому тексту (`EN_BY_RU`, `ZH_BY_RU` с откатом на английский),
+  `t` — по коротким ключам (`RU`, `EN`, `ZH_KEYS`). Подробности — `docs/I18N.md`.
 
 ## Кадры и рендерер
 

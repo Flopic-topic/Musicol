@@ -423,6 +423,31 @@ mod tests {
 
     #[test]
     #[ignore]
+    fn live_soundcloud_download_tags() {
+        let dir = musicol_core::model::temp_sub("tests/soundcloud");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = download_audio(
+            "https://soundcloud.com/forss/flickermood",
+            &dir,
+            20,
+            Platform::Soundcloud,
+        )
+        .expect("скачивание SoundCloud прошло");
+        let meta = musicol_core::library::read_meta(&path).expect("метаданные читаются");
+        println!(
+            "файл: {}, теги: «{}» / {}, обложка {}",
+            path.display(),
+            meta.title,
+            meta.artist,
+            meta.has_art
+        );
+        assert_eq!(meta.artist, "Forss");
+        assert!(meta.title.to_lowercase().contains("flickermood"));
+        println!("обложка в тегах: {}", meta.has_art);
+    }
+
+    #[test]
+    #[ignore]
     fn live_download_with_progress() {
         let dir = musicol_core::model::temp_sub("tests/download");
         std::fs::create_dir_all(&dir).unwrap();

@@ -590,9 +590,12 @@ pub fn search_platform_result(
     let ytdlp = ensure_ytdlp()?;
     let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
     // Без `--flat-playlist`: в плоском списке yt-dlp не отдаёт дату выхода видео.
+    // `--ignore-errors` пропускает недоступные ролики (DRM на SoundCloud), иначе один
+    // такой результат обрывает весь поиск.
     let output = ytdlp_command(&ytdlp)
         .args([
             "--dump-single-json",
+            "--ignore-errors",
             "--no-playlist",
             "--no-warnings",
             "--socket-timeout",
@@ -601,15 +604,18 @@ pub fn search_platform_result(
         ])
         .output();
     let output = output.map_err(|error| error.to_string())?;
-    if !output.status.success() {
+    // С `--ignore-errors` yt-dlp печатает JSON с годными результатами, но выходит
+    // с кодом 1, если часть роликов (DRM на SoundCloud) не разобралась.
+    let found = serde_json::from_slice::<Value>(&output.stdout)
+        .ok()
+        .map(|json| parse_platform_json(&json, platform))
+        .filter(|found| output.status.success() || !found.is_empty());
+    let Some(found) = found else {
         let error = String::from_utf8_lossy(&output.stderr);
         let error = error.lines().last().unwrap_or("ошибка").to_string();
         musicol_core::paths::log_line(&format!("поиск на {}: {error}", platform.name()));
         return Err(error);
-    }
-    let found = serde_json::from_slice::<Value>(&output.stdout)
-        .map(|json| parse_platform_json(&json, platform))
-        .unwrap_or_default();
+    };
     musicol_core::paths::log_line(&format!(
         "поиск на {}: вариантов {}",
         platform.name(),

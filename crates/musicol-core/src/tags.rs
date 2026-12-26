@@ -31,10 +31,15 @@ pub fn write_tags(path: &Path, edit: &TagEdit) -> Result<WriteReport, String> {
         Ok(report) => Ok(report),
         // Файл со странным контейнером lofty не разбирает: тогда теги
         // ставит ffmpeg, он перекодирует копию потока без потерь.
-        Err(error) => match write_tags_ffmpeg(path, edit) {
-            Ok(report) => Ok(report),
-            Err(fallback) => Err(format!("{error}; ffmpeg: {fallback}")),
-        },
+        Err(error) => {
+            crate::paths::log_line(&format!(
+                "теги: lofty не справился ({error}), пробую ffmpeg"
+            ));
+            match write_tags_ffmpeg(path, edit) {
+                Ok(report) => Ok(report),
+                Err(fallback) => Err(format!("{error}; ffmpeg: {fallback}")),
+            }
+        }
     }
 }
 
@@ -404,4 +409,5 @@ mod mime_tests {
         assert!(matches!(detect_mime(b"xxxx"), MimeType::Jpeg));
     }
 }
+
 

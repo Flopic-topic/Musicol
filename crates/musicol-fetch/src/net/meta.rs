@@ -526,6 +526,7 @@ pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
         .as_deref()
         .and_then(download_bytes)
         .filter(|bytes| bytes.len() > 1024);
+    let has_cover = cover.is_some();
     let edit = musicol_core::tags::TagEdit {
         title: Some(title.clone()).filter(|value| !value.trim().is_empty()),
         artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
@@ -535,7 +536,7 @@ pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
     match musicol_core::tags::write_tags(path, &edit) {
         Ok(report) => musicol_core::paths::log_line(&format!(
             "скачивание: теги записаны («{artist} — {title}», обложка {})",
-            if report.cover_saved { "есть" } else { "нет" }
+            if has_cover && report.cover_saved { "есть" } else { "нет" }
         )),
         Err(error) => musicol_core::paths::log_line(&format!("скачивание: теги не записались: {error}")),
     }

@@ -4925,7 +4925,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             .on_hover_text(BLOCKED_HINT);
             ui.add(
                 egui::TextEdit::singleline(&mut app.download_target)
-                    .hint_text(crate::i18n::say("https://youtu.be/… или Кошка Пыль"))
+                    .hint_text(crate::i18n::say("https://youtu.be/… или 5opka & MellSher VPN"))
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(px(6.0));
