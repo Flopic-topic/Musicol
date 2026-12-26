@@ -21,9 +21,10 @@ pub fn data_dir() -> PathBuf {
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|path| path.parent().map(PathBuf::from));
+        // Только явный маркер: оставшаяся после отключения папка data режим не включает.
         let portable = exe_dir
             .as_ref()
-            .map(|dir| dir.join("portable.txt").exists() || dir.join("data").is_dir())
+            .map(|dir| dir.join("portable.txt").exists())
             .unwrap_or(false);
         let appdata = std::env::var_os("APPDATA")
             .map(PathBuf::from)
