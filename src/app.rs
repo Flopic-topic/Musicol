@@ -792,6 +792,9 @@ pub struct App {
     pub volume: f32,
     pub muted: bool,
     pub view: View,
+    /// История переходов как в браузере: назад и вперёд по открытым разделам.
+    view_history: Vec<View>,
+    view_history_pos: usize,
     pub search: String,
     pub tracks: Vec<Track>,
     pub track_index: HashMap<i64, Track>,
@@ -1045,6 +1048,8 @@ impl App {
             muted: config.muted,
             config,
             view: View::Songs,
+            view_history: vec![View::Songs],
+            view_history_pos: 0,
             search: String::new(),
             tracks: Vec::new(),
             track_index: HashMap::new(),
@@ -2232,6 +2237,49 @@ impl App {
         None
     }
 
+    /// Запоминает переход в новый раздел; возврат/вперёд двигают только указатель.
+    fn track_view_history(&mut self) {
+        if self.view_history.is_empty() {
+            self.view_history.push(self.view.clone());
+            self.view_history_pos = 0;
+            return;
+        }
+        if self.view_history[self.view_history_pos] == self.view {
+            return;
+        }
+        self.view_history.truncate(self.view_history_pos + 1);
+        self.view_history.push(self.view.clone());
+        if self.view_history.len() > 64 {
+            let excess = self.view_history.len() - 64;
+            self.view_history.drain(0..excess);
+        }
+        self.view_history_pos = self.view_history.len() - 1;
+    }
+
+    pub fn can_go_back(&self) -> bool {
+        self.view_history_pos > 0
+    }
+
+    pub fn can_go_forward(&self) -> bool {
+        self.view_history_pos + 1 < self.view_history.len()
+    }
+
+    pub fn go_back(&mut self) {
+        if !self.can_go_back() {
+            return;
+        }
+        self.view_history_pos -= 1;
+        self.view = self.view_history[self.view_history_pos].clone();
+    }
+
+    pub fn go_forward(&mut self) {
+        if !self.can_go_forward() {
+            return;
+        }
+        self.view_history_pos += 1;
+        self.view = self.view_history[self.view_history_pos].clone();
+    }
+
     /// Круглая иконка исполнителя: адрес ищется в SoundCloud и Яндекс.Музыке в фоне
     /// (не больше трёх заданий сразу), сама картинка — через общий кеш превью.
     pub fn artist_icon(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureId> {
@@ -2758,6 +2806,7 @@ impl App {
 impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.track_view_history();
         self.ensure_system(frame);
         self.poll_system(ctx);
         if let Some(watcher) = self.key_watcher.as_ref() {

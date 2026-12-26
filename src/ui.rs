@@ -561,6 +561,25 @@ fn top_bar(app: &mut App, ui: &mut Ui, palette: &Palette) {
         );
         ui.add_space(px(16.0));
 
+        // Навигация как в браузере: назад и вперёд по истории разделов.
+        let can_back = app.can_go_back();
+        if ui
+            .add_enabled(can_back, egui::Button::new("←"))
+            .on_hover_text(crate::i18n::say("Назад"))
+            .clicked()
+        {
+            app.go_back();
+        }
+        let can_forward = app.can_go_forward();
+        if ui
+            .add_enabled(can_forward, egui::Button::new("→"))
+            .on_hover_text(crate::i18n::say("Вперёд"))
+            .clicked()
+        {
+            app.go_forward();
+        }
+        ui.add_space(px(6.0));
+
         // Сначала оставляем место значкам, остальное отдаём поиску.
         // Поле поиска тянется на всю свободную ширину: раньше оно упиралось
         // в 460 точек, и между ним и значками оставалась пустая полоса.
@@ -1610,7 +1629,7 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
     for (name, tracks, albums) in artists {
-        let height = px(38.0);
+        let height = px(52.0);
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
         if response.hovered() {
@@ -1618,7 +1637,7 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 .rect_filled(rect.shrink2(Vec2::new(px(8.0), 0.0)), px(6.0), palette.card);
         }
         // Иконка исполнителя: аватар с площадки, а пока его нет — человечек.
-        let icon_side = px(28.0);
+        let icon_side = px(44.0);
         let icon_center = Pos2::new(
             rect.left() + px(16.0) + icon_side / 2.0,
             rect.center().y,
@@ -1637,7 +1656,7 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 icon_side / 2.0,
                 texture,
             ),
-            None => draw_glyph(ui.painter(), icon_center, px(12.0), Glyph::User, palette.muted),
+            None => draw_glyph(ui.painter(), icon_center, px(18.0), Glyph::User, palette.muted),
         }
         ui.painter().text(
             Pos2::new(rect.left() + px(16.0) + icon_side + px(10.0), rect.center().y),
