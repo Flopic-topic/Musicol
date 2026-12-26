@@ -3,7 +3,7 @@
 
 use std::sync::mpsc::{channel, Sender};
 
-/// Свой client_id приложения Discord; пусто — присутствие выключено.
+/// ID приложения Discord для Rich Presence: без него подключение невозможно.
 pub const CLIENT_ID: &str = "123456789012345678";
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -125,16 +125,16 @@ fn send_activity(activity: &Activity) -> Result<(), String> {
     if handle == INVALID as *mut c_void {
         return Err("Discord не запущен".to_string());
     }
+    if CLIENT_ID.starts_with("123456") {
+        unsafe { CloseHandle(handle) };
+        return Err("не задан CLIENT_ID приложения Discord".to_string());
+    }
     let handshake = serde_json::json!({"v": 1, "client_id": CLIENT_ID}).to_string();
     write_frame(handle, 0, handshake.as_bytes());
     let mut buffer = [0u8; 1024];
     let mut read = 0u32;
     unsafe {
         ReadFile(handle, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, std::ptr::null_mut());
-    }
-    if CLIENT_ID.starts_with("123456") {
-        unsafe { CloseHandle(handle) };
-        return Err("не задан CLIENT_ID".to_string());
     }
     write_frame(handle, 1, activity.json().as_bytes());
     unsafe { CloseHandle(handle) };
