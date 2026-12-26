@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Sender};
 pub const CLIENT_ID: &str = "1586456646521983058";
 
 /// Ссылка на страницу проекта для кнопки под активностью; пусто — кнопки нет.
-pub const PROJECT_URL: &str = "";
+pub const PROJECT_URL: &str = "https://github.com/Flopic-topic/Musicol";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Activity {
