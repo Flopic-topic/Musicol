@@ -19,28 +19,6 @@
 （`cargo build --release`），但 GitHub 发布的是官方版。
 详见 [`docs/PUBLISHING.md`](docs/PUBLISHING.md)。
 
-## 构建
-
-```bash
-cargo test --workspace                  # 227 个测试，无网络
-cargo build --release --no-default-features   # 官方版（无下载器、无登录）
-cargo build --release                   # 开发用完整版（内置下载器）
-```
-
-产物：`target\x86_64-pc-windows-gnu\release\musicol.exe`。发布请使用
-`--no-default-features`。
-
-## 包结构
-
-| 包 | 内容 |
-| --- | --- |
-| `src\` | 窗口：`app`、`ui`、`mini`、`keys`、`icons`、`system` |
-| `crates\musicol-core` | 模型、数据库、音频、标签、主题、路径 |
-| `crates\musicol-fetch` | 封面、歌词、平台、下载 |
-| `crates\musicol-tokens` | 账号令牌与浏览器登录 |
-
-依赖单向：窗口 → 网络 → 核心 → 令牌。
-
 ## 功能
 
 | | |
@@ -77,15 +55,6 @@ cargo build --release                   # 开发用完整版（内置下载器�
 
 简而言之：它们胜在成熟与生态，我们胜在下载、标签修复和外观都集成在一个应用里。
 
-## 作者、版本与签名
-
-- 作者：**Flopic_topic**
-- 版本：**0.1-0.3R1B**（exe 属性 → 详细信息 → 产品版本）
-- 许可证：MIT（[LICENSE](LICENSE)）
-
-exe **尚未数字签名**（需要代码签名证书）。因此 SmartScreen 会提示“Windows 已保护
-你的电脑”——这是正常的：点击“更多信息” → “仍要运行”。
-
 ## 扩展与下载
 
 官方版**不包含** `yt-dlp`、`ffmpeg` 或下载代码。下载是独立扩展：
@@ -110,6 +79,10 @@ Yandex Music 及版权方无关。
 本项目几乎全部内容——代码、界面、文字和文档——都是在人工智能帮助下完成的。
 可能存在 bug、奇怪之处和未完善的地方：请谨慎使用，并备份音乐和设置。欢迎反馈问题。
 
+## Bug 反馈
+
+发现 bug 或无法使用？请在 GitHub Issues（https://github.com/Flopic-topic/Musicol/issues）反馈，或发送邮件至 **botftthree@gmail.com**，主题写 **Musicol**。
+
 ## 支持项目
 
 - DonationAlerts：https://www.donationalerts.com/r/8flopic_topic8
@@ -121,6 +94,39 @@ Yandex Music 及版权方无关。
 - **GRAM (TONCOIN)：** `UQAjYtMlg6jd9BkPUeZTaXmdiT-5Vcm8RDCk3VrdIAgNE_-Y`
 - **BITCOIN (BTC)：** `bc1qehhmvv85sk4y0zhppujrr4hjadrvs0k06cumqt`
 - **ETHEREUM (ETH)：** `0xEa8bF28178FF9D5e0a1AF86f5544CC6829ad9171`
+
+## 面向开发者
+
+### 构建
+
+```bash
+cargo test --workspace                  # 227 个测试，无网络
+cargo build --release --no-default-features   # 官方版（无下载器、无登录）
+cargo build --release                   # 开发用完整版（内置下载器）
+```
+
+产物：`target\x86_64-pc-windows-gnu\release\musicol.exe`。发布请使用
+`--no-default-features`。
+
+## 包结构
+
+| 包 | 内容 |
+| --- | --- |
+| `src\` | 窗口：`app`、`ui`、`mini`、`keys`、`icons`、`system` |
+| `crates\musicol-core` | 模型、数据库、音频、标签、主题、路径 |
+| `crates\musicol-fetch` | 封面、歌词、平台、下载 |
+| `crates\musicol-tokens` | 账号令牌与浏览器登录 |
+
+依赖单向：窗口 → 网络 → 核心 → 令牌。
+
+## 作者、版本与签名
+
+- 作者：**Flopic_topic**
+- 版本：**0.1-0.3R1B**（exe 属性 → 详细信息 → 产品版本）
+- 许可证：MIT（[LICENSE](LICENSE)）
+
+exe **尚未数字签名**（需要代码签名证书）。因此 SmartScreen 会提示“Windows 已保护
+你的电脑”——这是正常的：点击“更多信息” → “仍要运行”。
 
 ## 文档
 

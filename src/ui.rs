@@ -4652,6 +4652,7 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut speed = app.eq_target_speed(target);
     let mut save = false;
     let mut clear = false;
+    let mut changed = false;
     let title = match target {
         crate::app::EqTarget::Track(_) => "Эквалайзер и скорость трека",
         crate::app::EqTarget::Playlist(_) => "Эквалайзер и скорость плейлиста",
@@ -4671,11 +4672,16 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             for (index, label) in eq::BAND_LABELS.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_sized([px(46.0), px(18.0)], egui::Label::new(*label));
-                    ui.add(
-                        egui::Slider::new(&mut bands[index], -12.0..=12.0)
-                            .show_value(true)
-                            .suffix(crate::i18n::say(" дБ")),
-                    );
+                    if ui
+                        .add(
+                            egui::Slider::new(&mut bands[index], -12.0..=12.0)
+                                .show_value(true)
+                                .suffix(crate::i18n::say(" дБ")),
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
                 });
             }
             ui.add_space(px(4.0));
@@ -4686,17 +4692,24 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         for preset in eq::PRESETS {
                             if ui.button(preset.name).clicked() {
                                 bands = preset.bands;
+                                changed = true;
                             }
                         }
                     });
                 if ui.button(crate::i18n::say("Сбросить полосы")).clicked() {
                     bands = [0.0; 10];
+                    changed = true;
                 }
             });
             ui.add_space(px(6.0));
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::say("Скорость"));
-                ui.add(egui::Slider::new(&mut speed, 0.5..=2.0).suffix("x"));
+                if ui
+                    .add(egui::Slider::new(&mut speed, 0.5..=2.0).suffix("x"))
+                    .changed()
+                {
+                    changed = true;
+                }
             });
             ui.add_space(px(8.0));
             ui.horizontal(|ui| {
@@ -4708,7 +4721,7 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 }
             });
         });
-    if save {
+    if changed || save {
         app.save_eq_target(target, bands, speed);
     }
     if clear {

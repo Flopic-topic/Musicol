@@ -20,28 +20,6 @@ installed by the user. Development sources can build the full variant
 (`cargo build --release`), but the official one is what gets published on GitHub.
 Details: [`docs/PUBLISHING.md`](docs/PUBLISHING.md).
 
-## Build
-
-```bash
-cargo test --workspace                  # 227 tests, no network
-cargo build --release --no-default-features   # official build (no downloader, no login)
-cargo build --release                   # full development build (built-in downloader)
-```
-
-Output: `target\x86_64-pc-windows-gnu\release\musicol.exe`. Use the
-`--no-default-features` build for publishing.
-
-## Packages
-
-| Package | Contents |
-| --- | --- |
-| `src\` | window: `app`, `ui`, `mini`, `keys`, `icons`, `system` |
-| `crates\musicol-core` | model, database, audio, tags, theme, paths |
-| `crates\musicol-fetch` | covers, lyrics, platforms, downloads |
-| `crates\musicol-tokens` | account tokens and browser login |
-
-Dependencies flow one way: window → network → core → tokens.
-
 ## Features
 
 | | |
@@ -79,16 +57,6 @@ Dependencies flow one way: window → network → core → tokens.
 In short: they have maturity and ecosystem; we have downloading, tagging and
 appearance in one app.
 
-## Author, version and signing
-
-- Author: **Flopic_topic**
-- Version: **0.1-0.3R1B** (exe properties → Details → Product version)
-- License: MIT ([LICENSE](LICENSE))
-
-The exe is **not code-signed** yet (a code-signing certificate is needed). So
-SmartScreen says “Windows protected your PC” — expected: click “More info” → “Run
-anyway”.
-
 ## Extensions and downloads
 
 The official build **does not contain** `yt-dlp`, `ffmpeg` or download code.
@@ -115,7 +83,11 @@ Almost everything in this project — code, UI, texts and documentation — was 
 with the help of artificial intelligence. Bugs, oddities and rough edges are
 possible: use with care and back up your music and settings. Bug reports are welcome.
 
-## Support the project
+## Bug reports
+
+Found a bug or something does not work? Report it in GitHub Issues (https://github.com/Flopic-topic/Musicol/issues) or email **botftthree@gmail.com** with the subject **Musicol**.
+
+## Donate
 
 - DonationAlerts: https://www.donationalerts.com/r/8flopic_topic8
 - DonateX: https://donatex.gg/donate/ZimerRU
@@ -126,6 +98,40 @@ Crypto:
 - **GRAM (TONCOIN):** `UQAjYtMlg6jd9BkPUeZTaXmdiT-5Vcm8RDCk3VrdIAgNE_-Y`
 - **BITCOIN (BTC):** `bc1qehhmvv85sk4y0zhppujrr4hjadrvs0k06cumqt`
 - **ETHEREUM (ETH):** `0xEa8bF28178FF9D5e0a1AF86f5544CC6829ad9171`
+
+## For developers
+
+### Build
+
+```bash
+cargo test --workspace                  # 227 tests, no network
+cargo build --release --no-default-features   # official build (no downloader, no login)
+cargo build --release                   # full development build (built-in downloader)
+```
+
+Output: `target\x86_64-pc-windows-gnu\release\musicol.exe`. Use the
+`--no-default-features` build for publishing.
+
+## Packages
+
+| Package | Contents |
+| --- | --- |
+| `src\` | window: `app`, `ui`, `mini`, `keys`, `icons`, `system` |
+| `crates\musicol-core` | model, database, audio, tags, theme, paths |
+| `crates\musicol-fetch` | covers, lyrics, platforms, downloads |
+| `crates\musicol-tokens` | account tokens and browser login |
+
+Dependencies flow one way: window → network → core → tokens.
+
+## Author, version and signing
+
+- Author: **Flopic_topic**
+- Version: **0.1-0.3R1B** (exe properties → Details → Product version)
+- License: MIT ([LICENSE](LICENSE))
+
+The exe is **not code-signed** yet (a code-signing certificate is needed). So
+SmartScreen says “Windows protected your PC” — expected: click “More info” → “Run
+anyway”.
 
 ## Docs
 
