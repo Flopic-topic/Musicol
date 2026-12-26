@@ -23,6 +23,31 @@ pub fn youtube_covers(query: &Query, limit: usize) -> Vec<CoverCandidate> {
 }
 
 /// Ищет обложки сразу во всех включённых источниках.
+/// Обложка трека SoundCloud по ссылке: берём `og:image` со страницы трека.
+/// Там картинка вида `https://i1.sndcdn.com/artworks-…-t500x500.jpg`.
+pub fn soundcloud_cover_from_url(track_url: &str) -> Option<CoverCandidate> {
+    let html = fetch_text(track_url)?;
+    let marker = "og:image\" content=\"";
+    let start = html.find(marker)? + marker.len();
+    let end = start + html[start..].find('"')?;
+    let url = html[start..end].trim().to_string();
+    if !url.starts_with("http") {
+        return None;
+    }
+    // Мелкое превью заменяем на 500×500, крупное оставляем как есть.
+    let url = url
+        .replace("-large.", "-t500x500.")
+        .replace("-t300x300.", "-t500x500.")
+        .replace("-small.", "-t500x500.");
+    Some(CoverCandidate {
+        source: "SoundCloud",
+        url,
+        title: String::new(),
+        artist: String::new(),
+        album: String::new(),
+    })
+}
+
 pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<CoverCandidate> {
     if query.is_empty() || limit == 0 {
         return Vec::new();
@@ -67,6 +92,19 @@ pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<Cover
             let sender = sender.clone();
             let variant = variant.clone();
             spawn(&sender, "Яндекс", move || yandex_covers(&variant, &token, limit));
+            running += 1;
+        }
+        #[cfg(feature = "builtin-downloads")]
+        {
+            let sender = sender.clone();
+            let text = variant.clone();
+            spawn(&sender, "SoundCloud", move || {
+                let hits = soundcloud_tracks(&Query::new(&text, ""), 1);
+                hits.into_iter()
+                    .filter_map(|hit| soundcloud_cover_from_url(&hit.url))
+                    .take(1)
+                    .collect::<Vec<_>>()
+            });
             running += 1;
         }
         {
