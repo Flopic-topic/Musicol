@@ -7,7 +7,7 @@
 
 ```bash
 export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
-cargo test --workspace                  # 218 тестов, без сети
+cargo test --workspace                  # 219 тестов, без сети
 cargo build --release                   # полная сборка
 cargo build --release --no-default-features   # без встроенного загрузчика и входа
 ```
