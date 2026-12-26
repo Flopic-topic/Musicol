@@ -86,74 +86,55 @@ impl DiscordPresence {
 
 #[cfg(windows)]
 fn send_activity(activity: &Activity) -> Result<(), String> {
-    use std::ffi::c_void;
-    #[repr(C)]
-    struct SecurityAttributes {
-        length: u32,
-        descriptor: *mut c_void,
-        inherit: i32,
-    }
-    extern "system" {
-        fn CreateFileW(
-            name: *const u16,
-            access: u32,
-            share: u32,
-            attributes: *mut SecurityAttributes,
-            creation: u32,
-            flags: u32,
-            template: *mut c_void,
-        ) -> *mut c_void;
-        fn WriteFile(handle: *mut c_void, buffer: *const u8, len: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
-        fn ReadFile(handle: *mut c_void, buffer: *mut u8, len: u32, read: *mut u32, overlapped: *mut c_void) -> i32;
-        fn CloseHandle(handle: *mut c_void) -> i32;
-    }
-    const INVALID: isize = -1;
-    let mut handle = INVALID as *mut c_void;
+    use std::io::{Read, Write};
+    let mut stream = None;
     for index in 0..10 {
-        let name: Vec<u16> = format!(r"\.\pipe\discord-ipc-{index}")
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let found = unsafe {
-            CreateFileW(name.as_ptr(), 0xC000_0000, 0, std::ptr::null_mut(), 3, 0, std::ptr::null_mut())
-        };
-        if found != INVALID as *mut c_void {
-            handle = found;
+        let path = format!(r"\\.\pipe\discord-ipc-{index}");
+        if let Ok(file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
+            stream = Some(file);
             break;
         }
     }
-    if handle == INVALID as *mut c_void {
+    let Some(mut stream) = stream else {
         return Err("Discord не запущен".to_string());
-    }
+    };
     if CLIENT_ID.starts_with("123456") {
-        unsafe { CloseHandle(handle) };
         return Err("не задан CLIENT_ID приложения Discord".to_string());
     }
     let handshake = serde_json::json!({"v": 1, "client_id": CLIENT_ID}).to_string();
-    write_frame(handle, 0, handshake.as_bytes());
-    let mut buffer = [0u8; 1024];
-    let mut read = 0u32;
-    unsafe {
-        ReadFile(handle, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, std::ptr::null_mut());
-    }
-    write_frame(handle, 1, activity.json().as_bytes());
-    unsafe { CloseHandle(handle) };
+    write_frame(&mut stream, 0, handshake.as_bytes())?;
+    let _ = read_frame(&mut stream);
+    write_frame(&mut stream, 1, activity.json().as_bytes())?;
+    let _ = read_frame(&mut stream);
     Ok(())
 }
 
 #[cfg(windows)]
-fn write_frame(handle: *mut std::ffi::c_void, op: u32, json: &[u8]) {
-    extern "system" {
-        fn WriteFile(handle: *mut std::ffi::c_void, buffer: *const u8, len: u32, written: *mut u32, overlapped: *mut std::ffi::c_void) -> i32;
-    }
+fn write_frame(stream: &mut std::fs::File, op: u32, json: &[u8]) -> Result<(), String> {
+    use std::io::Write;
     let mut frame = Vec::with_capacity(json.len() + 8);
     frame.extend_from_slice(&op.to_le_bytes());
     frame.extend_from_slice(&(json.len() as u32).to_le_bytes());
     frame.extend_from_slice(json);
-    let mut written = 0u32;
-    unsafe {
-        WriteFile(handle, frame.as_ptr(), frame.len() as u32, &mut written, std::ptr::null_mut());
-    }
+    stream.write_all(&frame).map_err(|error| error.to_string())?;
+    stream.flush().map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn read_frame(stream: &mut std::fs::File) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut header = [0u8; 8];
+    stream.read_exact(&mut header).map_err(|error| error.to_string())?;
+    let op = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
+    let len = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+    let mut body = vec![0u8; len.min(65_536)];
+    stream.read_exact(&mut body).map_err(|error| error.to_string())?;
+    let _ = op;
+    Ok(body)
 }
 
 #[cfg(test)]
