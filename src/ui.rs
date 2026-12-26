@@ -2753,6 +2753,7 @@ fn section_player(
         if app.config.rg != rg {
             app.config.rg = rg;
             app.mark_dirty();
+            app.restart_throttled();
         }
         let mut chosen_device = settings.output_device.clone();
         let devices = crate::audio::output_devices();
