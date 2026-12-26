@@ -24,7 +24,14 @@ pub fn ytdlp_command(program: &std::path::Path) -> std::process::Command {
 }
 
 pub fn hidden(program: &std::path::Path) -> std::process::Command {
-    std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
 }
 
 pub fn newest_audio(dir: &std::path::Path) -> Option<std::path::PathBuf> {

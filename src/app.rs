@@ -909,6 +909,8 @@ pub struct App {
     pub download_log: Vec<(String, bool)>,
     /// Когда последний раз переоткрывали файл из-за настроек звука.
     last_restart: Instant,
+    /// Перезапуск звука ждёт конца троттлинга (последнее движение ползунка не теряется).
+    restart_pending: bool,
     /// Снимок папок и плейлистов: база не опрашивается на каждый кадр.
     folders_cache: Vec<crate::db::Folder>,
     playlists_cache: Vec<(i64, String, usize)>,
@@ -1162,6 +1164,7 @@ impl App {
             download_current: None,
             download_log: Vec::new(),
             last_restart: Instant::now(),
+            restart_pending: false,
             folders_cache: Vec::new(),
             playlists_cache: Vec::new(),
             track_sources: HashMap::new(),
@@ -3283,6 +3286,7 @@ impl eframe::App for App {
                 self.run_key_action(&action, ctx);
             }
         }
+        self.flush_restart_pending();
         self.update_system();
         self.update_discord();
         self.plugins_snapshot = self

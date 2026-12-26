@@ -78,10 +78,21 @@ impl App {
     /// скорость слышны сразу, а файл не переоткрывается на каждый пиксель.
     pub fn restart_throttled(&mut self) {
         if self.last_restart.elapsed() < Duration::from_millis(180) {
+            self.restart_pending = true;
             return;
         }
+        self.restart_pending = false;
         self.last_restart = Instant::now();
         self.restart_current();
+    }
+
+    /// Применяет отложенный перезапуск звука, когда троттлинг отпустил.
+    pub fn flush_restart_pending(&mut self) {
+        if self.restart_pending && self.last_restart.elapsed() >= Duration::from_millis(180) {
+            self.restart_pending = false;
+            self.last_restart = Instant::now();
+            self.restart_current();
+        }
     }
 
     /// Запоминает текущие скорость и полосы эквалайзера за плейлистом.
