@@ -342,20 +342,11 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
                     );
                 }
             }
-            if settings.glow_enabled {
-                decor::glow_bottom(ui.painter(), area, palette.accent);
-            }
         }
     }
     let time = ui.ctx().input(|input| input.time);
     let (month, day) = theme::today_month_day();
-    // Украшения — только над панелью плеера: сквозь её полупрозрачный фон частицы
-    // выглядели как лишние плашки внизу окна.
-    let decor_area = Rect::from_min_max(
-        area.min,
-        Pos2::new(area.max.x, (area.max.y - px(settings.transport_height) - px(14.0)).max(area.min.y)),
-    );
-    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), decor_area, time);
+    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
 
     if app.config.mode == "Mini" {
         crate::mini::draw(app, ui, &palette);
@@ -2438,12 +2429,6 @@ fn section_appearance(
             .with_texture(texture, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
             ui.painter().add(egui::Shape::Rect(shape));
         }
-    });
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        *changed |= ui
-            .checkbox(&mut settings.glow_enabled, crate::i18n::say("Свечение у нижнего края"))
-            .changed();
     });
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
@@ -5135,6 +5120,7 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     for index in 0..app.download_options.len() {
                         let title = app.download_options[index].title.clone();
                         let uploader = app.download_options[index].uploader.clone();
+                        let date = app.download_options[index].date.clone();
                         let platform = app.download_options[index].platform;
                         let duration = app.download_options[index].duration_s;
                         let thumbnail = app.download_options[index].thumbnail.clone();
@@ -5165,20 +5151,15 @@ fn download_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                                         .size(px(12.5))
                                         .color(palette.text),
                                 );
-                                let details = if uploader.is_empty() {
-                                    format!(
-                                        "{} · {}",
-                                        platform.name(),
-                                        format_duration((duration * 1000.0) as u64)
-                                    )
-                                } else {
-                                    format!(
-                                        "{} · {} · {}",
-                                        platform.name(),
-                                        uploader,
-                                        format_duration((duration * 1000.0) as u64)
-                                    )
-                                };
+                                let mut parts = vec![platform.name().to_string()];
+                                if !uploader.trim().is_empty() {
+                                    parts.push(uploader);
+                                }
+                                if !date.trim().is_empty() {
+                                    parts.push(date);
+                                }
+                                parts.push(format_duration((duration * 1000.0) as u64));
+                                let details = parts.join(" · ");
                                 let details = ui.label(
                                     egui::RichText::new(ellipsize(&details, px(300.0), 10.5))
                                         .size(px(10.5))

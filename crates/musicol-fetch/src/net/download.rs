@@ -287,11 +287,18 @@ pub fn yandex_options_json(json: &Value, limit: usize) -> Vec<DownloadOption> {
                 .and_then(Value::as_str)
                 .map(|uri| format!("https://{}", uri.replace("%%", "400x400")));
             let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+            let date = item
+                .pointer("/albums/0/releaseDate")
+                .or_else(|| item.get("releaseDate"))
+                .and_then(Value::as_str)
+                .map(normalize_date)
+                .unwrap_or_default();
             Some(DownloadOption {
                 platform: Platform::Yandex,
                 url: format!("https://music.yandex.ru/track/{id}"),
                 title: title.to_string(),
                 uploader: artist.to_string(),
+                date,
                 duration_s,
                 thumbnail,
             })
@@ -549,6 +556,12 @@ pub fn yandex_playlist_json(json: &Value, limit: usize) -> Vec<DownloadOption> {
                 seconds,
             );
             option.uploader = artist;
+            option.date = item
+                .pointer("/albums/0/releaseDate")
+                .or_else(|| item.get("releaseDate"))
+                .and_then(Value::as_str)
+                .map(normalize_date)
+                .unwrap_or_default();
             option.thumbnail = item
                 .pointer("/coverUri")
                 .and_then(Value::as_str)
@@ -576,10 +589,10 @@ pub fn search_platform_result(
     }
     let ytdlp = ensure_ytdlp()?;
     let target = format!("{}{}:{}", platform.prefix(), limit.max(1), query);
+    // Без `--flat-playlist`: в плоском списке yt-dlp не отдаёт дату выхода видео.
     let output = ytdlp_command(&ytdlp)
         .args([
             "--dump-single-json",
-            "--flat-playlist",
             "--no-playlist",
             "--no-warnings",
             "--socket-timeout",
@@ -667,6 +680,12 @@ pub fn parse_platform_json(json: &Value, platform: Platform) -> Vec<DownloadOpti
                     .or_else(|| entry.get("channel").and_then(Value::as_str))
                     .unwrap_or_default()
                     .to_string(),
+                date: entry
+                    .get("upload_date")
+                    .and_then(Value::as_str)
+                    .or_else(|| entry.get("release_date").and_then(Value::as_str))
+                    .map(normalize_date)
+                    .unwrap_or_default(),
                 duration_s: entry
                     .get("duration")
                     .and_then(Value::as_f64)

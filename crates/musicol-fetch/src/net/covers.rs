@@ -48,6 +48,127 @@ pub fn soundcloud_cover_from_url(track_url: &str) -> Option<CoverCandidate> {
     })
 }
 
+/// Атрибут тега вида `name="значение"`.
+fn html_attr(tag: &str, name: &str) -> Option<String> {
+    let marker = format!("{name}=\"");
+    let start = tag.find(&marker)? + marker.len();
+    let end = start + tag[start..].find('"')?;
+    Some(tag[start..end].to_string())
+}
+
+/// Содержимое `<meta property="og:title" content="…">` (порядок атрибутов любой).
+fn meta_og_title(html: &str) -> Option<String> {
+    let mut rest = html;
+    while let Some(position) = rest.find("og:title") {
+        let tag_start = rest[..position].rfind("<meta")?;
+        let tag_end = position + rest[position..].find('>')?;
+        let tag = &rest[tag_start..tag_end];
+        if let Some(content) = html_attr(tag, "content") {
+            let value = unescape_html(&content).trim().to_string();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+        rest = &rest[position + "og:title".len()..];
+    }
+    None
+}
+
+/// Содержимое `<title>…</title>`.
+fn html_title_tag(html: &str) -> Option<String> {
+    let start = html.find("<title")?;
+    let open_end = start + html[start..].find('>')? + 1;
+    let end = open_end + html[open_end..].find("</title>")?;
+    let value = unescape_html(html[open_end..end].trim());
+    (!value.is_empty()).then_some(value)
+}
+
+/// Текст элемента с классом вроде `soundTitle__title` (внутренние теги отбрасываем).
+fn class_text(html: &str, class: &str) -> Option<String> {
+    let mut rest = html;
+    while let Some(position) = rest.find(class) {
+        let tag_start = rest[..position].rfind('<')?;
+        let open_end = position + rest[position..].find('>')? + 1;
+        let tag = &rest[tag_start..open_end];
+        let closing = if tag.starts_with("<h1") {
+            "</h1>"
+        } else if tag.starts_with("<a") {
+            "</a>"
+        } else {
+            "</span>"
+        };
+        let after = &rest[open_end..];
+        let close = after.find(closing).unwrap_or(after.len());
+        let mut text = String::new();
+        let mut in_tag = false;
+        for character in after[..close].chars() {
+            match character {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => text.push(character),
+                _ => {}
+            }
+        }
+        let value = unescape_html(text.trim());
+        if !value.is_empty() {
+            return Some(value);
+        }
+        rest = &rest[position + class.len()..];
+    }
+    None
+}
+
+/// Делит «автор — название» или `<title>` SoundCloud на две части.
+fn author_title(raw: &str) -> Option<(String, String)> {
+    // Заголовок страницы SoundCloud: «Stream Название by Автор | Listen online…».
+    // Его разбираем до `names::parse`: там ` | ` тоже считается разделителем.
+    if let Some(rest) = raw.strip_prefix("Stream ") {
+        let head = rest.split(" | ").next().unwrap_or(rest).trim();
+        if let Some((title, artist)) = head.rsplit_once(" by ") {
+            let (artist, title) = (artist.trim(), title.trim());
+            if !artist.is_empty() && !title.is_empty() {
+                return Some((artist.to_string(), title.to_string()));
+            }
+        }
+    }
+    let parts = musicol_core::names::parse(raw);
+    if !parts.artist.trim().is_empty() && !parts.title.trim().is_empty() {
+        return Some((parts.artist.trim().to_string(), parts.title.trim().to_string()));
+    }
+    let cleaned = raw.split(" | ").next().unwrap_or(raw).trim();
+    if let Some((title, artist)) = cleaned.rsplit_once(" by ") {
+        let (artist, title) = (artist.trim(), title.trim());
+        if !artist.is_empty() && !title.is_empty() {
+            return Some((artist.to_string(), title.to_string()));
+        }
+    }
+    None
+}
+
+/// Автор и название трека SoundCloud из HTML страницы: `og:title`, `<title>` или
+/// `soundTitle__title` (+ `soundTitle__username`).
+pub fn soundcloud_meta_from_html(html: &str) -> Option<(String, String)> {
+    if let Some(raw) = meta_og_title(html) {
+        if let Some(pair) = author_title(&raw) {
+            return Some(pair);
+        }
+    }
+    if let Some(raw) = html_title_tag(html) {
+        if let Some(pair) = author_title(&raw) {
+            return Some(pair);
+        }
+    }
+    let title = class_text(html, "soundTitle__title")?;
+    let artist = class_text(html, "soundTitle__username").unwrap_or_default();
+    Some((artist, title))
+}
+
+/// Автор и название трека SoundCloud по ссылке на страницу.
+pub fn soundcloud_page_meta(track_url: &str) -> Option<(String, String)> {
+    let html = fetch_text(track_url)?;
+    soundcloud_meta_from_html(&html)
+}
+
 pub fn cover_options(query: &Query, sources: Sources, limit: usize) -> Vec<CoverCandidate> {
     if query.is_empty() || limit == 0 {
         return Vec::new();

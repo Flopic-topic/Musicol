@@ -29,3 +29,8 @@ pub fn close_browser_via_devtools(port: u16) -> bool {
     let _ = port;
     false
 }
+
+pub fn listenbrainz_token_from_page(port: u16) -> Option<String> {
+    let _ = port;
+    None
+}

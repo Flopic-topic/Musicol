@@ -470,30 +470,66 @@ pub fn tag_external_file(path: &std::path::Path) -> Result<String, String> {
 
 /// Записывает в скачанный файл название, автора и обложку с площадки.
 pub fn embed_download_metadata(path: &std::path::Path, source: &str) {
-    let Some(info) = media_info(source) else {
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    let stem_parts = musicol_core::names::parse(stem);
+    let info = media_info(source);
+    if info.is_none() {
         musicol_core::paths::log_line("скачивание: сведения о ролике не получены");
-        return;
-    };
-    let parts = musicol_core::names::parse(&info.title);
-    let title = if parts.title.trim().is_empty() {
-        info.title.clone()
+    }
+    let info_title = info.as_ref().map(|info| info.title.as_str()).unwrap_or_default();
+    let info_artist = info.as_ref().map(|info| info.artist.as_str()).unwrap_or_default();
+    let mut cover_url = info.as_ref().and_then(|info| info.thumbnail.clone());
+    let parts = musicol_core::names::parse(info_title);
+    let mut title = if parts.title.trim().is_empty() {
+        if info_title.trim().is_empty() {
+            if stem_parts.title.trim().is_empty() {
+                stem.trim().to_string()
+            } else {
+                stem_parts.title.trim().to_string()
+            }
+        } else {
+            info_title.trim().to_string()
+        }
     } else {
         parts.title.trim().to_string()
     };
-    let artist = if parts.artist.trim().is_empty() {
-        info.artist.clone()
+    let mut artist = if parts.artist.trim().is_empty() {
+        info_artist.trim().to_string()
     } else {
         parts.artist.trim().to_string()
     };
-    let cover = info
-        .thumbnail
+    if artist.trim().is_empty() {
+        artist = stem_parts.artist.trim().to_string();
+    }
+    // SoundCloud: если имя файла не разобралось на «автор — название»,
+    // берём подпись со страницы трека.
+    if source.to_lowercase().contains("soundcloud.com") && stem_parts.artist.trim().is_empty() {
+        if let Some((page_artist, page_title)) = soundcloud_page_meta(source) {
+            if !page_artist.trim().is_empty() {
+                artist = page_artist;
+            }
+            if !page_title.trim().is_empty() {
+                title = page_title;
+            }
+            musicol_core::paths::log_line(&format!(
+                "скачивание: сведения SoundCloud со страницы («{artist} — {title}»)"
+            ));
+        }
+        if cover_url.is_none() {
+            cover_url = soundcloud_cover_from_url(source).map(|cover| cover.url);
+        }
+    }
+    let cover = cover_url
         .as_deref()
         .and_then(download_bytes)
         .filter(|bytes| bytes.len() > 1024);
     let edit = musicol_core::tags::TagEdit {
-        title: Some(title.clone()),
+        title: Some(title.clone()).filter(|value| !value.trim().is_empty()),
         artist: Some(artist.clone()).filter(|value| !value.trim().is_empty()),
-        cover: cover.clone(),
+        cover,
         ..Default::default()
     };
     match musicol_core::tags::write_tags(path, &edit) {

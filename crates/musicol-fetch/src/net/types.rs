@@ -165,6 +165,8 @@ pub struct DownloadOption {
     pub url: String,
     pub title: String,
     pub uploader: String,
+    /// Дата выхода `YYYY-MM-DD`, если площадка её отдала; иначе пусто.
+    pub date: String,
     pub duration_s: f64,
     /// Ссылка на маленькое превью, если площадка её отдала.
     pub thumbnail: Option<String>,
@@ -177,10 +179,21 @@ impl DownloadOption {
             url,
             title,
             uploader: String::new(),
+            date: String::new(),
             duration_s,
             thumbnail: None,
         }
     }
+}
+
+/// Дата площадки (`2024-05-17`, `20240517`, `2024-05-17T00:00:00Z`) → `YYYY-MM-DD`.
+/// Непонятное значение — пустая строка, без прочерков.
+pub fn normalize_date(raw: &str) -> String {
+    let digits: String = raw.chars().filter(|character| character.is_ascii_digit()).take(8).collect();
+    if digits.len() != 8 {
+        return String::new();
+    }
+    format!("{}-{}-{}", &digits[0..4], &digits[4..6], &digits[6..8])
 }
 
 /// Что известно о выбранном ролике на площадке.

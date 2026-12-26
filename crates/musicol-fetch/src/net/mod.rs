@@ -598,6 +598,7 @@ mod tests {
             url: String::new(),
             title: title.to_string(),
             uploader: uploader.to_string(),
+            date: String::new(),
             duration_s: 0.0,
             thumbnail: None,
         };
@@ -626,6 +627,58 @@ mod tests {
         assert_eq!(info.artist, "envel");
         assert_eq!(info.thumbnail.as_deref(), Some("big.jpg"));
         assert_eq!(clean_channel("Кошка Music VEVO"), "Кошка Music");
+    }
+
+    #[test]
+    fn дата_выхода_берётся_из_yt_dlp_и_яндекса() {
+        assert_eq!(normalize_date("20240517"), "2024-05-17");
+        assert_eq!(normalize_date("2024-05-17T00:00:00Z"), "2024-05-17");
+        assert_eq!(normalize_date(""), "");
+        assert_eq!(normalize_date("май"), "");
+
+        let json: Value = serde_json::from_str(
+            r#"{"entries":[{"title":"Первый","url":"https://www.youtube.com/watch?v=a",
+                "duration":180.0,"upload_date":"20240517"},
+                {"title":"Второй","url":"https://soundcloud.com/a/b","duration":200.0,
+                "release_date":"2023-01-02"},
+                {"title":"Третий","url":"https://www.youtube.com/watch?v=c","duration":100.0}]}"#,
+        )
+        .expect("json");
+        let found = parse_platform_json(&json, Platform::Youtube);
+        assert_eq!(found[0].date, "2024-05-17");
+        assert_eq!(found[1].date, "2023-01-02");
+        assert!(found[2].date.is_empty());
+
+        let yandex: Value = serde_json::from_str(
+            r#"{"result":{"tracks":{"results":[{"id":"42","title":"Пыль","durationMs":215000,
+                "artists":[{"name":"Кошка"}],"albums":[{"title":"Пыль","releaseDate":"2024-05-17"}]}]}}}"#,
+        )
+        .expect("json");
+        let list = yandex_options_json(&yandex, 5);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].date, "2024-05-17");
+    }
+
+    #[test]
+    fn сведения_soundcloud_со_страницы() {
+        let og = r#"<html><head><meta property="og:title" content="Кошка — Пыль &amp; дым">
+            <title>Stream Пыль by Кошка | Listen online for free on SoundCloud</title></head></html>"#;
+        assert_eq!(
+            soundcloud_meta_from_html(og),
+            Some(("Кошка".to_string(), "Пыль & дым".to_string()))
+        );
+        let title_only = r#"<html><head><title>Stream Пыль by Кошка | Listen online for free on SoundCloud</title></head></html>"#;
+        assert_eq!(
+            soundcloud_meta_from_html(title_only),
+            Some(("Кошка".to_string(), "Пыль".to_string()))
+        );
+        let span_only = r#"<html><body><h1 class="soundTitle__title"><span>Пыль</span></h1>
+            <a class="soundTitle__username">Кошка</a></body></html>"#;
+        assert_eq!(
+            soundcloud_meta_from_html(span_only),
+            Some(("Кошка".to_string(), "Пыль".to_string()))
+        );
+        assert_eq!(soundcloud_meta_from_html("<html><body>пусто</body></html>"), None);
     }
 
     #[test]
