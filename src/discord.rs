@@ -30,6 +30,7 @@ impl Activity {
             "null".to_string()
         } else {
             serde_json::json!({
+                "type": 0,
                 "details": self.title,
                 "state": self.artist,
                 "timestamps": { "start": start, "end": start + self.duration_ms / 1000 },
@@ -56,14 +57,34 @@ impl DiscordPresence {
             .name("musicol-discord".into())
             .spawn(move || {
                 #[cfg(windows)]
-                loop {
-                    match receiver.recv() {
-                        Ok(activity) => {
-                            if let Err(error) = send_activity(&activity) {
-                                crate::app::log_line(&format!("discord: {error}"));
+                {
+                    let mut stream: Option<std::fs::File> = None;
+                    while let Ok(activity) = receiver.recv() {
+                        if stream.is_none() {
+                            match connect_pipe() {
+                                Ok(file) => {
+                                    crate::app::log_line("discord: подключено");
+                                    stream = Some(file);
+                                }
+                                Err(error) => {
+                                    crate::app::log_line(&format!("discord: {error}"));
+                                    continue;
+                                }
                             }
                         }
-                        Err(_) => break,
+                        let failed = stream
+                            .as_mut()
+                            .map(|file| send_activity(file, &activity))
+                            .unwrap_or_else(|| Err("нет соединения".to_string()));
+                        if let Err(error) = failed {
+                            crate::app::log_line(&format!("discord: {error}"));
+                            stream = None;
+                        } else {
+                            crate::app::log_line(&format!(
+                                "discord: активность отправлена — {}",
+                                activity.title
+                            ));
+                        }
                     }
                 }
                 #[cfg(not(windows))]
@@ -76,7 +97,19 @@ impl DiscordPresence {
     }
 
     pub fn update(&mut self, activity: Activity) {
-        if self.last.as_ref() == Some(&activity) {
+        // Позицию не сравниваем: Discord получает время старта один раз при смене
+        // трека или паузы, иначе слали бы кадр каждый кадр интерфейса.
+        let same = self
+            .last
+            .as_ref()
+            .map(|last| {
+                last.title == activity.title
+                    && last.artist == activity.artist
+                    && last.playing == activity.playing
+                    && last.duration_ms == activity.duration_ms
+            })
+            .unwrap_or(false);
+        if same {
             return;
         }
         self.last = Some(activity.clone());
@@ -85,8 +118,10 @@ impl DiscordPresence {
 }
 
 #[cfg(windows)]
-fn send_activity(activity: &Activity) -> Result<(), String> {
-    use std::io::{Read, Write};
+fn connect_pipe() -> Result<std::fs::File, String> {
+    if CLIENT_ID.starts_with("123456") {
+        return Err("не задан CLIENT_ID приложения Discord".to_string());
+    }
     let mut stream = None;
     for index in 0..10 {
         let path = format!(r"\\.\pipe\discord-ipc-{index}");
@@ -102,14 +137,16 @@ fn send_activity(activity: &Activity) -> Result<(), String> {
     let Some(mut stream) = stream else {
         return Err("Discord не запущен".to_string());
     };
-    if CLIENT_ID.starts_with("123456") {
-        return Err("не задан CLIENT_ID приложения Discord".to_string());
-    }
     let handshake = serde_json::json!({"v": 1, "client_id": CLIENT_ID}).to_string();
     write_frame(&mut stream, 0, handshake.as_bytes())?;
     let _ = read_frame(&mut stream);
-    write_frame(&mut stream, 1, activity.json().as_bytes())?;
-    let _ = read_frame(&mut stream);
+    Ok(stream)
+}
+
+#[cfg(windows)]
+fn send_activity(stream: &mut std::fs::File, activity: &Activity) -> Result<(), String> {
+    write_frame(stream, 1, activity.json().as_bytes())?;
+    let _ = read_frame(stream);
     Ok(())
 }
 
