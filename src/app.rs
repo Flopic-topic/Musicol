@@ -847,6 +847,8 @@ pub struct App {
     pending_open: Option<PathBuf>,
     /// Экран установленного расширения.
     pub plugin_ui: Option<plugin_ui::PluginUi>,
+    /// Ожидает подтверждения переключение портативного режима.
+    pub portable_armed: bool,
     plugins_snapshot: Vec<(String, String)>,
     discord: Option<crate::discord::DiscordPresence>,
     /// Плейлист, удаление которого подтверждают (и когда нажали).
@@ -1119,6 +1121,7 @@ impl App {
             discord: None,
             plugin_ui: None,
             plugins_snapshot: Vec::new(),
+            portable_armed: false,
             playlist_delete_armed: None,
             dragging_track: None,
             duration_ms: 0,
@@ -2436,8 +2439,14 @@ impl App {
         discord.update(activity);
     }
 
+    /// Спрашивает подтверждение перед сменой портативного режима.
+    pub fn arm_portable_mode(&mut self) {
+        self.portable_armed = true;
+    }
+
     /// Включает/выключает портативный режим (данные рядом с exe, после перезапуска).
-    pub fn toggle_portable_mode(&mut self) {
+    pub fn apply_portable_mode(&mut self) {
+        self.portable_armed = false;
         let enabled = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("portable.txt").exists()))

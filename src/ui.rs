@@ -3783,8 +3783,27 @@ fn section_system(
                     .on_hover_text(crate::i18n::say("хранить данные рядом с exe; применится после перезапуска"))
                     .clicked()
                 {
-                    app.toggle_portable_mode();
+                    app.arm_portable_mode();
                 }
+            });
+            if app.portable_armed {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new(crate::i18n::say("Переключить портативный режим? Данные переедут рядом с exe после перезапуска."))
+                            .size(px(11.0))
+                            .color(Color32::from_rgb(255, 170, 90)),
+                    );
+                    if ui.button(crate::i18n::say("Да, переключить")).clicked() {
+                        app.apply_portable_mode();
+                    }
+                    if ui.button(crate::i18n::say("Отмена")).clicked() {
+                        app.portable_armed = false;
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
                 if ui
                     .button(crate::i18n::say("Связать файлы"))
                     .on_hover_text(crate::i18n::say("открывать mp3, flac, m4a, wav, m3u и cue в Musicol"))

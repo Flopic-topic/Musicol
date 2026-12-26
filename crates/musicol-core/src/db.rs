@@ -533,11 +533,19 @@ impl Db {
              WHERE p.started_at >= ?1 GROUP BY p.track_id ORDER BY COUNT(p.id) DESC LIMIT 10",
             since,
         );
+        let span = if days > 0 { days.min(30) } else { 30 };
         let by_day = self.collect_stats(
-            "SELECT date(started_at, 'unixepoch', 'localtime'), COALESCE(SUM(listened_ms), 0)
-             FROM plays WHERE started_at >= ?1
-             GROUP BY date(started_at, 'unixepoch', 'localtime') ORDER BY 1",
-            since,
+            "WITH RECURSIVE d(day) AS (
+                 SELECT date('now', 'localtime', '-' || ?1 || ' days')
+                 UNION ALL
+                 SELECT date(day, '+1 day') FROM d WHERE day < date('now', 'localtime')
+             )
+             SELECT d.day, COALESCE((
+                 SELECT SUM(p.listened_ms) FROM plays p
+                 WHERE date(p.started_at, 'unixepoch', 'localtime') = d.day
+             ), 0)
+             FROM d ORDER BY d.day",
+            if days > 0 { span - 1 } else { 29 },
         );
         Stats {
             total_ms: total_ms.max(0) as u64,
