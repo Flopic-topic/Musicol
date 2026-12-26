@@ -1617,8 +1617,30 @@ fn artists_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.painter()
                 .rect_filled(rect.shrink2(Vec2::new(px(8.0), 0.0)), px(6.0), palette.card);
         }
+        // Иконка исполнителя: аватар с площадки, а пока его нет — человечек.
+        let icon_side = px(28.0);
+        let icon_center = Pos2::new(
+            rect.left() + px(16.0) + icon_side / 2.0,
+            rect.center().y,
+        );
+        ui.painter()
+            .circle_filled(icon_center, icon_side / 2.0, palette.card);
+        let avatar = if ui.is_rect_visible(rect) {
+            app.artist_icon(ui.ctx(), &name)
+        } else {
+            None
+        };
+        match avatar {
+            Some(texture) => rounded_image(
+                ui.painter(),
+                Rect::from_center_size(icon_center, Vec2::splat(icon_side)),
+                icon_side / 2.0,
+                texture,
+            ),
+            None => draw_glyph(ui.painter(), icon_center, px(12.0), Glyph::User, palette.muted),
+        }
         ui.painter().text(
-            Pos2::new(rect.left() + px(16.0), rect.center().y),
+            Pos2::new(rect.left() + px(16.0) + icon_side + px(10.0), rect.center().y),
             egui::Align2::LEFT_CENTER,
             name.clone(),
             egui::FontId::proportional(px(14.0)),

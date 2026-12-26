@@ -880,6 +880,12 @@ pub struct App {
     thumbs_asked: HashSet<String>,
     thumbs_tx: std::sync::mpsc::Sender<(String, egui::ColorImage)>,
     thumbs_rx: std::sync::mpsc::Receiver<(String, egui::ColorImage)>,
+    /// Аватары исполнителей: имя → адрес картинки (None — не нашлось).
+    artist_icons: HashMap<String, Option<String>>,
+    artist_icon_asked: HashSet<String>,
+    artist_icon_busy: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    artist_icon_tx: std::sync::mpsc::Sender<(String, Option<String>)>,
+    artist_icon_rx: std::sync::mpsc::Receiver<(String, Option<String>)>,
     pub download_status: String,
     pub downloading: bool,
     /// Площадка для поиска: 0 — YouTube, 1 — SoundCloud.
@@ -1019,6 +1025,7 @@ impl App {
 
         let (net_sender, net_receiver) = std::sync::mpsc::channel();
         let (thumbs_tx, thumbs_rx) = std::sync::mpsc::channel();
+        let (artist_icon_tx, artist_icon_rx) = std::sync::mpsc::channel();
         let (db, db_error) = match Db::open(&db_path()) {
             Ok(db) => {
                 // Копия не чаще раза в сутки: в имени дата, старые чистятся.
@@ -1099,6 +1106,11 @@ impl App {
             thumbs_asked: HashSet::new(),
             thumbs_tx,
             thumbs_rx,
+            artist_icons: HashMap::new(),
+            artist_icon_asked: HashSet::new(),
+            artist_icon_busy: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            artist_icon_tx,
+            artist_icon_rx,
             download_status: String::new(),
             downloading: false,
             download_platform: 0,
@@ -2216,6 +2228,45 @@ impl App {
                     let _ = sender.send((address, color));
                 })
                 .ok();
+        }
+        None
+    }
+
+    /// Круглая иконка исполнителя: адрес ищется в SoundCloud и Яндекс.Музыке в фоне
+    /// (не больше трёх заданий сразу), сама картинка — через общий кеш превью.
+    pub fn artist_icon(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureId> {
+        while let Ok((key, url)) = self.artist_icon_rx.try_recv() {
+            self.artist_icon_busy
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            self.artist_icons.insert(key, url);
+        }
+        if let Some(entry) = self.artist_icons.get(name).cloned() {
+            return entry.and_then(|url| self.thumbnail(ctx, &url));
+        }
+        if !self.artist_icon_asked.insert(name.to_string()) {
+            return None;
+        }
+        if self.artist_icon_busy.load(std::sync::atomic::Ordering::SeqCst) >= 3 {
+            self.artist_icon_asked.remove(name);
+            return None;
+        }
+        self.artist_icon_busy
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let sender = self.artist_icon_tx.clone();
+        let name_owned = name.to_string();
+        let context = ctx.clone();
+        let spawned = std::thread::Builder::new()
+            .name("musicol-artist-icon".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let url = crate::net::artist_icon_url(&name_owned);
+                let _ = sender.send((name_owned, url));
+                context.request_repaint();
+            });
+        if spawned.is_err() {
+            self.artist_icon_asked.remove(name);
+            self.artist_icon_busy
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         }
         None
     }

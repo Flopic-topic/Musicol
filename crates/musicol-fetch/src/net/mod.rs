@@ -685,6 +685,22 @@ mod tests {
     }
 
     #[test]
+    fn аватар_исполнителя_берётся_из_яндекса() {
+        let json: Value = serde_json::from_str(
+            r#"{"result":{"artists":{"results":[
+                {"name":"Другой","cover":{"uri":"avatars/other/%%"}},
+                {"name":"Кошка","cover":{"uri":"avatars/ko/%%"}}]}}}"#,
+        )
+        .expect("json");
+        assert_eq!(
+            yandex_artist_avatar_json(&json, "Кошка").as_deref(),
+            Some("https://avatars/ko/400x400")
+        );
+        assert_eq!(yandex_artist_avatar_json(&json, "Некто"), Some("https://avatars/other/400x400".into()));
+        assert!(yandex_artist_avatar_json(&serde_json::json!({}), "Кошка").is_none());
+    }
+
+    #[test]
     fn сведения_soundcloud_со_страницы() {
         let og = r#"<html><head><meta property="og:title" content="Кошка — Пыль &amp; дым">
             <title>Stream Пыль by Кошка | Listen online for free on SoundCloud</title></head></html>"#;

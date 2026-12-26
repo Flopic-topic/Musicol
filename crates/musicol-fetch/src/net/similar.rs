@@ -197,6 +197,104 @@ pub fn soundcloud_search(text: &str, limit: usize) -> Vec<TrackCandidate> {
     found
 }
 
+/// Имена относятся к одному исполнителю: одно входит в другое или есть общее слово.
+fn artist_name_matches(wanted: &str, found: &str) -> bool {
+    let clean = |value: &str| musicol_core::names::clean_text(value).to_lowercase();
+    let wanted = clean(wanted);
+    let found = clean(found);
+    if wanted.is_empty() || found.is_empty() {
+        return false;
+    }
+    if wanted.contains(&found) || found.contains(&wanted) {
+        return true;
+    }
+    wanted
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 3)
+        .any(|word| found.contains(word))
+}
+
+/// Аватар исполнителя на SoundCloud: страница автора и её `og:image`.
+pub fn soundcloud_artist_avatar(name: &str) -> Option<String> {
+    let ytdlp = ensure_ytdlp().ok()?;
+    let search = format!("scsearch1:{name}");
+    let output = ytdlp_command(&ytdlp)
+        .args([
+            "--encoding",
+            "utf-8",
+            "--flat-playlist",
+            "--no-warnings",
+            "--no-playlist",
+            "--socket-timeout",
+            "12",
+            "--print",
+            "%(uploader)s\t%(uploader_url)s",
+            &search,
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let mut parts = line.split('\t');
+        let uploader = parts.next().unwrap_or_default();
+        let page = parts.next().unwrap_or_default();
+        if page.is_empty() || !is_link(page) || !artist_name_matches(name, uploader) {
+            continue;
+        }
+        return soundcloud_cover_from_url(page).map(|cover| cover.url);
+    }
+    None
+}
+
+pub fn yandex_artist_avatar_json(json: &Value, name: &str) -> Option<String> {
+    let items = json
+        .pointer("/result/artists/results")
+        .and_then(Value::as_array)?;
+    let pick = items
+        .iter()
+        .find(|item| {
+            item.get("name")
+                .and_then(Value::as_str)
+                .map(|found| artist_name_matches(name, found))
+                .unwrap_or(false)
+        })
+        .or_else(|| items.first())?;
+    let raw = pick
+        .pointer("/cover/uri")
+        .and_then(Value::as_str)
+        .or_else(|| pick.get("coverUri").and_then(Value::as_str))
+        .or_else(|| pick.pointer("/ogImage/uri").and_then(Value::as_str))?
+        .trim();
+    if raw.is_empty() {
+        return None;
+    }
+    Some(format!("https://{}", raw.replace("%%", "400x400")))
+}
+
+/// Аватар исполнителя из Яндекс.Музыки по токену аккаунта.
+pub fn yandex_artist_avatar(name: &str, token: &str) -> Option<String> {
+    let url = format!(
+        "https://api.music.yandex.net/search?text={}&type=artist&page=0",
+        escape(name)
+    );
+    let body = browser_get(&url, Some(&format!("OAuth {}", token.trim()))).ok()?;
+    let json: Value = serde_json::from_str(&body).ok()?;
+    yandex_artist_avatar_json(&json, name)
+}
+
+/// Картинка исполнителя: SoundCloud, если не нашлось — Яндекс.Музыка.
+pub fn artist_icon_url(name: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    if let Some(url) = soundcloud_artist_avatar(name) {
+        return Some(url);
+    }
+    let token = musicol_core::cookies::load_token("yandex")?;
+    yandex_artist_avatar(name, &token)
+}
+
 /// Похожие треки: тот же исполнитель на площадках, кроме самого трека.
 pub fn similar_options_for(query: &Query, sources: Sources, budget: Duration) -> Vec<TrackCandidate> {
     if query.artist.trim().is_empty() {
