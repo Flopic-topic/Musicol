@@ -14,8 +14,6 @@
 ## Чек-лист релиза
 
 ```bash
-export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
-cd /c/Users/Ivan/Desktop/Musicol/src
 
 cargo test --workspace
 cargo build --release --no-default-features
@@ -23,11 +21,11 @@ grep -c -a ytsearch target/x86_64-pc-windows-gnu/release/musicol.exe        # 0
 grep -c -a ffmpeg-static target/x86_64-pc-windows-gnu/release/musicol.exe   # 0
 grep -c -a CryptProtectData target/x86_64-pc-windows-gnu/release/musicol.exe # 0
 grep -c -a remote-debugging-port target/x86_64-pc-windows-gnu/release/musicol.exe # 0
-cp target/x86_64-pc-windows-gnu/release/musicol.exe /c/Users/Ivan/Desktop/Musicol/release/Musicol.exe
+cp target/x86_64-pc-windows-gnu/release/musicol.exe ../release/Musicol.exe
 
 # плагин загрузок
 cargo build --release -p downloads-plugin
-cp target/x86_64-pc-windows-gnu/release/downloader.exe /c/Users/Ivan/Desktop/Musicol/release/plugin-downloads/
+cp target/x86_64-pc-windows-gnu/release/downloader.exe ../release/plugin-downloads/
 # упаковать release/plugin-downloads в release/downloads-plugin.zip
 ```
 

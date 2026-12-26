@@ -13,8 +13,8 @@
 | Библиотека | `%APPDATA%\Musicol\library.db` |
 | Лог | `%APPDATA%\Musicol\musicol.log` |
 | Паника | `%APPDATA%\Musicol\crash.log` |
-| Сборка плеера | `C:\Users\Ivan\Desktop\Musicol\release\Musicol.exe` (полная) и `Musicol-official.exe` (без загрузчика и входа) |
-| Исходники | `C:\Users\Ivan\Desktop\Musicol\src` (git) |
+| Сборка плеера | `<папка Musicol>\release\Musicol.exe` — официальная (без загрузчика); полная сборка для разработки — `cargo build --release` |
+| Исходники | `<папка Musicol>\src` (git) |
 | Плагины | `%APPDATA%\Musicol\plugins\` |
 
 ## Вернуть настройки после сброса
@@ -49,8 +49,6 @@ Copy-Item "$env:APPDATA\Musicol\config.backup1.json" "$env:APPDATA\Musicol\confi
 Если новая версия хуже, а старая собиралась из этого же дерева:
 
 ```bash
-export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
-cd /c/Users/Ivan/Desktop/Musicol/src
 git log --oneline -10         # найти коммит, на котором было хорошо
 git stash list                # незакоммиченное, если есть
 git switch -c rollback <sha>  # отдельная ветка, чтобы не терять текущую работу
@@ -60,8 +58,7 @@ cargo test --workspace && cargo build --release
 ```powershell
 # сначала закрыть окно штатно (крестик или «Выход»), не убивать процесс:
 # убитая копия оставляет призрачный значок в трее
-Copy-Item "C:\Users\Ivan\Desktop\Musicol\src\target\x86_64-pc-windows-gnu\release\musicol.exe" `
-  "C:\Users\Ivan\Desktop\Musicol\release\Musicol.exe" -Force
+Copy-Item "target\x86_64-pc-windows-gnu\release\musicol.exe" "..\release\Musicol.exe" -Force
 ```
 
 Копировать exe можно только при закрытом плеере: иначе `Device or resource busy`.

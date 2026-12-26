@@ -21,7 +21,6 @@
 ## Сборка
 
 ```bash
-export PATH="/c/Users/Ivan/.cargo/bin:/c/Users/Ivan/Desktop/Musicol/tools/mingw64/bin:$PATH"
 cargo test --workspace                  # 227 тестов, без сети
 cargo build --release --no-default-features   # официальная сборка (без загрузчика и входа)
 cargo build --release                   # полная сборка для разработки (со встроенным загрузчиком)
