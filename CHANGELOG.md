@@ -26,7 +26,3 @@
 
 - Локализация RU/EN/ZH, ListenBrainz, обложки SoundCloud, пакеты `musicol-core`,
   `musicol-fetch`, `musicol-tokens`, `downloads-plugin`.
-
-## 0.1 (2025–2026)
-
-- Первый рабочий плеер: библиотека, очередь, теги, тема, тексты, скачивание.

@@ -1,5 +1,7 @@
 # Musicol
 
+[Русский](README.md) · [English](README.en.md) · [中文](README.zh.md)
+
 Плеер локальной музыки для Windows на Rust: egui + rodio + SQLite.
 Никакой телеметрии, всё лежит в `%APPDATA%\Musicol`.
 
@@ -116,7 +118,7 @@ exe пока **не подписан** цифровой подписью: для
 
 ## Поддержать проект
 
-- Boosty / DonationAlerts: https://www.donationalerts.com/r/8flopic_topic8
+- DonationAlerts: https://www.donationalerts.com/r/8flopic_topic8
 - DonateX: https://donatex.gg/donate/ZimerRU
 
 Криптовалюта:
