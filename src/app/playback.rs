@@ -105,6 +105,7 @@ impl App {
             speed = pinned_speed;
             if let Some(bands) = pinned_eq {
                 eq.bands = bands;
+                eq.enabled = true;
             }
         }
         if let Some(id) = self.playing {
@@ -116,6 +117,7 @@ impl App {
                 .find(|preset| preset.track_id == id)
             {
                 eq.bands = preset.bands;
+                eq.enabled = true;
             }
             if let Some((_, pinned)) = self
                 .config

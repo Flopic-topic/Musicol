@@ -6029,9 +6029,21 @@ fn transport_body(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         .color(palette.text.gamma_multiply(0.7)),
                 );
                 let eq_label = {
-                    let own = app.playing.and_then(|id| app.track_eq_name(id));
+                    let own = app.playing.and_then(|id| {
+                        app.config
+                            .settings
+                            .track_eq
+                            .iter()
+                            .find(|preset| preset.track_id == id)
+                    });
                     match own {
-                        Some(preset) => Some(preset),
+                        Some(preset) => Some(
+                            eq::PRESETS
+                                .iter()
+                                .find(|item| item.bands == preset.bands)
+                                .map(|item| item.name.to_string())
+                                .unwrap_or_else(|| preset.name.clone()),
+                        ),
                         None if app.config.eq.enabled => Some(
                             crate::eq::PRESETS
                                 .iter()
