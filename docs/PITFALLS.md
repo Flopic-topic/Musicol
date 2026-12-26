@@ -292,7 +292,7 @@ DRM-защищённый ролик завершает команду ошибк
 
 ## Как проверять, что ничего не сломалось
 
-1. `cargo test --workspace` — 218 тестов (окно 124, сеть 45, ядро 12, токены 37) + 32 `#[ignore]`.
+1. `cargo test --workspace` — 227 тестов (окно 40, сеть 46, ядро 129, токены 12) + 32 `#[ignore]`.
 2. `cargo test -- --ignored --nocapture live_engine_tempo_matches_clock` — темп совпадает с часами.
 3. `cargo test -- --ignored --nocapture live_cover_search_speed` — 4 запроса, каждый меньше 20 секунд.
 4. `cargo test -- --ignored live_every_second_track` — обход библиотеки, все треки без зависаний.

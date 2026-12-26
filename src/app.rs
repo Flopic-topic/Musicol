@@ -25,7 +25,7 @@ pub use musicol_core::paths::{
 
 /// Версия для журнала и настроек: в заголовке окна её не показываем.
 /// Номер в привычной схеме проекта: line-сборка-ревизия.
-pub const VERSION: &str = "0.1-0.2R";
+pub const VERSION: &str = "0.1-0.3R1B";
 /// Тот же номер в виде semver — его требует Cargo.
 pub const VERSION_SEMVER: &str = env!("CARGO_PKG_VERSION");
 pub const AUTHOR: &str = "Flopic_topic";

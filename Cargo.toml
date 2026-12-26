@@ -3,7 +3,7 @@ members = ["crates/musicol-core", "crates/musicol-fetch", "crates/musicol-tokens
 
 [package]
 name = "musicol"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Локальный аудиоплеер для Windows на Rust"
 authors = ["Flopic_topic"]

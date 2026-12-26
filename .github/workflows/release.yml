@@ -1,0 +1,28 @@
+name: Build official release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - name: Build official (no built-in downloader)
+        run: cargo build --release --no-default-features
+      - name: Check binary has no downloader strings
+        shell: bash
+        run: |
+          exe=target/x86_64-pc-windows-gnu/release/musicol.exe
+          test "$(grep -c -a ytsearch "$exe" || true)" = "0"
+          test "$(grep -c -a ffmpeg-static "$exe" || true)" = "0"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Musicol-official
+          path: target/x86_64-pc-windows-gnu/release/musicol.exe
