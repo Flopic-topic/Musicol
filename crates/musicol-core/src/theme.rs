@@ -133,6 +133,12 @@ pub struct Settings {
     pub src_itunes: bool,
     pub hotkeys: std::collections::BTreeMap<String, String>,
     pub hotkeys_bg: std::collections::BTreeMap<String, String>,
+    /// Показывать трек в Discord Rich Presence.
+    #[serde(default = "default_true")]
+    pub discord_presence: bool,
+    /// Глобальные сочетания, работающие из любого приложения.
+    #[serde(default)]
+    pub hotkeys_global: std::collections::BTreeMap<String, String>,
     pub track_eq: Vec<crate::eq::TrackEq>,
     pub stored_presets: Vec<crate::eq::StoredPreset>,
     pub playlist_speed: Vec<(i64, f32)>,
@@ -241,6 +247,8 @@ impl Default for Settings {
             src_itunes: true,
             hotkeys: Default::default(),
             hotkeys_bg: Default::default(),
+            discord_presence: true,
+            hotkeys_global: Default::default(),
             track_eq: Vec::new(),
             stored_presets: Vec::new(),
             playlist_speed: Vec::new(),

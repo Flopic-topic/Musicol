@@ -3316,6 +3316,38 @@ fn section_system(
                         .clicked()
                     {
                         app.hotkey_capture = Some(action.to_string());
+                        app.hotkey_capture_global = false;
+                    }
+                    let global_value = app
+                        .config
+                        .settings
+                        .hotkeys_global
+                        .get(action)
+                        .cloned()
+                        .unwrap_or_default();
+                    let waiting_global = app.hotkey_capture.as_deref() == Some(action)
+                        && app.hotkey_capture_global;
+                    let global_text = if waiting_global {
+                        crate::i18n::say("нажмите сочетание…").to_string()
+                    } else if global_value.trim().is_empty() {
+                        format!("{}: {}", crate::i18n::say("везде"), crate::i18n::say("не задано"))
+                    } else {
+                        format!("{}: {}", crate::i18n::say("везде"), global_value)
+                    };
+                    if ui
+                        .add_sized(
+                            [px(190.0), px(22.0)],
+                            egui::Button::new(global_text).fill(if waiting_global {
+                                palette.accent.gamma_multiply(0.25)
+                            } else {
+                                palette.card
+                            }),
+                        )
+                        .on_hover_text(crate::i18n::say("работает из любого приложения"))
+                        .clicked()
+                    {
+                        app.hotkey_capture = Some(action.to_string());
+                        app.hotkey_capture_global = true;
                     }
                 });
             }
@@ -3550,6 +3582,12 @@ fn section_system(
                 ui.add_space(px(16.0));
                 *changed |= ui
                     .checkbox(&mut settings.start_in_tray, crate::i18n::say("Запускаться свёрнутым в трей"))
+                    .changed();
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
+                *changed |= ui
+                    .checkbox(&mut settings.discord_presence, crate::i18n::say("Показывать трек в Discord"))
                     .changed();
             });
             ui.horizontal(|ui| {

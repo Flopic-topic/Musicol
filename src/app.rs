@@ -830,6 +830,11 @@ pub struct App {
     pub queue_save_name: Option<String>,
     /// Какое действие ждёт нажатия клавиш для нового сочетания.
     pub hotkey_capture: Option<String>,
+    /// Захват сочетания для глобальных клавиш (а не внутри окна).
+    pub hotkey_capture_global: bool,
+    global_rx: std::sync::mpsc::Receiver<String>,
+    global_tx: std::sync::mpsc::Sender<String>,
+    global_hotkeys: Option<crate::system::GlobalHotkeys>,
     /// Окно редактора умного плейлиста и черновик правила.
     pub show_smart_editor: bool,
     pub smart_draft: crate::smart::SmartRule,
@@ -837,6 +842,7 @@ pub struct App {
     pub tag_editor: Option<TagEditor>,
     /// Путь из командной строки (двойной клик по файлу) — открыть после старта.
     pending_open: Option<PathBuf>,
+    discord: Option<crate::discord::DiscordPresence>,
     /// Плейлист, удаление которого подтверждают (и когда нажали).
     pub playlist_delete_armed: Option<(i64, Instant)>,
     /// Какой трек сейчас тащат мышью (для перестановки в очереди).
@@ -1059,6 +1065,7 @@ impl App {
         let (thumbs_tx, thumbs_rx) = std::sync::mpsc::channel();
         let (artist_icon_tx, artist_icon_rx) = std::sync::mpsc::channel();
         let (artist_thumbs_tx, artist_thumbs_rx) = std::sync::mpsc::channel();
+        let (global_tx, global_rx) = std::sync::mpsc::channel();
         let artist_icons = load_artist_icons();
         let (db, db_error) = match Db::open(&db_path()) {
             Ok(db) => {
@@ -1094,10 +1101,15 @@ impl App {
             wipe_armed_at: None,
             queue_save_name: None,
             hotkey_capture: None,
+            hotkey_capture_global: false,
+            global_rx,
+            global_tx: global_tx.clone(),
+            global_hotkeys: None,
             show_smart_editor: false,
             smart_draft: crate::smart::SmartRule::new(""),
             tag_editor: None,
             pending_open: open_target_from_args(),
+            discord: None,
             playlist_delete_armed: None,
             dragging_track: None,
             duration_ms: 0,
@@ -1235,6 +1247,7 @@ impl App {
         };
         app.action_log(&format!("запуск Musicol {VERSION}"));
         app.start_key_watcher();
+        app.start_global_hotkeys();
         app.prefetch_ytdlp();
         app.reload();
         app.repair_broken_text();
@@ -2058,6 +2071,52 @@ impl App {
         self.start_key_watcher();
     }
 
+    /// Сохраняет глобальное сочетание и перерегистрирует их все.
+    pub fn set_global_hotkey(&mut self, action: &str, text: &str) {
+        let text = text.trim();
+        if Chord::parse(text).is_none() {
+            self.status = format!("не понимаю сочетание «{text}»");
+            return;
+        }
+        self.config
+            .settings
+            .hotkeys_global
+            .insert(action.to_string(), text.to_string());
+        self.mark_dirty();
+        self.start_global_hotkeys();
+    }
+
+    /// Регистрирует глобальные сочетания в отдельном потоке.
+    pub fn start_global_hotkeys(&mut self) {
+        let mut entries: Vec<(String, u32, u32)> = Vec::new();
+        for (action, text) in &self.config.settings.hotkeys_global {
+            let Some(chord) = Chord::parse(text) else {
+                continue;
+            };
+            if chord.key.starts_with("Mouse") {
+                continue;
+            }
+            let Some(vk) = chord.vk() else {
+                continue;
+            };
+            let mut modifiers = 0u32;
+            if chord.alt {
+                modifiers |= 1;
+            }
+            if chord.ctrl {
+                modifiers |= 2;
+            }
+            if chord.shift {
+                modifiers |= 4;
+            }
+            entries.push((action.clone(), modifiers, vk as u32));
+        }
+        self.global_hotkeys = None;
+        if !entries.is_empty() {
+            self.global_hotkeys = Some(crate::system::GlobalHotkeys::start(entries, self.global_tx.clone()));
+        }
+    }
+
     fn run_key_action(&mut self, action: &str, ctx: &egui::Context) {
         match action {
             "play_pause" => self.toggle_pause(),
@@ -2345,6 +2404,27 @@ impl App {
         } else {
             self.status = crate::i18n::fill("файл не найден в библиотеке: {}", &[&path.display()]);
         }
+    }
+
+    /// Отправляет текущий трек в Discord Rich Presence, если это включено.
+    fn update_discord(&mut self) {
+        if !self.config.settings.discord_presence {
+            return;
+        }
+        let Some(track) = self.current_track().cloned() else {
+            return;
+        };
+        let activity = crate::discord::Activity {
+            title: track.title,
+            artist: track.artist,
+            playing: self.is_playing(),
+            position_ms: self.position_ms,
+            duration_ms: self.duration_ms,
+        };
+        let discord = self
+            .discord
+            .get_or_insert_with(crate::discord::DiscordPresence::start);
+        discord.update(activity);
     }
 
     /// Включает/выключает портативный режим (данные рядом с exe, после перезапуска).
@@ -3165,6 +3245,9 @@ impl App {
 impl eframe::App for App {
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        while let Ok(action) = self.global_rx.try_recv() {
+            self.run_key_action(&action, ctx);
+        }
         self.track_view_history();
         if let Some(path) = self.pending_open.take() {
             self.open_external_path(path);
@@ -3183,6 +3266,7 @@ impl eframe::App for App {
             }
         }
         self.update_system();
+        self.update_discord();
         self.poll_plugins();
         self.poll_gain();
         self.poll_scan();
@@ -3190,8 +3274,13 @@ impl eframe::App for App {
         // Редактор сочетаний: следующее нажатие становится биндом.
         if let Some(action) = self.hotkey_capture.clone() {
             if let Some(chord) = captured_chord(ctx) {
-                self.set_hotkey(&action, &chord);
+                if self.hotkey_capture_global {
+                    self.set_global_hotkey(&action, &chord);
+                } else {
+                    self.set_hotkey(&action, &chord);
+                }
                 self.hotkey_capture = None;
+                self.hotkey_capture_global = false;
                 self.status = format!("{}: {chord}", crate::keys::action_label(&action));
             }
         }

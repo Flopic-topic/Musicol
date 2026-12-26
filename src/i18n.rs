@@ -533,6 +533,9 @@ const ZH_BY_RU: &[(&str, &str)] = &[
     ("открывать mp3, flac, m4a, wav, m3u и cue в Musicol", "在 Musicol 中打开 mp3、flac、m4a、wav、m3u 和 cue"),
     ("файлы связаны с Musicol", "文件已关联到 Musicol"),
     ("файл не найден в библиотеке: {}", "库中未找到文件：{}"),
+    ("везде", "全局"),
+    ("работает из любого приложения", "在任意应用中生效"),
+    ("Показывать трек в Discord", "在 Discord 中显示曲目"),
 ];
 /// Подставляет значения в переведённый шаблон: `fill("треков: {}", &[&count])`.
 /// Так переводятся строки, которые собираются с числами.
@@ -995,6 +998,9 @@ const EN_BY_RU: &[(&str, &str)] = &[
     ("открывать mp3, flac, m4a, wav, m3u и cue в Musicol", "open mp3, flac, m4a, wav, m3u and cue in Musicol"),
     ("файлы связаны с Musicol", "files associated with Musicol"),
     ("файл не найден в библиотеке: {}", "file not found in library: {}"),
+    ("везде", "global"),
+    ("работает из любого приложения", "works from any application"),
+    ("Показывать трек в Discord", "Show track in Discord"),
 ];
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);

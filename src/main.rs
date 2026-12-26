@@ -9,6 +9,7 @@ pub use musicol_core::{
 pub use musicol_fetch::{accounts, listenbrainz, net, transfer};
 
 mod app;
+mod discord;
 mod i18n;
 mod icons;
 mod keys;

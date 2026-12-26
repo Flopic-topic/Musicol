@@ -574,3 +574,97 @@ mod tests {
         }
     }
 }
+
+/// Глобальные горячие клавиши: отдельный поток с очередью сообщений Windows.
+pub struct GlobalHotkeys {
+    #[cfg(windows)]
+    thread_id: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    #[cfg(windows)]
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+impl GlobalHotkeys {
+    pub fn start(
+        bindings: Vec<(String, u32, u32)>,
+        sender: std::sync::mpsc::Sender<String>,
+    ) -> Self {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+        let thread_id = Arc::new(AtomicU32::new(0));
+        let id_for_thread = thread_id.clone();
+        let handle = std::thread::Builder::new()
+            .name("musicol-global-keys".into())
+            .spawn(move || unsafe {
+                #[repr(C)]
+                struct Msg {
+                    hwnd: *mut std::ffi::c_void,
+                    message: u32,
+                    wparam: usize,
+                    lparam: isize,
+                    time: u32,
+                    pt: [i32; 2],
+                    private: u32,
+                }
+                extern "system" {
+                    fn RegisterHotKey(hwnd: *mut std::ffi::c_void, id: i32, modifiers: u32, vk: u32) -> i32;
+                    fn GetMessageW(msg: *mut Msg, hwnd: *mut std::ffi::c_void, min: u32, max: u32) -> i32;
+                    fn PostThreadMessageW(tid: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+                    fn GetCurrentThreadId() -> u32;
+                }
+                const WM_HOTKEY: u32 = 0x0312;
+                let tid = GetCurrentThreadId();
+                id_for_thread.store(tid, Ordering::SeqCst);
+                let mut actions: std::collections::HashMap<i32, String> = std::collections::HashMap::new();
+                for (index, (action, modifiers, vk)) in bindings.iter().enumerate() {
+                    let id = index as i32 + 1;
+                    if RegisterHotKey(std::ptr::null_mut(), id, *modifiers, *vk) != 0 {
+                        actions.insert(id, action.clone());
+                    } else {
+                        crate::app::log_line(&format!(
+                            "глобальная клавиша «{action}» занята другой программой"
+                        ));
+                    }
+                }
+                let mut msg: Msg = std::mem::zeroed();
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    if msg.message == WM_HOTKEY {
+                        if let Some(action) = actions.get(&(msg.wparam as i32)) {
+                            let _ = sender.send(action.clone());
+                        }
+                    }
+                }
+                let _ = PostThreadMessageW(tid, 0x0012, 0, 0);
+            })
+            .ok();
+        Self { thread_id, handle }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for GlobalHotkeys {
+    fn drop(&mut self) {
+        extern "system" {
+            fn PostThreadMessageW(tid: u32, msg: u32, wparam: usize, lparam: isize) -> i32;
+        }
+        let tid = self.thread_id.load(std::sync::atomic::Ordering::SeqCst);
+        if tid != 0 {
+            unsafe {
+                PostThreadMessageW(tid, 0x0012, 0, 0);
+            }
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl GlobalHotkeys {
+    pub fn start(
+        _bindings: Vec<(String, u32, u32)>,
+        _sender: std::sync::mpsc::Sender<String>,
+    ) -> Self {
+        Self {}
+    }
+}
