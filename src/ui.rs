@@ -4686,8 +4686,13 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             }
             ui.add_space(px(4.0));
             ui.horizontal(|ui| {
+                let preset_name = eq::PRESETS
+                    .iter()
+                    .find(|preset| preset.bands == bands)
+                    .map(|preset| preset.name.to_string())
+                    .unwrap_or_else(|| crate::i18n::say("Свои").to_string());
                 egui::ComboBox::from_id_salt("eq-target-preset")
-                    .selected_text(crate::i18n::say("Пресет"))
+                    .selected_text(preset_name)
                     .show_ui(ui, |ui| {
                         for preset in eq::PRESETS {
                             if ui.button(preset.name).clicked() {

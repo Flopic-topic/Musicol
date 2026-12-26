@@ -206,9 +206,14 @@ impl App {
                     .settings
                     .track_eq
                     .retain(|preset| preset.track_id != id);
+                let preset_name = crate::eq::PRESETS
+                    .iter()
+                    .find(|preset| preset.bands == bands)
+                    .map(|preset| preset.name.to_string())
+                    .unwrap_or_else(|| crate::i18n::say("Свои").to_string());
                 self.config.settings.track_eq.push(crate::eq::TrackEq {
                     track_id: id,
-                    name: crate::i18n::say("Трек").to_string(),
+                    name: preset_name,
                     bands,
                 });
                 self.config.settings.track_speed.retain(|(track, _)| *track != id);
