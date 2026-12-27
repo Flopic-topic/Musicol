@@ -974,13 +974,13 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     let mut chosen = current;
                     egui::ComboBox::from_id_salt("sort-key")
                         .selected_text(
-                            egui::RichText::new(current.name())
+                            egui::RichText::new(crate::i18n::say(current.name()))
                             .size(px(11.5))
                             .color(palette.text),
                         )
                         .show_ui(ui, |ui| {
                             for key in crate::model::SortKey::ALL {
-                                ui.selectable_value(&mut chosen, key, key.name());
+                                ui.selectable_value(&mut chosen, key, crate::i18n::say(key.name()));
                             }
                         });
                     if chosen != current {
@@ -2279,10 +2279,11 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         egui::StrokeKind::Inside,
     );
     nav.add_space(px(8.0));
-    for (index, name) in SETTINGS_TABS.iter().enumerate() {
+    for (index, _) in SETTINGS_TABS.iter().enumerate() {
         if !tab_visible(index) {
             continue;
         }
+        let name = tab_title(index);
         let selected = app.settings_tab == index;
         let height = px(40.0);
         let (rect, response) = nav.allocate_exact_size(
@@ -2314,7 +2315,7 @@ fn settings_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         nav.painter().text(
             Pos2::new(rect.left() + px(18.0), rect.center().y),
             egui::Align2::LEFT_CENTER,
-            name,
+            &name,
             egui::FontId::proportional(px(14.5)),
             if selected { palette.accent } else { palette.text },
         );
