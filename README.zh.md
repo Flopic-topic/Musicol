@@ -9,10 +9,7 @@
 
 1. 从 `release` 文件夹（或 Releases 页面）获取 `Musicol.exe` 并运行。
 2. 添加音乐文件夹：顶部的“+”按钮。
-3. 想从平台下载曲目？安装插件：`downloads-plugin.zip` →
-   **设置 → 系统 → 扩展 → 从文件夹或 .zip 安装** →
-   “检查” → “通过它下载”。简短说明：
-   [`docs/PLUGIN_DOWNLOAD_SHORT.md`](docs/PLUGIN_DOWNLOAD_SHORT.md)。
+3. 从平台下载不属于官方版功能，可通过第三方扩展添加（见“扩展”部分）。
 
 官方（主）版本**不包含下载器和账号登录**：没有 `yt-dlp`、没有 `ffmpeg`、没有
 平台绕过代码。下载功能是用户自行安装的独立扩展。开发源码可以构建完整版
@@ -55,21 +52,13 @@
 
 简而言之：它们胜在成熟与生态，我们胜在下载、标签修复和外观都集成在一个应用里。
 
-## 扩展与下载
+## 扩展
 
-官方版**不包含** `yt-dlp`、`ffmpeg` 或下载代码。下载是独立扩展：
-[设置 → 系统 → 扩展] → 安装 `downloads-plugin.zip` → “检查” → “通过它下载”。
-插件会自行查找或下载 `yt-dlp.exe` 和 `ffmpeg` 并校验 SHA-256；它们不随 Musicol
-分发。
+官方版**不包含** `yt-dlp`、`ffmpeg` 或下载代码。扩展是基于 `plugin.toml` 协议的独立程序
+（搜索、下载、UI 屏幕），通过**设置 → 系统 → 扩展**安装。
 
-- `crates/downloads-plugin` — 现成的 Rust 扩展（`downloader.exe`）。
-- `examples/downloads-plugin` — Python 协议示例。
+- 指南：[`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md)，协议：[`docs/PLUGINS.md`](docs/PLUGINS.md)。
 - `examples/visualizer-plugin` — UI 屏幕示例（`capabilities = ["ui"]`）。
-- 指南：[`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md)，协议：[`docs/PLUGINS.md`](docs/PLUGINS.md)，
-  简短说明：[`docs/PLUGIN_DOWNLOAD_SHORT.md`](docs/PLUGIN_DOWNLOAD_SHORT.md)。
-
-- yt-dlp — Unlicense：https://github.com/yt-dlp/yt-dlp
-- ffmpeg — 独立程序（LGPL/GPL）：https://ffmpeg.org/legal.html
 
 从平台下载可能违反其使用条款。使用者自行承担责任。本项目与 YouTube、SoundCloud、
 Yandex Music 及版权方无关。

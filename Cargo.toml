@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/musicol-core", "crates/musicol-fetch", "crates/musicol-tokens", "crates/downloads-plugin"]
+members = ["crates/musicol-core", "crates/musicol-fetch", "crates/musicol-tokens"]
 
 [package]
 name = "musicol"

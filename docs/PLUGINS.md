@@ -17,11 +17,9 @@
   «Проверить», «Скачивать через него», «Удалить», «Открыть папку расширений».
 - Кнопка скачивания идёт через расширение, если оно выбрано; встроенный yt-dlp остаётся
   запасным путём.
-- `crates/downloads-plugin` — **готовое расширение на Rust**: отдельный exe, без Python.
   Умеет `hello`/`search`/`download`, сам находит `yt-dlp.exe` и `ffmpeg.exe` (рядом с собой,
   в `%LOCALAPPDATA%\Musicol`, затем в `PATH`), а если их нет — скачивает с GitHub и сверяет
   SHA-256 по `SHA2-256SUMS` и `digest` ассета.
-- `examples/downloads-plugin` — тот же протокол на Python: короткий пример для своего плагина.
 - Живой тест `plugins::tests::live_plugin_round_trip` проверяет рукопожатие, поиск и
   скачивание через настоящий процесс.
 
@@ -177,23 +175,6 @@ kind = "process"          # или "template" для варианта D
 
 ## Готовое расширение
 
-Собрано и проверено 20.12.2026: `crates/downloads-plugin` (бинарник `downloader.exe`),
-папка для установки — `release/plugin-downloads`, архив — `release/downloads-plugin.zip`.
-
-```bash
-cargo build -p downloads-plugin --release     # target/…/release/downloader.exe
-```
-
-Проверка вживую на этой машине:
-
-| Шаг | Результат |
-| --- | --- |
-| `hello` | `{"capabilities":["search","download"]}` |
-| `search "radiohead creep"` | 3 варианта с YouTube за 2 с |
-| `download` | mp3 7,1 МБ, 236,7 с, 239 кбит/с, 44,1 кГц |
-
-Файлы от расширения Musicol подписывает сам (`net::tag_external_file`): исполнитель
-и название из имени файла, обложка из iTunes/Deezer/MusicBrainz.
 
 ## Порядок работ
 

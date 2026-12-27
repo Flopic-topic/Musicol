@@ -9,10 +9,7 @@ No telemetry; everything is stored in `%APPDATA%\Musicol`.
 
 1. Take `Musicol.exe` from the `release` folder (or the Releases page) and run it.
 2. Add a music folder: the “+” button in the header.
-3. Want to download tracks from platforms? Install the plugin: `downloads-plugin.zip` →
-   **Settings → System → Extensions → Install from folder or .zip** →
-   “Check” → “Download through it”. Short guide:
-   [`docs/PLUGIN_DOWNLOAD_SHORT.md`](docs/PLUGIN_DOWNLOAD_SHORT.md).
+3. Downloading from platforms is not part of the official build — add it with a third-party extension (see “Extensions”).
 
 The official (main) build **contains no downloader and no account login**: no
 `yt-dlp`, no `ffmpeg`, no platform bypass code. Downloads are a separate extension
@@ -57,22 +54,14 @@ Details: [`docs/PUBLISHING.md`](docs/PUBLISHING.md).
 In short: they have maturity and ecosystem; we have downloading, tagging and
 appearance in one app.
 
-## Extensions and downloads
+## Extensions
 
-The official build **does not contain** `yt-dlp`, `ffmpeg` or download code.
-Downloads are a separate extension: [Settings → System → Extensions] → install
-`downloads-plugin.zip` → “Check” → “Download through it”. The plugin finds or
-downloads `yt-dlp.exe` and `ffmpeg` itself with SHA-256 verification; they are not
-bundled with Musicol.
+The official build **does not contain** `yt-dlp`, `ffmpeg` or download code. Extensions
+are separate programs using the `plugin.toml` protocol (search, download, UI screens),
+installed via **Settings → System → Extensions**.
 
-- `crates/downloads-plugin` — ready Rust extension (`downloader.exe`).
-- `examples/downloads-plugin` — Python protocol example.
+- Guide: [`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md), protocol: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 - `examples/visualizer-plugin` — UI screen example (`capabilities = ["ui"]`).
-- Guide: [`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md), protocol: [`docs/PLUGINS.md`](docs/PLUGINS.md),
-  short guide: [`docs/PLUGIN_DOWNLOAD_SHORT.md`](docs/PLUGIN_DOWNLOAD_SHORT.md).
-
-- yt-dlp — Unlicense: https://github.com/yt-dlp/yt-dlp
-- ffmpeg — separate program (LGPL/GPL): https://ffmpeg.org/legal.html
 
 Downloading from platforms may violate their terms of use. You are responsible for
 your use. Not affiliated with YouTube, SoundCloud, Yandex Music or rights holders.

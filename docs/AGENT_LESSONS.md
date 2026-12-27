@@ -17,7 +17,7 @@ Musicol\
 │   ├── crates\musicol-tokens— токены аккаунтов и вход через браузер
 │   ├── docs\                — PRODUCT, ARCHITECTURE, CORE, PITFALLS, PLUGINS,
 │   │                          TESTING, ROLLBACK и этот файл
-│   └── examples\            — пример расширения (downloads-plugin)
+│   └── examples\            — примеры расширений (visualizer-plugin)
 ├── release\                 — Musicol.exe и Musicol-official.exe
 ├── tools\                   — MinGW для сборки
 └── archive\                 — старое: бинарники, восстановленный код, документы

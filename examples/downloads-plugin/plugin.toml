@@ -1,9 +1,0 @@
-id = "downloads"
-name = "Загрузки с площадок"
-version = "1.0.0"
-api = 1
-description = "Поиск и скачивание через yt-dlp. Отдельная программа: ядро Musicol код загрузки не содержит."
-author = "сообщество"
-capabilities = ["search", "download"]
-command = "python"
-args = ["plugin.py"]

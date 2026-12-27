@@ -96,13 +96,7 @@ for line in sys.stdin:
 В ответе `hello` для `ui`-расширения можно сообщать `"capabilities": ["ui"]`.
 Рабочий пример — `examples/visualizer-plugin/` (`plugin.toml` + `visualizer.py`).
 
-## 5. Готовое расширение загрузок
-
-Исходник на Rust — `crates/downloads-plugin/`, собранный бинарник —
-`release\plugin-downloads\` и архив `release\downloads-plugin.zip`. Он сам скачивает
-`yt-dlp.exe` и `ffmpeg` с проверкой SHA-256, если их нет рядом.
-
-## 6. Правила и подводные камни
+## 5. Правила и подводные камни
 
 - Не печатайте в `stdout` ничего, кроме строк JSON (отладку — в `stderr`).
 - Не отвечайте дольше таймаута: `hello` — 5 с, поиск/скачивание — 600 с, кадр UI — 2 с.

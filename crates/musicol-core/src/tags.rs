@@ -283,9 +283,11 @@ mod tests {
     #[test]
     #[ignore]
     fn write_tags_on_broken_container() {
-        let source = std::path::Path::new(
-            r"C:\Users\Ivan\Music\Musicol\Modern Talking - Cheri, Cheri Lady (Instrumental).mp3",
-        );
+        let Some(source) = std::env::var_os("MUSICOL_TEST_MP3").map(std::path::PathBuf::from) else {
+            println!("MUSICOL_TEST_MP3 не задан — проверка пропущена");
+            return;
+        };
+        let source = source.as_path();
         let dir = crate::model::temp_sub("tests/broken-tag");
         std::fs::create_dir_all(&dir).ok();
         let copy = dir.join("broken.mp3");
@@ -335,7 +337,11 @@ mod tests {
                 .iter()
                 .find_map(|folder| find_mp3(folder, depth + 1))
         }
-        let Some(source) = find_mp3(std::path::Path::new("C:/Users/Ivan/Music"), 0) else {
+        let music = std::env::var_os("USERPROFILE")
+            .map(std::path::PathBuf::from)
+            .map(|home| home.join("Music"))
+            .unwrap_or_else(|| std::path::PathBuf::from("Music"));
+        let Some(source) = find_mp3(&music, 0) else {
             println!("mp3 в Музыке не найден — проверка пропущена");
             return;
         };

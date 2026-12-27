@@ -7,7 +7,7 @@
 строк `ytsearch`, `ffmpeg-static`, `SHA2-256SUMS`, `CryptProtectData`,
 `remote-debugging-port` — это проверяется перед релизом.
 
-Загрузки — отдельное расширение `downloads-plugin.zip` (пользователь ставит сам).
+Загрузки — стороннее расширение в отдельном репозитории (пользователь ставит сам).
 Исходники в репозитории содержат `crates/musicol-fetch` (поиск обложек/текстов,
 аккаунты) — загрузчик по умолчанию выключен флагом.
 
@@ -23,16 +23,12 @@ grep -c -a CryptProtectData target/x86_64-pc-windows-gnu/release/musicol.exe # 0
 grep -c -a remote-debugging-port target/x86_64-pc-windows-gnu/release/musicol.exe # 0
 cp target/x86_64-pc-windows-gnu/release/musicol.exe ../release/Musicol.exe
 
-# плагин загрузок
-cargo build --release -p downloads-plugin
-cp target/x86_64-pc-windows-gnu/release/downloader.exe ../release/plugin-downloads/
-# упаковать release/plugin-downloads в release/downloads-plugin.zip
 ```
 
 Перед публикацией проверить:
 - `VERSION` в `src/app.rs` совпадает с тегом (`0.1-0.3R1B`).
 - В `README.md`, `CHANGELOG.md` нет обещаний встроенного скачивания.
-- В `release/` лежат `Musicol.exe` (официальная), `downloads-plugin.zip`.
+- В `release/` лежит `Musicol.exe` (официальная).
 - В репозиторий не попали `target/`, `*.log`, личные данные из `%APPDATA%`.
 
 ## Файлы репозитория
@@ -45,7 +41,6 @@ cp target/x86_64-pc-windows-gnu/release/downloader.exe ../release/plugin-downloa
 | `.gitignore` | `target/`, логи, архивы |
 | `docs/` | архитектура, тесты, локализация, гайды по плагинам, VPN, баги |
 | `examples/` | примеры расширений |
-| `crates/downloads-plugin/` | расширение загрузок (опционально) |
 
 ## Ветка и тег
 
