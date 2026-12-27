@@ -61,6 +61,11 @@ pub fn metadata_options_for(
         spawn(&sender, "Яндекс", move || yandex_tracks(&query, 10));
         running += 1;
     }
+    {
+        let query = query.clone();
+        spawn(&sender, "YouTube", move || youtube_tracks(&query, 5));
+        running += 1;
+    }
     if running == 0 {
         return Vec::new();
     }

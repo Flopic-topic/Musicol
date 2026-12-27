@@ -413,6 +413,7 @@ pub fn strip_track_number(text: &str) -> (Option<u32>, String) {
 /// Чистит название и исполнителя от мусорных хвостов и лишних пробелов.
 pub fn clean_text(value: &str) -> String {
     let mut text = value.replace('_', " ");
+    text = drop_album_groups(&text);
     text = drop_bracket_noise(&text);
     text = drop_noise_words(&text);
     text = text.replace('“', "\"").replace('”', "\"");
@@ -428,6 +429,41 @@ pub fn clean_text(value: &str) -> String {
         text = text.trim_end().to_string();
     }
     text
+}
+
+/// Убирает скобки вида «(Magnum, альбом 2026)» и хвост «, альбом 2026».
+fn drop_album_groups(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut index = 0;
+    while index < chars.len() {
+        let open = chars[index];
+        if open == '(' || open == '[' {
+            let close = if open == '(' { ')' } else { ']' };
+            if let Some(offset) = chars[index + 1..].iter().position(|c| *c == close) {
+                let inner: String = chars[index + 1..index + 1 + offset].iter().collect();
+                let lower = inner.to_lowercase();
+                if lower.contains("альбом") || lower.contains("album") {
+                    index += offset + 2;
+                    continue;
+                }
+            }
+        }
+        out.push(open);
+        index += 1;
+    }
+    let mut result = out.trim().to_string();
+    let lower = result.to_lowercase();
+    for marker in [", альбом ", " альбом "] {
+        if let Some(position) = lower.rfind(marker) {
+            let tail = &result[position + marker.len()..];
+            if tail.chars().all(|c| c.is_ascii_digit()) && !tail.is_empty() {
+                result = result[..position].trim().to_string();
+                break;
+            }
+        }
+    }
+    result
 }
 
 /// Ищет в имени файла одного из известных исполнителей.
@@ -649,6 +685,8 @@ mod tests {
         assert_eq!(clean_text("Трек (Official Video)"), "Трек");
         assert_eq!(clean_text("Трек [320 kbps]"), "Трек");
         assert_eq!(clean_text("Трек (Live)"), "Трек (Live)");
+        assert_eq!(clean_text("VPN (Magnum, альбом 2026)"), "VPN");
+        assert_eq!(clean_text("Трек, альбом 2025"), "Трек");
     }
 
     #[test]
