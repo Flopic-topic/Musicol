@@ -55,6 +55,8 @@ impl EqSettings {
 pub struct Preset {
     pub name: &'static str,
     pub bands: [f32; 10],
+    /// Скорость для пресета; 1.0 — не менять текущую.
+    pub speed: f32,
 }
 
 /// Пресет, сохранённый пользователем: имя и полосы.
@@ -74,23 +76,23 @@ pub struct TrackEq {
 }
 
 pub const PRESETS: &[Preset] = &[
-    Preset { name: "Плоский", bands: [0.0; 10] },
-    Preset { name: "Рок", bands: [5.0, 4.0, 3.0, 1.0, -1.0, -1.0, 0.5, 2.5, 3.5, 4.0] },
-    Preset { name: "Поп", bands: [-1.0, 0.5, 2.0, 3.5, 4.0, 3.0, 1.0, 0.0, -0.5, -1.0] },
-    Preset { name: "Джаз", bands: [3.5, 2.5, 1.0, 2.0, -1.5, -1.5, 0.0, 1.5, 2.5, 3.5] },
-    Preset { name: "Классика", bands: [4.5, 3.5, 2.5, 1.5, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0] },
-    Preset { name: "Бас-буст", bands: [8.0, 7.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] },
-    Preset { name: "Вокал", bands: [-2.0, -1.5, 0.0, 2.0, 4.0, 4.5, 3.5, 1.5, 0.0, -1.0] },
-    Preset { name: "Электроника", bands: [5.0, 4.0, 1.0, 0.0, -1.5, 2.0, 1.0, 1.0, 4.0, 4.5] },
-    Preset { name: "Speed up", bands: [3.0, 3.0, 2.0, 1.0, 1.0, 2.5, 4.0, 4.5, 3.5, 2.0] },
-    Preset { name: "Nightcore", bands: [-2.0, -1.0, 0.0, 1.5, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0] },
-    Preset { name: "Slowed + Reverb", bands: [5.0, 4.5, 3.0, 1.5, -0.5, -1.5, -1.0, 0.5, 1.5, 1.0] },
-    Preset { name: "Mashup", bands: [4.0, 3.0, -1.0, -2.0, 1.0, 2.5, 3.0, 2.0, 1.0, 0.5] },
-    Preset { name: "Клуб", bands: [6.0, 5.0, 2.0, 0.0, -1.0, 0.0, 1.5, 3.0, 4.0, 3.5] },
-    Preset { name: "Loudness", bands: [6.0, 4.5, 1.0, 0.0, -2.0, -1.0, 0.5, 2.5, 5.0, 6.0] },
-    Preset { name: "Lo-Fi / телефон", bands: [1.0, 2.0, 3.0, 2.0, 0.0, -2.0, -4.0, -6.0, -8.0, -10.0] },
-    Preset { name: "Речь / подкаст", bands: [-8.0, -7.0, -5.0, -1.0, 2.0, 4.0, 4.0, 3.0, 1.0, -2.0] },
-    Preset { name: "Тише низы", bands: [-8.0, -6.0, -4.0, -1.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.5] },
+    Preset { name: "Плоский", bands: [0.0; 10] , speed: 1.0 },
+    Preset { name: "Рок", bands: [5.0, 4.0, 3.0, 1.0, -1.0, -1.0, 0.5, 2.5, 3.5, 4.0] , speed: 1.0 },
+    Preset { name: "Поп", bands: [-1.0, 0.5, 2.0, 3.5, 4.0, 3.0, 1.0, 0.0, -0.5, -1.0] , speed: 1.0 },
+    Preset { name: "Джаз", bands: [3.5, 2.5, 1.0, 2.0, -1.5, -1.5, 0.0, 1.5, 2.5, 3.5] , speed: 1.0 },
+    Preset { name: "Классика", bands: [4.5, 3.5, 2.5, 1.5, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0] , speed: 1.0 },
+    Preset { name: "Бас-буст", bands: [8.0, 7.0, 5.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] , speed: 1.0 },
+    Preset { name: "Вокал", bands: [-2.0, -1.5, 0.0, 2.0, 4.0, 4.5, 3.5, 1.5, 0.0, -1.0] , speed: 1.0 },
+    Preset { name: "Электроника", bands: [5.0, 4.0, 1.0, 0.0, -1.5, 2.0, 1.0, 1.0, 4.0, 4.5] , speed: 1.0 },
+    Preset { name: "Speed up", bands: [3.0, 3.0, 2.0, 1.0, 1.0, 2.5, 4.0, 4.5, 3.5, 2.0] , speed: 1.2 },
+    Preset { name: "Nightcore", bands: [-2.0, -1.0, 0.0, 1.5, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0] , speed: 1.3 },
+    Preset { name: "Slowed + Reverb", bands: [5.0, 4.5, 3.0, 1.5, -0.5, -1.5, -1.0, 0.5, 1.5, 1.0] , speed: 0.8 },
+    Preset { name: "Mashup", bands: [4.0, 3.0, -1.0, -2.0, 1.0, 2.5, 3.0, 2.0, 1.0, 0.5] , speed: 1.0 },
+    Preset { name: "Клуб", bands: [6.0, 5.0, 2.0, 0.0, -1.0, 0.0, 1.5, 3.0, 4.0, 3.5] , speed: 1.0 },
+    Preset { name: "Loudness", bands: [6.0, 4.5, 1.0, 0.0, -2.0, -1.0, 0.5, 2.5, 5.0, 6.0] , speed: 1.0 },
+    Preset { name: "Lo-Fi / телефон", bands: [1.0, 2.0, 3.0, 2.0, 0.0, -2.0, -4.0, -6.0, -8.0, -10.0] , speed: 1.0 },
+    Preset { name: "Речь / подкаст", bands: [-8.0, -7.0, -5.0, -1.0, 2.0, 4.0, 4.0, 3.0, 1.0, -2.0] , speed: 1.0 },
+    Preset { name: "Тише низы", bands: [-8.0, -6.0, -4.0, -1.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.5] , speed: 1.0 },
 ];
 
 #[cfg(test)]
@@ -123,6 +125,15 @@ mod preset_tests {
                 preset.name
             );
         }
+    }
+
+    #[test]
+    fn speed_presets_change_speed() {
+        let find = |name: &str| PRESETS.iter().find(|preset| preset.name == name).unwrap().speed;
+        assert!(find("Speed up") > 1.0);
+        assert!(find("Nightcore") > 1.0);
+        assert!(find("Slowed + Reverb") < 1.0);
+        assert_eq!(find("Рок"), 1.0);
     }
 
     #[test]

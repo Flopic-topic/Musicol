@@ -4522,6 +4522,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut eq = app.config.eq.clone();
     let mut apply = false;
     let mut eq_name = String::new();
+    let mut preset_speed: Option<f32> = None;
     let mut save_preset: Option<String> = None;
     let mut pin_track: Option<(i64, String)> = None;
     egui::Window::new(crate::i18n::say("Эквалайзер"))
@@ -4556,10 +4557,19 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         all.push((stored.name.clone(), stored.bands));
                     }
                     for (name, bands) in all {
+                        let preset_speed_value = eq::PRESETS
+                            .iter()
+                            .find(|item| item.name == name)
+                            .map(|item| item.speed);
                         if ui.selectable_value(&mut preset, name.clone(), name).clicked() {
                             eq.bands = bands;
                             eq.enabled = true;
                             apply = true;
+                            if let Some(found) = preset_speed_value {
+                                if (found - 1.0).abs() > 0.001 {
+                                    preset_speed = Some(found);
+                                }
+                            }
                         }
                     }
                 });
@@ -4631,6 +4641,9 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
     if apply {
         app.set_eq_settings(eq);
+    }
+    if let Some(speed) = preset_speed {
+        app.set_playback_speed(speed);
     }
     if let Some((track_id, name)) = pin_track {
         app.pin_eq_to_track(track_id, &name);
@@ -4712,6 +4725,9 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         for preset in eq::PRESETS {
                             if ui.button(preset.name).clicked() {
                                 bands = preset.bands;
+                                if (preset.speed - 1.0).abs() > 0.001 {
+                                    speed = preset.speed;
+                                }
                                 changed = true;
                             }
                         }
