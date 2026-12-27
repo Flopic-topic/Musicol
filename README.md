@@ -105,7 +105,7 @@
 ### Сборка
 
 ```bash
-cargo test --workspace                  # 227 тестов, без сети
+cargo test --workspace                  # 228 тестов, без сети
 cargo build --release --no-default-features   # официальная сборка (без загрузчика и входа)
 cargo build --release                   # полная сборка для разработки (со встроенным загрузчиком)
 ```
