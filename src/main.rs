@@ -217,10 +217,35 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
-    let first = eframe::run_native(
+    app::log_line("запуск окна eframe");
+    let result = eframe::run_native(
         "Musicol",
         make_options(),
         Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
     );
-    first
+    if let Err(error) = &result {
+        app::log_line(&format!("окно не открылось: {error}"));
+        app::write_crash_log(&format!("eframe: {error}"));
+        #[cfg(windows)]
+        unsafe {
+            use std::ffi::c_void;
+            extern "system" {
+                fn MessageBoxW(
+                    hwnd: *mut c_void,
+                    text: *const u16,
+                    caption: *const u16,
+                    kind: u32,
+                ) -> i32;
+            }
+            let text: Vec<u16> = format!(
+                "Musicol не смог открыть окно: {error}\n\nЧаще всего это отсутствие OpenGL в Windows Sandbox/без драйвера видеокарты."
+            )
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+            let caption: Vec<u16> = "Musicol".encode_utf16().chain(std::iter::once(0)).collect();
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), 0x10);
+        }
+    }
+    result
 }
