@@ -346,7 +346,9 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     }
     let time = ui.ctx().input(|input| input.time);
     let (month, day) = theme::today_month_day();
-    decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
+    if settings.decor_enabled {
+        decor::paint(decor::kind_for(&settings.decor, month, day), ui.painter(), area, time);
+    }
 
     if app.config.mode == "Mini" {
         crate::mini::draw(app, ui, &palette);
@@ -2561,6 +2563,12 @@ fn section_appearance(
     if page == 1 {
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
+        *changed |= ui
+            .checkbox(&mut settings.decor_enabled, crate::i18n::say("Сезонные украшения (снег, паутина, салют, сердца)"))
+            .changed();
+    });
+    ui.horizontal(|ui| {
+        ui.add_space(px(16.0));
         ui.label(crate::i18n::say("Прозрачность панелей"));
         *changed |= ui
             .add(egui::Slider::new(&mut settings.panel_opacity, 40..=255))
@@ -3028,16 +3036,6 @@ fn section_interface(
             .changed();
     });    }
 
-    if page == 1 {
-
-    ui.horizontal(|ui| {
-        ui.add_space(px(16.0));
-        ui.label(crate::i18n::say("Масштаб интерфейса"));
-        let response = ui.add(egui::Slider::new(&mut settings.zoom, 0.75..=1.6));
-        if response.drag_stopped() || (response.changed() && !response.dragged()) {
-            *changed = true;
-        }
-    });    }
 
 
     ui.add_space(px(10.0));

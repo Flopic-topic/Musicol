@@ -125,6 +125,9 @@ pub struct Settings {
     pub priority: u8,
     pub seasonal_always: bool,
     pub decor: String,
+    /// Показывать сезонные украшения (снег, паутина, салют, сердца).
+    #[serde(default = "default_true")]
+    pub decor_enabled: bool,
     pub show_cover_source: bool,
     pub src_yandex: bool,
     pub src_ytdlp: bool,
@@ -239,6 +242,7 @@ impl Default for Settings {
             priority: 2,
             seasonal_always: false,
             decor: "Авто".to_string(),
+            decor_enabled: true,
             show_cover_source: false,
             src_yandex: true,
             src_ytdlp: true,
