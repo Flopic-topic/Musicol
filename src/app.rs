@@ -893,6 +893,8 @@ pub struct App {
     on_top_applied: Option<bool>,
     /// Кнопка «свернуть в трей» нажата в этом кадре.
     hide_requested: bool,
+    /// Выход из меню трея: не перехватывать закрытие окна ради трея.
+    quit_requested: bool,
     /// Окно «Найти трек» развёрнуто на весь экран.
     pub search_expanded: bool,
     /// Последняя ошибка записи тегов: её видно в окне.
@@ -1153,6 +1155,7 @@ impl App {
             focus_search: false,
             on_top_applied: None,
             hide_requested: false,
+            quit_requested: false,
             search_expanded: false,
             meta_error: None,
             net_sender,
@@ -2283,6 +2286,7 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 SysEvent::Quit => {
+                    self.quit_requested = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 SysEvent::Toggle => self.toggle_pause(),
@@ -3407,7 +3411,10 @@ impl eframe::App for App {
                 log_line("трей недоступен, сворачивание отменено");
             }
         }
-        if ctx.input(|input| input.viewport().close_requested()) && self.config.settings.close_to_tray {
+        if ctx.input(|input| input.viewport().close_requested())
+            && self.config.settings.close_to_tray
+            && !self.quit_requested
+        {
             // Крестик прячет окно в трей: так Musicol ведёт себя как плеер, а не как окно.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
