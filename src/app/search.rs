@@ -811,6 +811,44 @@ impl App {
         self.download_options.clear();
         self.download_status = crate::i18n::say("ищу варианты…").to_string();
         let sender = self.net_sender.clone();
+        if let Some(plugin) = self.download_plugin() {
+            std::thread::Builder::new()
+                .name("musicol-plugin-search".into())
+                .spawn(move || {
+                    crate::app::mark_background_thread();
+                    let report = match crate::plugins::search_with(&plugin, &query, 6) {
+                        Ok(hits) => crate::net::DownloadSearch {
+                            options: hits
+                                .into_iter()
+                                .map(|hit| {
+                                    let mut option = crate::net::DownloadOption::new(
+                                        crate::net::Platform::Youtube,
+                                        hit.target,
+                                        hit.title,
+                                        hit.duration_s,
+                                    );
+                                    option.uploader = hit.author;
+                                    option
+                                })
+                                .collect(),
+                            error: None,
+                            soundcloud_failed: false,
+                            yandex_failed: false,
+                            yandex_missing: false,
+                        },
+                        Err(error) => crate::net::DownloadSearch {
+                            options: Vec::new(),
+                            error: Some(error),
+                            soundcloud_failed: false,
+                            yandex_failed: false,
+                            yandex_missing: false,
+                        },
+                    };
+                    let _ = sender.send(NetEvent::DownloadOptions(report));
+                })
+                .ok();
+            return;
+        }
         std::thread::Builder::new()
             .name("musicol-download-search".into())
             .spawn(move || {
@@ -1333,6 +1371,9 @@ impl App {
                 NetEvent::DownloadOptions(report) => {
                     self.download_searching = false;
                     self.download_options = report.options;
+                    if let Some(error) = report.error {
+                        self.download_note = error;
+                    } else {
                     let mut notes: Vec<&str> = Vec::new();
                     if report.soundcloud_failed {
                         notes.push(crate::i18n::say("SoundCloud не ответил — проверьте сеть"));
@@ -1343,6 +1384,7 @@ impl App {
                         notes.push(crate::i18n::say("Яндекс.Музыка не ответила"));
                     }
                     self.download_note = notes.join(", ");
+                    }
                     self.download_status = if self.download_options.is_empty() {
                         crate::i18n::say("ничего не нашлось").to_string()
                     } else {

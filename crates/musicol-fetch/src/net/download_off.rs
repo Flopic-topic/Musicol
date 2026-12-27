@@ -124,6 +124,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
     let _ = (query, limit, budget);
     DownloadSearch {
         options: Vec::new(),
+        error: None,
         soundcloud_failed: true,
         yandex_failed: true,
         yandex_missing: true,

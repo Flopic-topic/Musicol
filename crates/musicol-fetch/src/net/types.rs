@@ -207,6 +207,8 @@ pub struct MediaInfo {
 /// Что нашлось для скачивания и кто не ответил.
 pub struct DownloadSearch {
     pub options: Vec<DownloadOption>,
+    /// Ошибка поиска через расширение, если оно не ответило.
+    pub error: Option<String>,
     pub soundcloud_failed: bool,
     pub yandex_failed: bool,
     /// Аккаунт Яндекс.Музыки не подключён.

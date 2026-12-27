@@ -312,6 +312,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
     if query.is_empty() {
         return DownloadSearch {
             options: Vec::new(),
+            error: None,
             soundcloud_failed: false,
             yandex_failed: false,
             yandex_missing: false,
@@ -417,6 +418,7 @@ pub fn search_everything(query: &str, limit: usize, budget: Duration) -> Downloa
     youtube.extend(yandex);
     DownloadSearch {
         options: youtube,
+        error: None,
         soundcloud_failed,
         yandex_failed,
         yandex_missing,

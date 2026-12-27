@@ -441,6 +441,56 @@ pub fn probe(plugin: &Installed) -> Result<Vec<String>, String> {
 }
 
 /// Скачивание через расширение: запускает процесс, ждёт файл, гасит.
+/// Найденный плагином вариант трека.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginHit {
+    pub target: String,
+    pub title: String,
+    pub author: String,
+    pub duration_s: f64,
+}
+
+/// Поиск через расширение: `search` должен вернуть список вариантов.
+pub fn search_with(plugin: &Installed, query: &str, limit: usize) -> Result<Vec<PluginHit>, String> {
+    let mut client = Client::start(plugin)?;
+    let capabilities = client.hello()?;
+    if !capabilities.iter().any(|item| item.eq_ignore_ascii_case("search")) {
+        return Err("расширение не умеет искать".to_string());
+    }
+    let items = client.search(query, limit)?;
+    Ok(items
+        .into_iter()
+        .filter_map(|item| {
+            let target = item
+                .get("hit")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("url").and_then(Value::as_str))?
+                .to_string();
+            let title = item
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let author = item
+                .get("author")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("uploader").and_then(Value::as_str))
+                .unwrap_or_default()
+                .to_string();
+            let duration_s = item
+                .get("duration_s")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            Some(PluginHit {
+                target,
+                title,
+                author,
+                duration_s,
+            })
+        })
+        .collect())
+}
+
 pub fn download_with(plugin: &Installed, target: &str, dir: &Path) -> Result<PathBuf, String> {
     let mut client = Client::start(plugin)?;
     let capabilities = client.hello()?;
