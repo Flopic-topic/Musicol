@@ -1297,7 +1297,9 @@ fn track_row(
     }
 
     let mut action = None;
-    response.context_menu(|ui| {
+    egui::Popup::context_menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
         if ui.button(crate::i18n::say("Играть")).clicked() {
             action = Some(TrackAction::Play);
             ui.close();
