@@ -30,6 +30,10 @@ const BLOCK_FRAMES: usize = 1024;
 /// Длина кроссфейда между блоками при смене темпа.
 const CROSS_FRAMES: usize = 128;
 
+/// Длина и шаг окна при смене темпа (перекрытие 50%).
+const STRETCH_FRAMES: usize = 2048;
+const STRETCH_HOP: usize = 1024;
+
 /// Сколько секунд держать в буфере уже декодированного звука.
 const BUFFER_SECONDS: f32 = 2.0;
 
@@ -285,6 +289,11 @@ pub struct TrackSource {
     /// Кадров на плавное начало и на плавный конец.
     fade_in_frames: u64,
     fade_out_frames: u64,
+    /// Состояние перекрытия при смене темпа.
+    stretch_started: bool,
+    stretch_pos: f64,
+    stretch_nominal: f64,
+    stretch_tail: Vec<f32>,
 }
 
 impl TrackSource {
@@ -377,6 +386,10 @@ impl TrackSource {
             produced: 0,
             fade_in_frames: fade_frames,
             fade_out_frames: fade_frames,
+            stretch_started: false,
+            stretch_pos: 0.0,
+            stretch_nominal: 0.0,
+            stretch_tail: Vec::new(),
         })
     }
 
@@ -427,6 +440,9 @@ impl TrackSource {
     fn fill_block(&mut self) -> bool {
         if self.finished {
             return false;
+        }
+        if (self.tempo - 1.0).abs() > 0.001 {
+            return self.fill_stretch_block();
         }
         // Дотягиваем буфер, чтобы на весь блок вместе с кроссфейдом хватило звука.
         let span_bytes = (BLOCK_FRAMES + CROSS_FRAMES) as f64 * self.src_per_out;
@@ -492,6 +508,134 @@ impl TrackSource {
             if played * 1000 / self.out_rate as u64 >= limit {
                 self.finished = true;
             }
+        }
+        true
+    }
+
+    fn source_at(&mut self, position: f64, channel: usize) -> f32 {
+        let first = position.floor().max(0.0) as u64;
+        let fraction = (position - first as f64) as f32;
+        let left = self.frame_sample(first, channel);
+        let right = self.frame_sample(first + 1, channel);
+        left + (right - left) * fraction
+    }
+
+    fn stretch_score(&mut self, candidate: f64, reference: f64) -> f64 {
+        let mut dot = 0.0f64;
+        let mut energy = 1e-9f64;
+        let step = self.src_per_out;
+        for k in (0..STRETCH_HOP).step_by(4) {
+            let kpos = k as f64 * step;
+            let mut a = 0.0f32;
+            let mut b = 0.0f32;
+            for channel in 0..self.out_channels {
+                a += self.source_at(candidate + kpos, channel);
+                b += self.source_at(reference + kpos, channel);
+            }
+            dot += a as f64 * b as f64;
+            energy += a as f64 * a as f64;
+        }
+        dot / energy.sqrt()
+    }
+
+    /// Смена темпа без смены тона: окна с перекрытием 50% и поиском фазы (WSOLA).
+    fn fill_stretch_block(&mut self) -> bool {
+        let length = STRETCH_FRAMES;
+        let hop = STRETCH_HOP;
+        let channels = self.out_channels;
+        if self.stretch_tail.len() != hop * channels {
+            self.stretch_tail = vec![0.0; hop * channels];
+        }
+        let nominal = if self.stretch_started {
+            self.stretch_nominal + hop as f64 * self.src_per_out * self.tempo as f64
+        } else {
+            self.position
+        };
+        let mut start = nominal;
+        if self.stretch_started {
+            let reference = self.stretch_pos + hop as f64 * self.src_per_out;
+            let range = (hop as f64 * self.src_per_out * 0.5).max(16.0);
+            let coarse = (range / 8.0).max(1.0);
+            let mut best = start;
+            let mut best_score = f64::MIN;
+            let mut offset = -range;
+            while offset <= range {
+                let score = self.stretch_score(nominal + offset, reference);
+                if score > best_score {
+                    best_score = score;
+                    best = start + offset;
+                }
+                offset += coarse;
+            }
+            let center = best;
+            let fine = (coarse / 8.0).max(0.5);
+            let mut offset = -coarse;
+            while offset <= coarse {
+                let score = self.stretch_score(center + offset, reference);
+                if score > best_score {
+                    best_score = score;
+                    best = center + offset;
+                }
+                offset += fine;
+            }
+            start = best.max(0.0);
+        }
+        let previous = std::mem::take(&mut self.stretch_tail);
+        let mut first = vec![0.0f32; hop * channels];
+        let mut tail = vec![0.0f32; hop * channels];
+        let tau = std::f64::consts::TAU;
+        for frame in 0..length {
+            let window = (0.5 - 0.5 * (tau * frame as f64 / length as f64).cos()) as f32;
+            let source_position = start + frame as f64 * self.src_per_out;
+            for channel in 0..channels {
+                let sample = self.source_at(source_position, channel) * window;
+                if frame < hop {
+                    first[frame * channels + channel] = previous[frame * channels + channel] + sample;
+                } else {
+                    tail[(frame - hop) * channels + channel] = sample;
+                }
+            }
+        }
+        self.stretch_tail = tail;
+        let mut produce = hop;
+        if self.decoder_done {
+            let remaining = ((self.decoded_frames as f64 - start) / self.src_per_out).max(0.0);
+            if remaining <= 1.0 {
+                self.finished = true;
+                return false;
+            }
+            if (remaining as usize) < hop {
+                produce = remaining.floor() as usize;
+            }
+        }
+        let block_start = self.produced;
+        for frame in 0..produce {
+            let factor = self.envelope(block_start + frame as u64);
+            for channel in 0..channels {
+                let value = self.eq.process_sample(channel, first[frame * channels + channel])
+                    * self.gain
+                    * factor;
+                first[frame * channels + channel] = value.clamp(-1.0, 1.0);
+            }
+        }
+        self.out.extend(first[..produce * channels].iter().copied());
+        self.stretch_pos = start;
+        self.stretch_nominal = nominal;
+        self.stretch_started = true;
+        self.position = start + hop as f64 * self.src_per_out;
+        self.trim();
+        self.produced += produce as u64;
+        let played = self.frames.fetch_add(produce as u64, Ordering::SeqCst) + produce as u64;
+        if produce < hop {
+            self.finished = true;
+        }
+        if let Some(limit) = self.limit_ms {
+            if played * 1000 / self.out_rate as u64 >= limit {
+                self.finished = true;
+            }
+        }
+        if self.decoder_done && self.position + 1.0 >= self.decoded_frames as f64 {
+            self.finished = true;
         }
         true
     }
@@ -565,6 +709,10 @@ impl Source for TrackSource {
         self.pending_start = 0;
         self.decoded_frames = 0;
         self.position = 0.0;
+        self.stretch_started = false;
+        self.stretch_pos = 0.0;
+        self.stretch_nominal = 0.0;
+        self.stretch_tail.clear();
         Ok(())
     }
 }
