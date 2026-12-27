@@ -62,6 +62,7 @@ installed via **Settings → System → Extensions**.
 
 - Guide: [`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md), protocol: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 - `examples/visualizer-plugin` — UI screen example (`capabilities = ["ui"]`).
+- Downloads plugin for YouTube/SoundCloud/Yandex Music (yt-dlp): https://github.com/Flopic-topic/Musicol-downloads-plugin — a VPN is needed if the platforms are blocked.
 
 Downloading from platforms may violate their terms of use. You are responsible for
 your use. Not affiliated with YouTube, SoundCloud, Yandex Music or rights holders.

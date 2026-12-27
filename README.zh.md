@@ -59,6 +59,7 @@
 
 - 指南：[`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md)，协议：[`docs/PLUGINS.md`](docs/PLUGINS.md)。
 - `examples/visualizer-plugin` — UI 屏幕示例（`capabilities = ["ui"]`）。
+- 用于 YouTube/SoundCloud/Yandex Music 的下载插件（yt-dlp）：https://github.com/Flopic-topic/Musicol-downloads-plugin — 如果平台被屏蔽，需要 VPN。
 
 从平台下载可能违反其使用条款。使用者自行承担责任。本项目与 YouTube、SoundCloud、
 Yandex Music 及版权方无关。

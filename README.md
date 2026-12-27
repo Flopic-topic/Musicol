@@ -63,6 +63,7 @@
 
 - Гайд: [`docs/PLUGIN_GUIDE.md`](docs/PLUGIN_GUIDE.md), протокол: [`docs/PLUGINS.md`](docs/PLUGINS.md).
 - `examples/visualizer-plugin` — пример экрана расширения (`capabilities = ["ui"]`).
+- Плагин загрузок с YouTube/SoundCloud/Яндекс.Музыки (yt-dlp): https://github.com/Flopic-topic/Musicol-downloads-plugin — при блокировках площадок нужен VPN.
 
 Скачивание с площадок может нарушать их условия использования. Ответственность
 за использование лежит на пользователе. Проект не связан с YouTube, SoundCloud,
