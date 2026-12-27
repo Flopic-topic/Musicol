@@ -2678,6 +2678,10 @@ impl App {
     }
 
     pub fn go_back(&mut self) {
+        if self.karaoke {
+            self.karaoke = false;
+            return;
+        }
         if !self.can_go_back() {
             return;
         }

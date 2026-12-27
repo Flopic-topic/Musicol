@@ -409,7 +409,6 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
 
     eq_window(app, ui, &palette);
     eq_target_window(app, ui, &palette);
-    delete_window(app, ui, &palette);
     search_window(app, ui, &palette);
     queue_save_window(app, ui, &palette);
     similar_window(app, ui, &palette);
@@ -1014,6 +1013,7 @@ fn page_header(app: &mut App, ui: &mut Ui, palette: &Palette) {
 enum TrackAction {
     Play,
     Favorite,
+    Search,
     ShowInFolder,
     Eq,
     Delete,
@@ -1077,6 +1077,9 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     ui.scroll_to_rect(row_rect, Some(Align::Center));
                     app.centered_track = Some(track.id);
                 }
+                let delete_wait = app
+                    .pending_delete
+                    .map(|id| (id, app.delete_armed_at));
                 match track_row(
                     ui,
                     track,
@@ -1088,6 +1091,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     current_playlist,
                     source,
                     allow_move,
+                    delete_wait,
                     palette,
                 ) {
                     Some(TrackAction::Play) => play = Some(track.id),
@@ -1119,7 +1123,17 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::Detach(playlist) => app.remove_from_playlist(playlist, track_id),
             TrackAction::Play => app.play_track(track_id, &ids),
             TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
-            TrackAction::Delete => app.ask_delete(track_id),
+            TrackAction::Search => app.search_for_track(track_id),
+            TrackAction::Delete => {
+                if app.pending_delete == Some(track_id)
+                    && app.delete_armed_at.elapsed() >= std::time::Duration::from_secs(3)
+                {
+                    app.delete_track_file(track_id);
+                    app.pending_delete = None;
+                } else {
+                    app.ask_delete(track_id);
+                }
+            }
             TrackAction::DragStart => app.dragging_track = Some(track_id),
             TrackAction::MoveUp | TrackAction::MoveDown => {
                 let delta = if matches!(action, TrackAction::MoveUp) { -1 } else { 1 };
@@ -1154,6 +1168,7 @@ fn track_row(
     current_playlist: Option<i64>,
     source: Option<&str>,
     allow_move: bool,
+    delete_wait: Option<(i64, std::time::Instant)>,
     palette: &Palette,
 ) -> Option<TrackAction> {
     let width = ui.available_width();
@@ -1308,13 +1323,32 @@ fn track_row(
                 }
             }
         });
+        if ui.button(crate::i18n::say("Найти трек")).clicked() {
+            action = Some(TrackAction::Search);
+            ui.close();
+        }
         if ui.button(crate::i18n::say("Эквалайзер и скорость…")).clicked() {
             action = Some(TrackAction::Eq);
             ui.close();
         }
-        if ui.button(crate::i18n::say("Удалить с устройства…")).clicked() {
+        let deleting_this = matches!(delete_wait, Some((id, _)) if id == track.id);
+        if deleting_this {
+            let since = delete_wait.map(|(_, at)| at).unwrap_or_else(std::time::Instant::now);
+            let left = (3.0 - since.elapsed().as_secs_f32()).max(0.0);
+            let label = if left > 0.05 {
+                crate::i18n::fill("Удалить трек через ({} с)", &[&(left.ceil() as u32)])
+            } else {
+                crate::i18n::say("Нажмите ещё раз — удалить трек").to_string()
+            };
+            if ui.button(label).clicked() {
+                action = Some(TrackAction::Delete);
+                if left <= 0.05 {
+                    ui.close();
+                }
+            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        } else if ui.button(crate::i18n::say("Удалить с устройства…")).clicked() {
             action = Some(TrackAction::Delete);
-            ui.close();
         }
         if ui.button(crate::i18n::say("Показать файл в папке")).clicked() {
             action = Some(TrackAction::ShowInFolder);
@@ -1419,6 +1453,7 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let current = doc.line_at(shifted);
     let size = px(theme::settings().lyrics_size.max(18.0) * 1.6);
     let mut seek_to: Option<u64> = None;
+    let mut close_karaoke = false;
     ui.horizontal(|ui| {
         ui.add_space(px(16.0));
         if ui.button("−0.5").on_hover_text(crate::i18n::say("текст позже на 0.5 с")).clicked() {
@@ -1435,6 +1470,16 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
         if ui.button(crate::i18n::say("Сохранить .lrc рядом")).clicked() {
             app.save_lyrics_lrc();
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(px(16.0));
+            if ui
+                .button("✕")
+                .on_hover_text(crate::i18n::say("Закрыть караоке"))
+                .clicked()
+            {
+                close_karaoke = true;
+            }
+        });
     });
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -1477,6 +1522,9 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.add_space(px(120.0));
         });
     app.karaoke_line = current;
+    if close_karaoke {
+        app.karaoke = false;
+    }
     if let Some(position) = seek_to {
         app.seek(position);
     }

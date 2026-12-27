@@ -412,7 +412,14 @@ impl App {
 
     /// Ищет обложку и текст для играющего трека.
     pub fn search_for_current(&mut self) {
-        let Some(track) = self.current_track().cloned() else {
+        if let Some(id) = self.playing {
+            self.search_for_track(id);
+        }
+    }
+
+    /// Ищет обложку и текст для указанного трека.
+    pub fn search_for_track(&mut self, track_id: i64) {
+        let Some(track) = self.track_index.get(&track_id).cloned() else {
             return;
         };
         let query = crate::net::make_query(&track);
