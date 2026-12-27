@@ -86,7 +86,7 @@
 
 ## Баг-репорт
 
-Нашли баг или что-то не работает? Напишите на GitHub в Issues (https://github.com/Flopic-topic/Musicol/issues) или на почту **botftthree@gmail.com** с темой письма **Musicol**.
+Нашли баг или что-то не работает? Напишите на GitHub в Issues (https://github.com/Flopic-topic/Musicol/issues) или на почту **botftthree@gmail.com** с темой письма **Musicol**. Приложите файл `musicol.log` (и `crash.log`, если есть) из папки `%APPDATA%\Musicol\` — так баг найти быстрее.
 
 ## Поддержать проект
 

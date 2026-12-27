@@ -81,7 +81,7 @@ Yandex Music 及版权方无关。
 
 ## Bug 反馈
 
-发现 bug 或无法使用？请在 GitHub Issues（https://github.com/Flopic-topic/Musicol/issues）反馈，或发送邮件至 **botftthree@gmail.com**，主题写 **Musicol**。
+发现 bug 或无法使用？请在 GitHub Issues（https://github.com/Flopic-topic/Musicol/issues）反馈，或发送邮件至 **botftthree@gmail.com**，主题写 **Musicol**。 请附上 `%APPDATA%\Musicol\` 目录中的 `musicol.log`（以及 `crash.log`，如果有）。
 
 ## 支持项目
 

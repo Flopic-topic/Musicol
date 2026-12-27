@@ -85,7 +85,7 @@ possible: use with care and back up your music and settings. Bug reports are wel
 
 ## Bug reports
 
-Found a bug or something does not work? Report it in GitHub Issues (https://github.com/Flopic-topic/Musicol/issues) or email **botftthree@gmail.com** with the subject **Musicol**.
+Found a bug or something does not work? Report it in GitHub Issues (https://github.com/Flopic-topic/Musicol/issues) or email **botftthree@gmail.com** with the subject **Musicol**. Please attach `musicol.log` (and `crash.log` if present) from `%APPDATA%\Musicol\` — it helps to find the bug faster.
 
 ## Donate
 
