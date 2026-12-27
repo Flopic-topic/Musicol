@@ -33,7 +33,7 @@ impl Activity {
             "null".to_string()
         } else {
             let mut activity = serde_json::json!({
-                "type": 0,
+                "type": 2,
                 "details": self.title,
                 "state": self.artist,
                 "timestamps": { "start": start, "end": start + self.duration_ms / 1000 },
