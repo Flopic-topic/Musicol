@@ -4569,7 +4569,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.horizontal(|ui| {
                 ui.label(crate::i18n::say("Предусиление"));
                 if ui
-                    .add(egui::Slider::new(&mut eq.preamp_db, -12.0..=12.0).suffix(crate::i18n::say(" дБ")))
+                    .add(egui::Slider::new(&mut eq.preamp_db, -20.0..=20.0).suffix(crate::i18n::say(" дБ")))
                     .drag_stopped()
                 {
                     apply = true;
@@ -4612,7 +4612,7 @@ fn eq_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 ui.horizontal(|ui| {
                     ui.add_sized([px(40.0), px(18.0)], egui::Label::new(*label));
                     let slider = ui.add(
-                        egui::Slider::new(&mut eq.bands[index], -12.0..=12.0).show_value(true),
+                        egui::Slider::new(&mut eq.bands[index], -20.0..=20.0).show_value(true),
                     );
                     if slider.changed() {
                         // Двинули полосу — эквалайзер включаем сам и слышим сразу.
@@ -4651,6 +4651,7 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let mut open = true;
     let mut bands = app.eq_target_bands(target);
     let mut speed = app.eq_target_speed(target);
+    let mut preamp = app.config.eq.preamp_db;
     let mut save = false;
     let mut clear = false;
     let mut changed = false;
@@ -4660,9 +4661,10 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
     };
     egui::Window::new(title)
         .open(&mut open)
-        .resizable(false)
+        .resizable(true)
         .collapsible(false)
-        .default_width(px(420.0))
+        .default_size(Vec2::new(px(420.0), px(620.0)))
+        .min_size(Vec2::new(px(360.0), px(420.0)))
         .show(ui.ctx(), |ui| {
             ui.label(
                 egui::RichText::new(crate::i18n::say("настройки запомнятся и применятся при следующем запуске"))
@@ -4670,12 +4672,26 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     .color(palette.muted),
             );
             ui.add_space(px(6.0));
+            ui.horizontal(|ui| {
+                ui.label(crate::i18n::say("Предусиление"));
+                if ui
+                    .add(
+                        egui::Slider::new(&mut preamp, -20.0..=20.0)
+                            .show_value(true)
+                            .suffix(crate::i18n::say(" дБ")),
+                    )
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            ui.add_space(px(4.0));
             for (index, label) in eq::BAND_LABELS.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_sized([px(46.0), px(18.0)], egui::Label::new(*label));
                     if ui
                         .add(
-                            egui::Slider::new(&mut bands[index], -12.0..=12.0)
+                            egui::Slider::new(&mut bands[index], -20.0..=20.0)
                                 .show_value(true)
                                 .suffix(crate::i18n::say(" дБ")),
                         )
@@ -4728,6 +4744,10 @@ fn eq_target_window(app: &mut App, ui: &mut Ui, palette: &Palette) {
             });
         });
     if changed || save {
+        if (app.config.eq.preamp_db - preamp).abs() > 0.001 {
+            app.config.eq.preamp_db = preamp;
+            app.mark_dirty();
+        }
         app.save_eq_target(target, bands, speed);
     }
     if clear {
