@@ -94,7 +94,7 @@ Crypto:
 ### Build
 
 ```bash
-cargo test --workspace                  # 227 tests, no network
+cargo test --workspace                  # 229 tests, no network
 cargo build --release --no-default-features   # official build (no downloader, no login)
 cargo build --release                   # full development build (built-in downloader)
 ```

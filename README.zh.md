@@ -90,7 +90,7 @@ Yandex Music 及版权方无关。
 ### 构建
 
 ```bash
-cargo test --workspace                  # 227 个测试，无网络
+cargo test --workspace                  # 229 个测试，无网络
 cargo build --release --no-default-features   # 官方版（无下载器、无登录）
 cargo build --release                   # 开发用完整版（内置下载器）
 ```

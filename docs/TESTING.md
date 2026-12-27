@@ -5,7 +5,7 @@
 
 ```bash
 
-cargo test --workspace                        # ~1 секунда, 228 тестов (+32 живых ignored)
+cargo test --workspace                        # ~1 секунда, 229 тестов (+32 живых ignored)
 cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один живой тест с выводом
 ```
 
@@ -15,7 +15,7 @@ cargo test -p musicol-fetch <имя> -- --ignored --nocapture   # один жи�
 | --- | ---: | --- |
 | `src` (окно) | 40 | `app::*_tests`, `ui::settings_tests`, `keys`, `system`, страж локализации |
 | `crates/musicol-fetch` | 46 | разбор площадок и дат, SoundCloud со страницы, тексты, сверка длительности, хеши |
-| `crates/musicol-core` | 130 | звук, имена, база, теги, тема, декор |
+| `crates/musicol-core` | 131 | звук, имена, база, теги, тема, декор |
 | `crates/musicol-tokens` | 12 | хранилище токенов, браузер, ListenBrainz, аккаунты |
 
 Живые тесты после переезда ищутся по пакетам: сеть — `crates/musicol-fetch/src/net/`,
