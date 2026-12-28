@@ -3303,9 +3303,12 @@ impl eframe::App for App {
         if let Some(watcher) = self.key_watcher.as_ref() {
             // Пока курсор в поле ввода, глобальные сочетания не срабатывают:
             // иначе пробел в поиске запускал трек, а стрелки листали список.
+            // В окне — только когда окно в фокусе и не спрятано в трей.
+            let active = !self.hidden_to_tray
+                && ctx.input(|input| input.viewport().focused.unwrap_or(false));
             let typing = ctx.memory(|memory| memory.focused().is_some());
             for action in watcher.poll() {
-                if typing {
+                if typing || !active {
                     continue;
                 }
                 self.run_key_action(&action, ctx);
