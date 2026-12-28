@@ -2303,8 +2303,12 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 SysEvent::Quit => {
-                    self.quit_requested = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.save_now();
+                    if let Some(system) = self.system.as_mut() {
+                        system.hide_tray();
+                    }
+                    self.shutdown();
+                    std::process::exit(0);
                 }
                 SysEvent::Toggle => self.toggle_pause(),
                 SysEvent::Play => {
