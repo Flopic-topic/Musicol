@@ -3430,6 +3430,13 @@ fn section_system(
                         app.hotkey_capture = Some(action.to_string());
                         app.hotkey_capture_global = false;
                     }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(crate::i18n::say("Сбросить сочетание"))
+                        .clicked()
+                    {
+                        app.clear_hotkey(action);
+                    }
                     let global_value = app
                         .config
                         .settings
@@ -3460,6 +3467,13 @@ fn section_system(
                     {
                         app.hotkey_capture = Some(action.to_string());
                         app.hotkey_capture_global = true;
+                    }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(crate::i18n::say("Сбросить сочетание"))
+                        .clicked()
+                    {
+                        app.clear_global_hotkey(action);
                     }
                 });
             }

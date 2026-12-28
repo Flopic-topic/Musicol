@@ -2089,6 +2089,23 @@ impl App {
         self.start_key_watcher();
     }
 
+    /// Сбрасывает обычное сочетание: действие остаётся без клавиши.
+    pub fn clear_hotkey(&mut self, action: &str) {
+        self.config
+            .settings
+            .hotkeys_bg
+            .insert(action.to_string(), String::new());
+        self.mark_dirty();
+        self.start_key_watcher();
+    }
+
+    /// Сбрасывает глобальное сочетание.
+    pub fn clear_global_hotkey(&mut self, action: &str) {
+        self.config.settings.hotkeys_global.remove(action);
+        self.mark_dirty();
+        self.start_global_hotkeys();
+    }
+
     /// Сохраняет глобальное сочетание и перерегистрирует их все.
     pub fn set_global_hotkey(&mut self, action: &str, text: &str) {
         let text = text.trim();
