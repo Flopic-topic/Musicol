@@ -827,7 +827,7 @@ enum NetEvent {
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
-    UpdateAvailable(Option<String>),
+    UpdateAvailable(Result<Option<String>, String>),
 }
 
 pub struct App {
@@ -870,6 +870,9 @@ pub struct App {
     pending_open: Option<PathBuf>,
     /// Новая версия с GitHub, если нашлась при проверке.
     pub update_available: Option<String>,
+    /// Идёт ли сейчас проверка обновлений и её текст для настроек.
+    pub update_checking: bool,
+    pub update_status: String,
     /// Экран установленного расширения.
     pub plugin_ui: Option<plugin_ui::PluginUi>,
     /// Ожидает подтверждения переключение портативного режима.
@@ -1148,6 +1151,8 @@ impl App {
             tag_editor: None,
             pending_open: open_target_from_args(),
             update_available: None,
+            update_checking: false,
+            update_status: String::new(),
             discord: None,
             plugin_ui: None,
             plugins_snapshot: Vec::new(),
@@ -2640,21 +2645,33 @@ impl App {
         if !self.config.settings.auto_update_check {
             return;
         }
+        if self.update_checking {
+            return;
+        }
+        self.update_checking = true;
+        self.update_status = crate::i18n::say("смотрю обновления…").to_string();
         let sender = self.net_sender.clone();
         std::thread::Builder::new()
             .name("musicol-update-check".into())
             .spawn(move || {
                 crate::app::mark_background_thread();
                 let url = "https://api.github.com/repos/Flopic-topic/Musicol/releases/latest";
-                let latest = crate::net::fetch_json(url).and_then(|json| {
-                    json.get("tag_name").and_then(|value| value.as_str()).map(|tag| {
-                        tag.trim_start_matches('v').to_string()
-                    })
-                });
-                let available = latest.filter(|tag| {
-                    !tag.is_empty() && !crate::app::VERSION.contains(tag.as_str()) && tag != crate::app::VERSION
-                });
-                let _ = sender.send(NetEvent::UpdateAvailable(available));
+                let result = match crate::net::fetch_json(url) {
+                    Some(json) => {
+                        let latest = json
+                            .get("tag_name")
+                            .and_then(|value| value.as_str())
+                            .map(|tag| tag.trim_start_matches('v').to_string());
+                        let available = latest.filter(|tag| {
+                            !tag.is_empty()
+                                && !crate::app::VERSION.contains(tag.as_str())
+                                && tag != crate::app::VERSION
+                        });
+                        Ok(available)
+                    }
+                    None => Err("не удалось проверить обновления".to_string()),
+                };
+                let _ = sender.send(NetEvent::UpdateAvailable(result));
             })
             .ok();
     }

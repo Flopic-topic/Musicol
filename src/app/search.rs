@@ -1321,13 +1321,32 @@ impl App {
                         self.transfer_items.len()
                     );
                 }
-                NetEvent::UpdateAvailable(available) => {
-                    if let Some(tag) = available {
-                        log_line(&format!("обновление: доступна версия {tag}"));
-                        self.status = crate::i18n::fill("доступна новая версия: {}", &[&tag]);
-                        self.update_available = Some(tag);
-                    } else {
-                        log_line("обновление: установлена последняя версия");
+                NetEvent::UpdateAvailable(result) => {
+                    self.update_checking = false;
+                    match result {
+                        Ok(Some(tag)) => {
+                            log_line(&format!("обновление: доступна версия {tag}"));
+                            let message = crate::i18n::fill("доступна новая версия: {}", &[&tag]);
+                            self.status = message.clone();
+                            self.update_status = message;
+                            self.update_available = Some(tag);
+                        }
+                        Ok(None) => {
+                            log_line("обновление: установлена последняя версия");
+                            let message = crate::i18n::fill(
+                                "у вас последняя версия ({})",
+                                &[&crate::app::VERSION],
+                            );
+                            self.status = message.clone();
+                            self.update_status = message;
+                            self.update_available = None;
+                        }
+                        Err(error) => {
+                            log_line(&format!("обновление: {error}"));
+                            let message = crate::i18n::fill("ошибка проверки обновлений: {}", &[&error]);
+                            self.status = message.clone();
+                            self.update_status = message;
+                        }
                     }
                 }
                 NetEvent::Connected(engine, result) => match result {

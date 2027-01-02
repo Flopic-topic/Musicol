@@ -3781,8 +3781,25 @@ fn section_system(
                         app.check_updates_now();
                     }
                 }
-                if ui.button(crate::i18n::say("Проверить обновления")).clicked() {
+                if ui
+                    .add_enabled(
+                        !app.update_checking,
+                        egui::Button::new(if app.update_checking {
+                            crate::i18n::say("Смотрю обновления…")
+                        } else {
+                            crate::i18n::say("Проверить обновления")
+                        }),
+                    )
+                    .clicked()
+                {
                     app.check_updates_now();
+                }
+                if !app.update_status.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&app.update_status)
+                            .size(px(11.0))
+                            .color(palette.muted),
+                    );
                 }
             });
             if let Some(tag) = app.update_available.clone() {
