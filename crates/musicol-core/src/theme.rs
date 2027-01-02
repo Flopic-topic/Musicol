@@ -139,6 +139,9 @@ pub struct Settings {
     /// Показывать трек в Discord Rich Presence.
     #[serde(default = "default_true")]
     pub discord_presence: bool,
+    /// Проверять новую версию на GitHub при запуске.
+    #[serde(default = "default_true")]
+    pub auto_update_check: bool,
     /// Глобальные сочетания, работающие из любого приложения.
     #[serde(default)]
     pub hotkeys_global: std::collections::BTreeMap<String, String>,
@@ -252,6 +255,7 @@ impl Default for Settings {
             hotkeys: Default::default(),
             hotkeys_bg: Default::default(),
             discord_presence: true,
+            auto_update_check: true,
             hotkeys_global: Default::default(),
             track_eq: Vec::new(),
             stored_presets: Vec::new(),

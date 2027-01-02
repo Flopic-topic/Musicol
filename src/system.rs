@@ -478,7 +478,7 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
                 "/t",
                 "REG_SZ",
                 "/d",
-                &format!("\"{}\" --tray", exe.display()),
+                &format!("\"{}\"", exe.display()),
                 "/f",
             ])
             .output()
@@ -667,4 +667,80 @@ impl GlobalHotkeys {
     ) -> Self {
         Self {}
     }
+}
+
+/// Копирует файл в буфер обмена как файл (CF_HDROP): его можно вставить в чат.
+#[cfg(windows)]
+pub fn copy_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    #[repr(C)]
+    struct DropFiles {
+        p_filesize: u32,
+        pt_x: i32,
+        pt_y: i32,
+        non_client: i32,
+        wide: i32,
+    }
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut c_void) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn CloseClipboard() -> i32;
+        fn SetClipboardData(format: u32, memory: *mut c_void) -> *mut c_void;
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+        fn GlobalLock(memory: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(memory: *mut c_void) -> i32;
+        fn GlobalFree(memory: *mut c_void) -> *mut c_void;
+    }
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    wide.push(0);
+    let header = std::mem::size_of::<DropFiles>();
+    let bytes = wide.len() * 2;
+    let total = header + bytes;
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err("буфер обмена занят".to_string());
+        }
+        EmptyClipboard();
+        let memory = GlobalAlloc(0x0002 | 0x0040, total);
+        if memory.is_null() {
+            CloseClipboard();
+            return Err("нет памяти для буфера".to_string());
+        }
+        let pointer = GlobalLock(memory) as *mut u8;
+        if pointer.is_null() {
+            GlobalFree(memory);
+            CloseClipboard();
+            return Err("буфер недоступен".to_string());
+        }
+        let header_value = DropFiles {
+            p_filesize: header as u32,
+            pt_x: 0,
+            pt_y: 0,
+            non_client: 0,
+            wide: 1,
+        };
+        std::ptr::copy_nonoverlapping(
+            &header_value as *const DropFiles as *const u8,
+            pointer,
+            header,
+        );
+        std::ptr::copy_nonoverlapping(wide.as_ptr() as *const u8, pointer.add(header), bytes);
+        GlobalUnlock(memory);
+        // CF_HDROP = 15; при успехе память забирает система.
+        if SetClipboardData(15, memory).is_null() {
+            GlobalFree(memory);
+            CloseClipboard();
+            return Err("система не приняла файл".to_string());
+        }
+        CloseClipboard();
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn copy_file_to_clipboard(path: &std::path::Path) -> Result<(), String> {
+    let _ = path;
+    Err("буфер файлов доступен только в Windows".to_string())
 }

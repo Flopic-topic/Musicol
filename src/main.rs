@@ -128,6 +128,15 @@ fn main() -> eframe::Result {
 
     app::rotate_log();
 
+    // Настройки читаем до выбора рендерера и до решения «стартовать в трей».
+    if let Some(dir) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) {
+        let path = dir.join("Musicol").join("config.json");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(config) = serde_json::from_str::<app::Config>(&text) {
+                crate::theme::apply(&config.settings);
+            }
+        }
+    }
     // Приоритет процесса поднимаем до старта интерфейса: звук меньше спотыкается.
     let start_in_tray = std::env::args().any(|arg| arg == "--tray")
         || crate::theme::settings().start_in_tray;

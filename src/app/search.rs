@@ -1321,6 +1321,15 @@ impl App {
                         self.transfer_items.len()
                     );
                 }
+                NetEvent::UpdateAvailable(available) => {
+                    if let Some(tag) = available {
+                        log_line(&format!("обновление: доступна версия {tag}"));
+                        self.status = crate::i18n::fill("доступна новая версия: {}", &[&tag]);
+                        self.update_available = Some(tag);
+                    } else {
+                        log_line("обновление: установлена последняя версия");
+                    }
+                }
                 NetEvent::Connected(engine, result) => match result {
                     Ok(browser) => {
                         self.close_login_window();

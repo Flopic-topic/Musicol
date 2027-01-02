@@ -1014,6 +1014,7 @@ enum TrackAction {
     Play,
     Favorite,
     Search,
+    Share,
     ShowInFolder,
     Eq,
     Delete,
@@ -1124,6 +1125,7 @@ fn tracks_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
             TrackAction::Play => app.play_track(track_id, &ids),
             TrackAction::Eq => app.open_eq_target(crate::app::EqTarget::Track(track_id)),
             TrackAction::Search => app.search_for_track(track_id),
+            TrackAction::Share => app.share_track(track_id),
             TrackAction::Delete => {
                 if app.pending_delete == Some(track_id)
                     && app.delete_armed_at.elapsed() >= std::time::Duration::from_secs(3)
@@ -1329,6 +1331,10 @@ fn track_row(
             action = Some(TrackAction::Search);
             ui.close();
         }
+        if ui.button(crate::i18n::say("Поделиться файлом")).clicked() {
+            action = Some(TrackAction::Share);
+            ui.close();
+        }
         if ui.button(crate::i18n::say("Эквалайзер и скорость…")).clicked() {
             action = Some(TrackAction::Eq);
             ui.close();
@@ -1491,14 +1497,44 @@ fn karaoke_view(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 if doc.is_synced() {
                     for (index, (time, text)) in doc.synced.iter().enumerate() {
                         let active = current == Some(index);
-                        let response = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(text)
-                                    .size(if active { size * 1.15 } else { size })
-                                    .color(if active { palette.accent } else { palette.muted }),
+                        let response = if active {
+                            let next_time = doc
+                                .synced
+                                .get(index + 1)
+                                .map(|(next, _)| *next)
+                                .unwrap_or(*time + 4_000);
+                            let span = next_time.saturating_sub(*time).max(1);
+                            let progress = ((shifted.saturating_sub(*time)) as f32 / span as f32)
+                                .clamp(0.0, 1.0);
+                            let words: Vec<&str> = text.split_inclusive(' ').collect();
+                            let lit = ((progress * words.len() as f32).ceil() as usize)
+                                .min(words.len());
+                            let mut job = egui::text::LayoutJob::default();
+                            job.wrap.max_width = ui.available_width();
+                            for (word_index, word) in words.iter().enumerate() {
+                                job.append(
+                                    word,
+                                    0.0,
+                                    egui::text::TextFormat {
+                                        font_id: egui::FontId::proportional(size * 1.15),
+                                        color: if word_index < lit {
+                                            palette.accent
+                                        } else {
+                                            palette.muted
+                                        },
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                            ui.add(egui::Label::new(job).sense(Sense::click()))
+                        } else {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(text).size(size).color(palette.muted),
+                                )
+                                .sense(Sense::click()),
                             )
-                            .sense(Sense::click()),
-                        );
+                        };
                         // Прокручиваем только при смене строки, чтобы не выдёргивать текст из рук.
                         if active && app.karaoke_line != Some(index) {
                             response.scroll_to_me(Some(Align::Center));
@@ -1539,7 +1575,7 @@ fn empty_state(app: &App, ui: &mut Ui, palette: &Palette) {
     ui.vertical_centered(|ui| {
         let text = if app.folders().is_empty() {
             crate::i18n::say("Библиотека пуста. Кнопка «+» в шапке добавит папку с музыкой.")
-        } else if crate::sync::lock(&app.scan).found > 0 {
+        } else if app.scan_running() {
             crate::i18n::say("Идёт сканирование…")
         } else {
             crate::i18n::say("Ничего не найдено.")
@@ -3706,6 +3742,18 @@ fn section_system(
             });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
+                if ui
+                    .checkbox(&mut settings.autostart, crate::i18n::say("Автозапуск с Windows"))
+                    .changed()
+                {
+                    *changed = true;
+                    if let Err(error) = crate::system::set_autostart(settings.autostart) {
+                        app.status = crate::i18n::fill("автозапуск: {}", &[&error]);
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add_space(px(16.0));
                 *changed |= ui
                     .checkbox(&mut settings.start_in_tray, crate::i18n::say("Запускаться свёрнутым в трей"))
                     .changed();
@@ -3724,10 +3772,34 @@ fn section_system(
             });
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));
-                *changed |= ui
-                    .checkbox(&mut settings.autostart, crate::i18n::say("Автозапуск с Windows"))
-                    .changed();
+                if ui
+                    .checkbox(&mut settings.auto_update_check, crate::i18n::say("Проверять обновления при запуске"))
+                    .changed()
+                {
+                    *changed = true;
+                    if settings.auto_update_check {
+                        app.check_updates_now();
+                    }
+                }
+                if ui.button(crate::i18n::say("Проверить обновления")).clicked() {
+                    app.check_updates_now();
+                }
             });
+            if let Some(tag) = app.update_available.clone() {
+                ui.horizontal(|ui| {
+                    ui.add_space(px(16.0));
+                    ui.label(
+                        egui::RichText::new(crate::i18n::fill("Доступна новая версия: {}", &[&tag]))
+                            .size(px(11.5))
+                            .color(palette.accent),
+                    );
+                    if ui.button(crate::i18n::say("Открыть релиз")).clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(
+                            "https://github.com/Flopic-topic/Musicol/releases/latest",
+                        ));
+                    }
+                });
+            }
             ui.add_space(px(10.0));
             ui.horizontal(|ui| {
                 ui.add_space(px(16.0));

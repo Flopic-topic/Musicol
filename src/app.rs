@@ -104,6 +104,28 @@ impl Config {
     }
 }
 
+/// Разделяет «5opka, MellSher» или «madk1d, тёмный принц» на отдельных исполнителей.
+fn split_artists(raw: &str) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for part in raw.split(|c: char| matches!(c, ',' | ';' | '&' | '/')) {
+        let cleaned = part.trim().trim_matches(|c: char| c == '.' || c.is_whitespace());
+        let lower = cleaned.to_lowercase();
+        if cleaned.is_empty() || lower == "неизвестный исполнитель" || lower == "unknown" {
+            continue;
+        }
+        for piece in cleaned.split(" feat. ").flat_map(|p| p.split(" ft. ")).flat_map(|p| p.split(" x ")) {
+            let piece = piece.trim();
+            if !piece.is_empty() && !names.iter().any(|n| n.eq_ignore_ascii_case(piece)) {
+                names.push(piece.to_string());
+            }
+        }
+    }
+    if names.is_empty() {
+        names.push(raw.trim().to_string());
+    }
+    names
+}
+
 /// Поля редактора тегов: строки, чтобы пустые значения было легко различать.
 #[derive(Clone, Debug)]
 pub struct TagEditor {
@@ -805,6 +827,7 @@ enum NetEvent {
     CoverApplied(i64, Result<(), String>),
     Downloaded(Result<PathBuf, String>),
     Connected(String, Result<String, String>),
+    UpdateAvailable(Option<String>),
 }
 
 pub struct App {
@@ -845,6 +868,8 @@ pub struct App {
     pub tag_editor: Option<TagEditor>,
     /// Путь из командной строки (двойной клик по файлу) — открыть после старта.
     pending_open: Option<PathBuf>,
+    /// Новая версия с GitHub, если нашлась при проверке.
+    pub update_available: Option<String>,
     /// Экран установленного расширения.
     pub plugin_ui: Option<plugin_ui::PluginUi>,
     /// Ожидает подтверждения переключение портативного режима.
@@ -1122,6 +1147,7 @@ impl App {
             smart_draft: crate::smart::SmartRule::new(""),
             tag_editor: None,
             pending_open: open_target_from_args(),
+            update_available: None,
             discord: None,
             plugin_ui: None,
             plugins_snapshot: Vec::new(),
@@ -1271,6 +1297,7 @@ impl App {
         app.repair_broken_text();
         app.restore_queue();
         app.scan_library();
+        app.check_for_updates();
         app
     }
 
@@ -1373,13 +1400,17 @@ impl App {
             if album.year.is_none() {
                 album.year = track.year;
             }
-            let name = track.artist_or_unknown().to_string();
-            let artist = artists.entry(name.clone()).or_insert_with(|| Artist {
-                name,
-                track_ids: Vec::new(),
-                album_count: 0,
-            });
-            artist.track_ids.push(track.id);
+            let raw_name = track.artist_or_unknown().to_string();
+            for name in split_artists(&raw_name) {
+                let artist = artists.entry(name.clone()).or_insert_with(|| Artist {
+                    name,
+                    track_ids: Vec::new(),
+                    album_count: 0,
+                });
+                if !artist.track_ids.contains(&track.id) {
+                    artist.track_ids.push(track.id);
+                }
+            }
         }
         for album in albums.values_mut() {
             album.track_ids.sort_by_key(|id| {
@@ -2602,6 +2633,51 @@ impl App {
         let key = format!("t:{track_id}");
         self.art.ensure(&key, Some(&path));
         self.art.get(&key).map(|texture| texture.id())
+    }
+
+    /// Проверяет новую версию на GitHub в фоне при запуске.
+    pub fn check_for_updates(&mut self) {
+        if !self.config.settings.auto_update_check {
+            return;
+        }
+        let sender = self.net_sender.clone();
+        std::thread::Builder::new()
+            .name("musicol-update-check".into())
+            .spawn(move || {
+                crate::app::mark_background_thread();
+                let url = "https://api.github.com/repos/Flopic-topic/Musicol/releases/latest";
+                let latest = crate::net::fetch_json(url).and_then(|json| {
+                    json.get("tag_name").and_then(|value| value.as_str()).map(|tag| {
+                        tag.trim_start_matches('v').to_string()
+                    })
+                });
+                let available = latest.filter(|tag| {
+                    !tag.is_empty() && !crate::app::VERSION.contains(tag.as_str()) && tag != crate::app::VERSION
+                });
+                let _ = sender.send(NetEvent::UpdateAvailable(available));
+            })
+            .ok();
+    }
+
+    /// Запускает проверку версии по кнопке.
+    pub fn check_updates_now(&mut self) {
+        self.check_for_updates();
+    }
+
+    /// Запускает сканирование библиотеки, если оно уже идёт.
+    pub fn scan_running(&self) -> bool {
+        self.scan_rx.is_some()
+    }
+
+    /// Копирует файл трека в буфер обмена (вставить в чат как файл).
+    pub fn share_track(&mut self, track_id: i64) {
+        let Some(track) = self.track_index.get(&track_id).cloned() else {
+            return;
+        };
+        match crate::system::copy_file_to_clipboard(&track.path) {
+            Ok(()) => self.status = crate::i18n::say("файл скопирован в буфер обмена").to_string(),
+            Err(error) => self.status = crate::i18n::fill("не скопировалось: {}", &[&error]),
+        }
     }
 
     /// Статистика прослушиваний за последние `days` дней.
